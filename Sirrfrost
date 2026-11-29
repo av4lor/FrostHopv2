@@ -2,6 +2,9 @@
 --// HOP ONLY: it finds servers and stays/leaves. It never fights, collects or plants (use your own script for that).
 --// No key system, nothing locked.  Built for Delta (needs readfile/writefile for saving).
 --//
+--// MAIN + ALTS: accounts link through the internet (free public ntfy.sh relay, nothing to set up) with a shared
+--//   room key, so they can be on different devices / networks / executors.
+--//
 --// IMPORTANT: put this file in Delta's "autoexec" folder. That is what makes it start by itself
 --//            after every hop AND after you reload Roblox, and it is what lets the session timer
 --//            start while the game is still loading. (Or host it and fill SCRIPT_URL.)
@@ -33,7 +36,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local lp = Players.LocalPlayer
 while not lp do task.wait() lp = Players.LocalPlayer end
 
-local httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
+local httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request) or (http and http.request)
 local queueTp = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
 
 ------------------------------------------------------------------------
@@ -92,8 +95,9 @@ local cfg = {
 	roleMain = false,       -- Main tab, Main + alts: this account follows its alts' sprout finds
 	roleAlt = false,        -- ... or this account only searches and reports sprouts to the main
 	altKeepHopping = true,  -- alt: report a sprout, then keep hopping (off = wait in the server until the main arrives)
-	roomKey = "",           -- 6 letters, same on all your accounts (press "Generate key" on one, paste it on the others)
+	roomKey = "",           -- 6-32 letters/numbers, same on all your accounts (press "Generate key" on the main, paste it on the alts)
 	myKey = "",             -- the key this account generated (pressing Generate key again gives the same one)
+	relayUrl = "",          -- optional: your own ntfy server. Empty = the free public https://ntfy.sh
 	mainName = "",          -- alt role: the Roblox USERNAME (not the display name) of the main account
 	altNames = { "" },      -- the main's alt usernames (1 to 6 entries, one per input box)
 
@@ -898,16 +902,29 @@ end
 
 
 ------------------------------------------------------------------------
--- Main + alts (same-device file relay)
--- Every account runs FrostHop. They talk through small files in the executor's workspace folder:
---   FrostHop/room_<key>/main.json        written by the main (its server + a heartbeat)
---   FrostHop/room_<key>/<username>.json  written by each alt (heartbeat, state, the sprout it found)
--- The main reads one file per configured alt username. Nothing is sent over the internet.
--- Accounts must share one workspace folder, i.e. run on the same device / same executor install.
+-- Main + alts (internet relay)
+-- Every account runs FrostHop and talks to ONE HTTPS relay: a free public ntfy server (https://ntfy.sh, no account,
+-- nothing to deploy). The room key becomes the topic "frosthop-<key>"; the relay carries the data, not the key.
+-- So the accounts can be on different devices, networks (Wi-Fi / mobile data) and executors. No LAN, no shared files.
+--   * each account publishes a small state message (username, UserId, role, server, state) every ~20s,
+--     and immediately when an alt finds a sprout; it reads the new messages of the topic every 6s (main) / 15s (alt)
+--   * the server keeps messages for 12h, so the main still gets a find even if the alt already hopped
+--   * message times come from the server clock, so a wrong clock on a device does not matter
+-- Requests use whatever the executor has (request / http_request / syn.request / fluxus.request / http.request);
+-- without a POST-capable function the same call is sent as a GET (game:HttpGet).
+-- Public servers rate limit per IP: if the relay answers "busy" the account slows down and retries by itself.
+-- When the relay cannot be reached it retries with a growing delay, no restart needed.
 ------------------------------------------------------------------------
-local RLY = { states = {}, pending = {}, handled = {}, mainJob = nil, mainTs = 0, myFind = nil, ALT_MAX = 6, WAIT_MAIN = 150 }
+local RLY = {
+	states = {}, pending = {}, handled = {}, mainJob = nil, mainTs = 0, myFind = nil, ALT_MAX = 6, WAIT_MAIN = 150,
+	net = { ok = false, text = "Idle", lastOk = 0, via = "" }, kick = false,
+	-- the relay: a free public ntfy server, nothing to set up. The "Relay URL" box in the Main tab overrides it
+	-- (any ntfy-compatible server, e.g. your own).
+	DEFAULT_URL = "https://ntfy.sh",
+}
 do
-	local POLL, ONLINE_FOR, FIND_TTL = 3, 12, 120
+	local ONLINE_FOR, FIND_TTL = 60, 120
+	local KEY_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 	local function trim(s) return (string.gsub(tostring(s or ""), "^%s*(.-)%s*$", "%1")) end
 	RLY.trim = trim
@@ -960,106 +977,74 @@ do
 		return list
 	end
 
-	local function writeJson(path, t) pcall(writefile, path, HttpService:JSONEncode(t)) end
-	local function readJson(path)
-		local okf, ex = pcall(isfile, path)
-		if not (okf and ex) then return nil end
-		local ok, d = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
-		if ok and type(d) == "table" then return d end
-		return nil
-	end
-
-	-- KEYS: exactly 6 letters (A-Z), text only.
-	--  * Pressing "Generate key" again gives THIS account the same key; "New key" makes a different one.
-	--  * A device-wide registry (FrostHop/key_registry.json) stops two accounts on the same device from
-	--    ever getting the same key.
-	RLY.REG_FILE = FOLDER .. "/key_registry.json"
+	-- KEYS: 6-32 letters / numbers (A-Z, 0-9). "Generate key" makes 12 random characters (no 0 O 1 I).
+	-- The key is the room name on the relay, so keep it private: whoever has the key and the relay address
+	-- can join the room. Pressing "Generate key" again gives this account the same key, "New key" a new one.
 	RLY.rng = Random.new()
-
 	function RLY.keyOk(k)
-		return type(k) == "string" and #k == 6 and not string.find(k, "[^A-Z]")
+		return type(k) == "string" and #k >= 6 and #k <= 32 and not string.find(k, "[^A-Z0-9]")
 	end
 	function RLY.cleanKey(t)
-		return string.upper((string.gsub(tostring(t or ""), "[^%a]", "")))
+		return string.upper((string.gsub(tostring(t or ""), "[^%w]", "")))
 	end
 	function RLY.randomKey()
 		local t = {}
-		for i = 1, 6 do
-			local n = RLY.rng:NextInteger(1, 26)
-			t[i] = string.sub("ABCDEFGHIJKLMNOPQRSTUVWXYZ", n, n)
+		for i = 1, 12 do
+			local n = RLY.rng:NextInteger(1, #KEY_ALPHA)
+			t[i] = string.sub(KEY_ALPHA, n, n)
 		end
 		return table.concat(t)
 	end
-	function RLY.readReg()
-		local d = readJson(RLY.REG_FILE) or {}
-		if type(d.keys) ~= "table" then d.keys = {} end
-		if type(d.cur) ~= "table" then d.cur = {} end
-		return d
-	end
-
-	-- true = key is ours now | false = already taken by another account on this device
-	function RLY.claim(key)
-		local uid = tostring(lp.UserId)
-		local reg = RLY.readReg()
-		local owner = reg.keys[key]
-		if owner ~= nil and owner ~= uid then return false end
-		reg.keys[key] = uid
-		if canFile then writeJson(RLY.REG_FILE, reg) end
-		return true
-	end
-
-	-- this account's key. forceNew = false: the same key as before (made once if none yet).
-	-- forceNew = true: a different key. Returns key, or nil + reason.
 	function RLY.myKey(forceNew)
-		local uid = tostring(lp.UserId)
-		local reg = RLY.readReg()
-		local cur = RLY.keyOk(cfg.myKey) and cfg.myKey or reg.cur[uid]
-		if not RLY.keyOk(cur) then cur = nil end
-		if cur and not forceNew then
-			if reg.keys[cur] == nil then RLY.claim(cur) end -- registry was wiped: register it again
-			return cur
-		end
-		for _ = 1, 80 do
-			local cand = RLY.randomKey()
-			if cand ~= cur then
-				local r = RLY.claim(cand)
-				if r == true then
-					reg = RLY.readReg()
-					reg.cur[uid] = cand
-					if canFile then writeJson(RLY.REG_FILE, reg) end
-					return cand
-				end
-			end
-		end
-		return nil, "failed"
+		if RLY.keyOk(cfg.myKey) and not forceNew then return cfg.myKey end
+		return RLY.randomKey()
 	end
 
+	-- the room name sent to the relay (lower case; the relay lower-cases it as well)
 	function RLY.room()
-		local k = string.gsub(string.lower(trim(cfg.roomKey)), "[^%w_%-]", "")
-		if #k < 4 then return nil end
-		return FOLDER .. "/room_" .. k
+		local k = string.lower(RLY.cleanKey(cfg.roomKey))
+		if #k < 6 then return nil end
+		return k
 	end
+
+	-- relay address: the Relay URL box, otherwise DEFAULT_URL. Always https.
+	function RLY.base()
+		local u = trim(cfg.relayUrl)
+		if u == "" then u = trim(RLY.DEFAULT_URL) end
+		if u == "" then return nil end
+		if not string.find(u, "^%a[%w+.-]*://") then u = "https://" .. u end
+		u = string.gsub(u, "^[Hh][Tt][Tt][Pp]://", "https://")
+		u = string.gsub(u, "[/%s]+$", "")
+		u = string.gsub(u, "/v1/sync$", "")
+		if #u < 12 then return nil end
+		return u
+	end
+
 	-- alt role needs a valid main username, main role only needs the room key
 	function RLY.mainOk() return RLY.checkOne(cfg.mainName, {}) == "ok" end
 	function RLY.ready()
-		if not (canFile and RLY.room() ~= nil) then return false end
+		if RLY.room() == nil or RLY.base() == nil then return false end
 		if cfg.roleAlt then return RLY.mainOk() end
 		return true
 	end
-	function RLY.mainSeen() return os.time() - RLY.mainTs <= 12 end
+	function RLY.mainSeen() return os.time() - RLY.mainTs <= ONLINE_FOR end
+	function RLY.netText()
+		if not (cfg.roleMain or cfg.roleAlt) then return "Off" end
+		return RLY.net.text
+	end
 
-	-- alt: tell the main about the sprout in this server
+	-- alt: tell the main about the sprout in this server (sent to the relay right away)
 	function RLY.report(kind, detail)
 		RLY.myFind = {
 			id = tostring(lp.UserId) .. "-" .. tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999)),
-			kind = kind, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = tostring(detail or ""),
+			kind = kind, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = string.sub(tostring(detail or ""), 1, 60),
 		}
-		pcall(RLY.tick)
+		RLY.kick = true
 	end
 	function RLY.clearFind()
 		if RLY.myFind and RLY.myFind.job == game.JobId then
 			RLY.myFind = nil
-			pcall(RLY.tick)
+			RLY.kick = true
 		end
 	end
 	function RLY.mainHere()
@@ -1091,61 +1076,242 @@ do
 		return n
 	end
 
-	function RLY.tick()
-		if not canFile then return end
-		local dir = RLY.room()
-		if not dir then RLY.states = {} return end
-		if not isfolder(dir) then pcall(makefolder, dir) end
-		local now = os.time()
+	------------------------------------------------------------------
+	-- HTTP: reach the relay with whatever the executor offers
+	------------------------------------------------------------------
+	local function urlEncode(s)
+		return (string.gsub(s, "[^%w%-_%.~]", function(c) return string.format("%%%02X", string.byte(c)) end))
+	end
+
+	-- looked up on every call: some executors add or replace these after the script started
+	local function findRequest()
+		local f = request or http_request
+		if not f and syn and syn.request then f = syn.request end
+		if not f and fluxus and fluxus.request then f = fluxus.request end
+		if not f and http and http.request then f = http.request end
+		if type(f) ~= "function" then return nil end
+		return f
+	end
+
+	-- returns status code, body (code 0 = no answer at all)
+	local function viaRequest(fn, method, url, body)
+		local opts = { Url = url, Method = method }
+		if body then
+			opts.Body = body
+			opts.Headers = { ["Content-Type"] = "text/plain" }
+		end
+		local ok, res = pcall(fn, opts)
+		if not ok or type(res) ~= "table" then return 0, nil end
+		local code = tonumber(res.StatusCode) or tonumber(res.Status) or tonumber(res.status_code) or (res.Success and 200) or 0
+		return code, res.Body or res.body
+	end
+
+	local function httpGet(url)
+		local fn = findRequest()
+		if fn then
+			local code, body = viaRequest(fn, "GET", url)
+			if code ~= 0 then return code, body end
+		end
+		local ok, res = pcall(function() return game:HttpGet(url) end)
+		if not ok then ok, res = pcall(function() return game:HttpGetAsync(url) end) end
+		if ok and type(res) == "string" then return 200, res end
+		local ok2, r2 = pcall(function() return HttpService:RequestAsync({ Url = url, Method = "GET" }) end)
+		if ok2 and type(r2) == "table" then return tonumber(r2.StatusCode) or 0, r2.Body end
+		return 0, nil
+	end
+
+	-- publish one message. POST when the executor can, otherwise the GET form  /topic/publish?message=...
+	local function httpPublish(base, topic, text)
+		local fn = findRequest()
+		if fn then
+			local code, body = viaRequest(fn, "POST", base .. "/" .. topic, text)
+			if code ~= 0 and code ~= 405 then return code, body end
+		end
+		return httpGet(base .. "/" .. topic .. "/publish?message=" .. urlEncode(text))
+	end
+
+	------------------------------------------------------------------
+	-- the relay is an ntfy server (default https://ntfy.sh, free, no account, any ntfy-compatible server works).
+	-- The room key makes the topic "frosthop-<key>". Every account publishes its state as a small JSON message
+	-- and reads the new messages of the topic. The server keeps them for 12 hours, so a find is never lost.
+	-- Message times come from the SERVER clock, so a wrong clock on a device does not matter.
+	------------------------------------------------------------------
+	local HB, POLL_MAIN, POLL_ALT = 20, 6, 15 -- seconds between own state messages / reads (public servers rate limit)
+	local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
+
+	local function srvNow()
+		if S.srvRef == 0 then return nil end
+		return S.srvRef + (os.time() - S.srvAt)
+	end
+	local function seeTime(t)
+		if t <= 0 then return end
+		local est = srvNow()
+		if not est or t > est then S.srvRef, S.srvAt = t, os.time() end
+	end
+
+	local function stateName()
+		if cfg.roleMain then return cfg.enabled and "running" or "idle" end
+		return cfg.enabled and (RLY.myFind and "found" or "searching") or "idle"
+	end
+
+	local function payload()
+		local d = { v = 1, n = lp.Name, u = lp.UserId, r = cfg.roleMain and "main" or "alt", j = game.JobId, p = game.PlaceId, s = stateName() }
 		if cfg.roleAlt then
-			if not RLY.mainOk() then return end
-			local mainLow = string.lower(trim(cfg.mainName))
-			writeJson(dir .. "/" .. string.lower(lp.Name) .. ".json", {
-				name = lp.Name, to = mainLow, ts = now, job = game.JobId, place = game.PlaceId,
-				state = cfg.enabled and (RLY.myFind and "found" or "searching") or "idle", find = RLY.myFind,
-			})
-			local m = readJson(dir .. "/main.json")
-			if m and type(m.job) == "string" and type(m.name) == "string" and string.lower(m.name) == mainLow then
-				RLY.mainJob, RLY.mainTs = m.job, tonumber(m.ts) or 0
+			d.to = string.lower(trim(cfg.mainName))
+			local f = RLY.myFind
+			if f then d.f = { id = f.id, kind = f.kind, job = f.job, place = f.place, detail = f.detail } end
+		end
+		return d
+	end
+
+	local function ingest(ev)
+		if type(ev) ~= "table" or type(ev.id) ~= "string" then return end
+		S.last = ev.id
+		if ev.event ~= "message" or type(ev.message) ~= "string" then return end
+		local t = tonumber(ev.time) or 0
+		seeTime(t)
+		local ok, m = pcall(function() return HttpService:JSONDecode(ev.message) end)
+		if not (ok and type(m) == "table" and m.v == 1 and type(m.n) == "string" and RLY.nameOk(m.n)) then return end
+		local low = string.lower(m.n)
+		if low == string.lower(lp.Name) or (m.r ~= "main" and m.r ~= "alt") then return end
+		local prev = S.members[low]
+		if not prev or t >= prev.t then
+			S.members[low] = {
+				name = m.n, role = m.r, to = type(m.to) == "string" and m.to or "",
+				job = type(m.j) == "string" and m.j or "", state = tostring(m.s or ""), t = t,
+			}
+		end
+		local f = m.f
+		if m.r == "alt" and type(f) == "table" and type(f.id) == "string" and #f.id <= 64 and type(f.job) == "string"
+			and #f.job <= 64 and not S.finds[f.id] then
+			S.finds[f.id] = { id = f.id, kind = tostring(f.kind or "sprout"), job = f.job, place = tonumber(f.place) or 0,
+				from = m.n, to = type(m.to) == "string" and m.to or "", t = t }
+		end
+	end
+
+	local function apply()
+		local now, sn = os.time(), srvNow()
+		if not sn then return end
+		local myLow = string.lower(lp.Name)
+		for id, f in pairs(S.finds) do
+			if sn - f.t > FIND_TTL + 60 then S.finds[id] = nil end
+		end
+		if cfg.roleAlt then
+			local m = S.members[string.lower(trim(cfg.mainName))]
+			if m and m.role == "main" and m.job ~= "" then
+				RLY.mainJob = m.job
+				RLY.mainTs = now - math.max(0, sn - m.t)
 			end
 		elseif cfg.roleMain then
-			writeJson(dir .. "/main.json", { name = lp.Name, ts = now, job = game.JobId, place = game.PlaceId })
-			local known, states = {}, {}
+			local states = {}
 			for _, a in ipairs(RLY.alts()) do
-				known[a.key] = true
-				local d = readJson(dir .. "/" .. a.key .. ".json")
 				local st = { online = false, text = "Offline" }
-				-- only files of the configured alt that are addressed to THIS main account count
-				if d and type(d.name) == "string" and string.lower(d.name) == a.key
-					and type(d.to) == "string" and d.to == string.lower(lp.Name) then
-					local ts = tonumber(d.ts) or 0
-					if now - ts <= ONLINE_FOR then
+				local m = S.members[a.key]
+				-- only an alt that is set to follow THIS main account counts
+				if m and m.role == "alt" and m.to == myLow then
+					if sn - m.t <= ONLINE_FOR then
 						st.online = true
-						st.text = d.state == "idle" and "Online, idle" or "Online"
-					end
-					local f = d.find
-					if type(f) == "table" and f.kind == "sprout" and type(f.job) == "string" and type(f.id) == "string"
-						and tonumber(f.ts) and now - f.ts <= FIND_TTL then
-						st.text = "Found sprout"
-						if not RLY.handled[f.id] and not RLY.pending[f.id] and f.place == game.PlaceId then
-							RLY.pending[f.id] = { id = f.id, job = f.job, ts = tonumber(f.ts), from = tostring(d.name) }
-						end
+						st.text = m.state == "idle" and "Online, idle" or "Online"
 					end
 				end
 				states[a.key] = st
+			end
+			for id, f in pairs(S.finds) do
+				local age = sn - f.t
+				local a = string.lower(f.from)
+				if f.kind == "sprout" and f.to == myLow and states[a] and age <= FIND_TTL then
+					states[a].text = "Found sprout"
+					if not RLY.handled[id] and not RLY.pending[id] and f.place == game.PlaceId then
+						RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from }
+					end
+				end
 			end
 			RLY.states = states
 		end
 	end
 
+	-- publish our state, then read what is new. Returns "ok" | "idle" | "limited" | "fail"
+	local function result(code)
+		if code == 0 then RLY.net.text = "Relay unreachable" return "fail" end
+		if code == 429 then RLY.net.text = "Relay busy" return "limited" end
+		if code < 200 or code >= 300 then RLY.net.text = "Relay error " .. tostring(code) return "fail" end
+		return "ok"
+	end
+
+	function RLY.sync()
+		local base, room = RLY.base(), RLY.room()
+		if not base then RLY.net.ok = false RLY.net.text = "No relay URL" return "idle" end
+		if not room then RLY.net.ok = false RLY.net.text = "No room key" return "idle" end
+		if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "Set main username" return "idle" end
+		local topic = "frosthop-" .. room
+		local clk = os.clock()
+
+		if RLY.kick or clk - S.lastHb >= HB * S.pace then
+			RLY.kick = false
+			local okJ, json = pcall(function() return HttpService:JSONEncode(payload()) end)
+			if not okJ then return "fail" end
+			local code = httpPublish(base, topic, json)
+			local r = result(code)
+			if r ~= "ok" then RLY.net.ok = false return r end
+			S.lastHb = clk
+			S.lastPoll = -1e9 -- read right after publishing: that also tells us the server time
+		end
+
+		if clk - S.lastPoll >= (cfg.roleMain and POLL_MAIN or POLL_ALT) * S.pace then
+			local url = base .. "/" .. topic .. "/json?poll=1&since=" .. (S.last or "3m")
+			local code, body = httpGet(url)
+			if code >= 400 and code < 500 and code ~= 429 and S.last then S.last = nil end -- old id expired: start over
+			local r = result(code)
+			if r ~= "ok" then RLY.net.ok = false return r end
+			if type(body) == "string" then
+				for line in string.gmatch(body, "[^\r\n]+") do
+					local okD, ev = pcall(function() return HttpService:JSONDecode(line) end)
+					if okD then ingest(ev) end
+				end
+			end
+			S.lastPoll = clk
+			apply()
+		else
+			apply() -- ages move on even when nothing new was read
+		end
+		RLY.net.ok = true
+		RLY.net.text = "Connected"
+		RLY.net.lastOk = os.time()
+		return "ok"
+	end
+
+	-- the loop. Runs every second; sends / reads only when due (or right away after a sprout is reported).
+	-- When the relay cannot be reached or is busy: growing delay (2s ... 30s) and slower sync, it never gives up.
 	task.spawn(function()
+		local fails = 0
+		task.wait(RLY.rng:NextNumber() * 1.5) -- accounts started together do not hit the relay in the same instant
 		while not shuttingDown do
-			pcall(RLY.tick)
-			task.wait(POLL)
+			local delay = 1
+			if cfg.roleMain or cfg.roleAlt then
+				local okC, res = pcall(RLY.sync)
+				if not okC then res = "fail" end
+				if res == "ok" or res == "idle" then
+					fails = 0
+					S.okRuns = S.okRuns + 1
+					if S.okRuns >= 30 and S.pace > 1 then S.pace = math.max(1, S.pace - 0.25) S.okRuns = 0 end
+				else
+					fails = fails + 1
+					S.okRuns = 0
+					if res == "limited" then S.pace = math.min(2, S.pace + 0.25) end
+					delay = math.min(30, 2 ^ math.min(fails, 5)) + RLY.rng:NextNumber()
+					RLY.net.text = RLY.net.text .. ", retry in " .. math.floor(delay) .. "s"
+					-- while the relay is out of reach nobody counts as online
+					if os.time() - RLY.net.lastOk > ONLINE_FOR then RLY.states = {} end
+				end
+			end
+			local waited = 0
+			while waited < delay and not shuttingDown and not (RLY.kick and fails == 0) do
+				task.wait(0.25)
+				waited = waited + 0.25
+			end
 		end
 	end)
 end
-
 
 local function hop()
 	if hopping then return end
@@ -2670,6 +2836,10 @@ addStat(cAlt, "Linked accounts", function()
 	if cfg.roleAlt then return RLY.mainSeen() and "main online" or "main offline" end
 	return "-"
 end)
+addStat(cAlt, "Relay", function() return RLY.netText() end)
+addTextBox(cAlt, "Relay URL", "relayUrl", "ntfy.sh (default)", function()
+	RLY.kick = true
+end)
 local keyNote
 local keyBox
 local lastGood = cfg.roomKey
@@ -2702,7 +2872,7 @@ local function finishKey(k, why, isNew)
 	saveCfg()
 	local copied = setclipboard and pcall(setclipboard, k)
 	keyNote.Text = (isNew and "New key " or "Your key ") .. k
-		.. (copied and " copied. Paste it into the Paste key box on your other accounts." or ". Type it into your other accounts.")
+		.. (copied and " copied. Paste it into the Paste key box on your other accounts (any device or network)." or ". Type it into your other accounts (any device or network).")
 end
 genBtn.MouseButton1Click:Connect(function() finishKey(RLY.myKey(false)) end)
 newBtn.MouseButton1Click:Connect(function()
@@ -2711,7 +2881,7 @@ newBtn.MouseButton1Click:Connect(function()
 end)
 
 -- Paste key (below) = the alt linking key box
-keyBox = addTextBox(cAlt, "Paste key", "roomKey", "6 letters", function(text)
+keyBox = addTextBox(cAlt, "Paste key", "roomKey", "room key", function(text)
 	local k = RLY.cleanKey(text)
 	if string.gsub(text, "%s", "") == "" then
 		cfg.roomKey = ""
@@ -2725,11 +2895,11 @@ keyBox = addTextBox(cAlt, "Paste key", "roomKey", "6 letters", function(text)
 	else
 		cfg.roomKey = lastGood
 		keyBox.Text = lastGood
-		keyNote.Text = "A key is exactly 6 letters (A-Z)."
+		keyNote.Text = "A key is 6-32 letters or numbers."
 	end
 	saveCfg()
 end)
-keyNote = addNote(cAlt, "Generate key copies your key. Paste it into the Paste key box on every other account. New key makes a different one and unlinks the old.", 52)
+keyNote = addNote(cAlt, "Generate key copies your key. Paste it into the Paste key box on every other account, on any device or network. New key makes a different one and unlinks the old. Keep it private.", 64)
 
 local applyRole
 local refMain, refAlt
@@ -2743,7 +2913,7 @@ refAlt = addToggle(cAlt, "Alt account (search only)", "roleAlt", function(v)
 end)
 addToggle(cAlt, "Save finds and keep hopping", "altKeepHopping")
 local keepRow = cAlt:GetChildren()[#cAlt:GetChildren()]
-addNote(cAlt, "ALT: enter the MAIN account's Roblox username (not the display name). MAIN: add each alt's username below. Same room key everywhere, turn Sprouts hop on for the alts, then Start on all accounts.", 78)
+addNote(cAlt, "ALT: enter the MAIN account's Roblox username (not the display name). MAIN: add each alt's username below. Same room key everywhere (they only need internet, nothing to set up), turn Sprouts hop on for the alts, then Start on all accounts.", 78)
 
 -- ALT view: just the main's username
 local mainGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
@@ -2913,6 +3083,7 @@ live[#live + 1] = function()
 		elseif v ~= "ok" then text, color = (v == "self" and "This account" or "Invalid name"), WARN
 		elseif not cfg.roleAlt then text = "Alt is off"
 		elseif not RLY.room() then text = "No room key"
+		elseif not RLY.base() then text = "No relay URL"
 		elseif RLY.mainSeen() then text, color = "Main online", C.acc
 		else text = "Main offline" end
 		mainStatus.Text = text
@@ -2931,7 +3102,9 @@ live[#live + 1] = function()
 		elseif v == "self" then text, color = "This account", WARN
 		elseif v == "dup" then text, color = "Duplicate", WARN
 		elseif not cfg.roleMain then text = "Main is off"
-		elseif not RLY.ready() then text = "No room key"
+		elseif not RLY.room() then text = "No room key"
+		elseif not RLY.base() then text = "No relay URL"
+		elseif not RLY.ready() then text = "Not ready"
 		else
 			local st = RLY.states[string.lower(RLY.trim(r.committed))]
 			text = st and st.text or "Offline"
