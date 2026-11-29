@@ -11,7 +11,7 @@
 
 local SCRIPT_URL = ""          -- optional raw link, re-queued after each teleport
 local UI_NAME = "FrostHop"     -- name shown in the corner of the window
-local VERSION = "v2.1"
+local VERSION = "v2.3-live"
 
 local genv = (getgenv and getgenv()) or _G
 -- shut down a previous copy of FrostHop only. Nothing that belongs to any other script is touched:
@@ -107,6 +107,8 @@ local cfg = {
 	windyWait = 20,
 	windyRespawn = 120,     -- after a Windy kill below max level: how long to wait for the next (higher level) Windy
 
+	followJob = "",         -- main: JobId of the alt server it is teleporting to (so it stays there long enough)
+	followAt = 0,
 	dontHop = false,
 	checkTime = 5,          -- seconds to look for a target after joining before hopping (1-60, set it with the slider)
 	seenMins = 5,           -- don't rejoin a server for this many minutes
@@ -1057,8 +1059,8 @@ do
 		for id, f in pairs(RLY.pending) do
 			if now - f.ts > FIND_TTL or RLY.handled[id] then
 				RLY.pending[id] = nil
-			elseif f.job == game.JobId then
-				RLY.handled[id] = true; RLY.pending[id] = nil -- already in that server
+			elseif f.job == game.JobId or isSeen(f.job) then
+				RLY.handled[id] = true; RLY.pending[id] = nil -- already in / already visited that server
 			elseif not best or f.ts > best.ts then
 				best = f
 			end
@@ -1068,6 +1070,15 @@ do
 			if f.job == best.job then RLY.handled[id] = true; RLY.pending[id] = nil end
 		end
 		return { id = best.job, playing = "?", fromAlt = best.from }
+	end
+
+	-- main: is an unhandled alt find waiting? (does not consume it)
+	function RLY.hasFind()
+		local now = os.time()
+		for id, f in pairs(RLY.pending) do
+			if now - f.ts <= FIND_TTL and not RLY.handled[id] and f.job ~= game.JobId and not isSeen(f.job) then return true end
+		end
+		return false
 	end
 
 	function RLY.onlineCount()
@@ -1136,7 +1147,7 @@ do
 	-- and reads the new messages of the topic. The server keeps them for 12 hours, so a find is never lost.
 	-- Message times come from the SERVER clock, so a wrong clock on a device does not matter.
 	------------------------------------------------------------------
-	local HB, POLL_MAIN, POLL_ALT = 20, 6, 15 -- seconds between own state messages / reads (public servers rate limit)
+	local HB, POLL_MAIN, POLL_ALT = 20, 0.5, 15 -- POLL_MAIN = how often the MAIN reads the relay (seconds) -- seconds between own state messages / reads (public servers rate limit)
 	local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 
 	local function srvNow()
@@ -1238,6 +1249,60 @@ do
 		return "ok"
 	end
 
+	-- LIVE PUSH (main only): a WebSocket to the relay, so an alt's find arrives the moment it is sent instead of
+	-- on the next poll. If the executor has no WebSocket, or it drops, the 0.5s polling below keeps working.
+	local wsConn = nil
+	task.spawn(function()
+		while not shuttingDown do
+			if cfg.roleMain and not wsConn and RLY.room() and RLY.base() then
+				local WS = WebSocket and WebSocket.connect
+				if WS then
+					local wsBase = string.gsub(RLY.base(), "^https://", "wss://")
+					local ok, c = pcall(WS, wsBase .. "/frosthop-" .. RLY.room() .. "/ws?since=3m")
+					if ok and c then
+						wsConn = c
+						pcall(function()
+							c.OnMessage:Connect(function(msg)
+								local okD, ev = pcall(function() return HttpService:JSONDecode(msg) end)
+								if okD then pcall(ingest, ev) pcall(apply) end
+							end)
+							c.OnClose:Connect(function() if wsConn == c then wsConn = nil end end)
+						end)
+					end
+				end
+			end
+			task.wait(2)
+		end
+		if wsConn then pcall(function() wsConn:Close() end) end
+	end)
+
+	local hbBusy = false
+
+	local function readNow(base, topic)
+		local url = base .. "/" .. topic .. "/json?poll=1&since=" .. (S.last or "3m")
+		local code, body = httpGet(url)
+		if code >= 400 and code < 500 and code ~= 429 and S.last then S.last = nil end -- old id expired: start over
+		local r = result(code)
+		if r ~= "ok" then return r end
+		if type(body) == "string" then
+			for line in string.gmatch(body, "[^\r\n]+") do
+				local okD, ev = pcall(function() return HttpService:JSONDecode(line) end)
+				if okD then ingest(ev) end
+			end
+		end
+		apply()
+		return "ok"
+	end
+
+	local function publishNow(base, topic)
+		local f = RLY.myFind
+		local okJ, json = pcall(function() return HttpService:JSONEncode(payload()) end)
+		if not okJ then return "fail" end
+		local r = result(httpPublish(base, topic, json))
+		if r == "ok" and f then RLY.sentFind = f.id end -- the alt waits for this before it hops away
+		return r
+	end
+
 	function RLY.sync()
 		local base, room = RLY.base(), RLY.room()
 		if not base then RLY.net.ok = false RLY.net.text = "No relay URL" return "idle" end
@@ -1246,68 +1311,77 @@ do
 		local topic = "frosthop-" .. room
 		local clk = os.clock()
 
-		if RLY.kick or clk - S.lastHb >= HB * S.pace then
-			RLY.kick = false
-			local okJ, json = pcall(function() return HttpService:JSONEncode(payload()) end)
-			if not okJ then return "fail" end
-			local code = httpPublish(base, topic, json)
-			local r = result(code)
-			if r ~= "ok" then RLY.net.ok = false return r end
-			S.lastHb = clk
-			S.lastPoll = -1e9 -- read right after publishing: that also tells us the server time
-		end
-
-		if clk - S.lastPoll >= (cfg.roleMain and POLL_MAIN or POLL_ALT) * S.pace then
-			local url = base .. "/" .. topic .. "/json?poll=1&since=" .. (S.last or "3m")
-			local code, body = httpGet(url)
-			if code >= 400 and code < 500 and code ~= 429 and S.last then S.last = nil end -- old id expired: start over
-			local r = result(code)
-			if r ~= "ok" then RLY.net.ok = false return r end
-			if type(body) == "string" then
-				for line in string.gmatch(body, "[^\r\n]+") do
-					local okD, ev = pcall(function() return HttpService:JSONDecode(line) end)
-					if okD then ingest(ev) end
-				end
+		if cfg.roleMain then
+			-- MAIN: READ FIRST and often (every POLL_MAIN s, scheduled from the start of the request).
+			-- The heartbeat is sent in the background so it can never delay a read.
+			if clk - S.lastPoll >= (wsConn and 5 or POLL_MAIN) * S.pace then -- live push connected: polling is only a backup
+				S.lastPoll = clk
+				local r = readNow(base, topic)
+				if r ~= "ok" then RLY.net.ok = false return r end
+			else
+				apply()
 			end
-			S.lastPoll = clk
-			apply()
+			if (RLY.kick or clk - S.lastHb >= HB * S.pace) and not hbBusy then
+				RLY.kick = false
+				S.lastHb = clk
+				hbBusy = true
+				task.spawn(function()
+					pcall(publishNow, base, topic)
+					hbBusy = false
+				end)
+			end
 		else
-			apply() -- ages move on even when nothing new was read
+			-- ALT: publish (a find goes out immediately), then read
+			if RLY.kick or clk - S.lastHb >= HB * S.pace then
+				RLY.kick = false
+				local r = publishNow(base, topic)
+				if r ~= "ok" then RLY.kick = (RLY.myFind ~= nil) RLY.net.ok = false return r end
+				S.lastHb = clk
+				S.lastPoll = -1e9
+			end
+			if clk - S.lastPoll >= POLL_ALT * S.pace then
+				S.lastPoll = clk
+				local r = readNow(base, topic)
+				if r ~= "ok" then RLY.net.ok = false return r end
+			else
+				apply()
+			end
 		end
 		RLY.net.ok = true
-		RLY.net.text = "Connected"
+		RLY.net.text = (cfg.roleMain and wsConn) and "Connected (live)" or "Connected"
 		RLY.net.lastOk = os.time()
 		return "ok"
 	end
 
-	-- the loop. Runs every second; sends / reads only when due (or right away after a sprout is reported).
-	-- When the relay cannot be reached or is busy: growing delay (2s ... 30s) and slower sync, it never gives up.
+	-- the loop. The main runs it 10x per second (it reads every POLL_MAIN s); an alt once per second.
+	-- When the relay cannot be reached or is busy: growing delay and slower sync, it never gives up.
 	task.spawn(function()
 		local fails = 0
-		task.wait(RLY.rng:NextNumber() * 1.5) -- accounts started together do not hit the relay in the same instant
+		if not cfg.roleMain then task.wait(RLY.rng:NextNumber() * 1.5) end -- the main starts reading at once
 		while not shuttingDown do
-			local delay = 1
+			local delay = cfg.roleMain and 0.1 or 1
 			if cfg.roleMain or cfg.roleAlt then
 				local okC, res = pcall(RLY.sync)
 				if not okC then res = "fail" end
 				if res == "ok" or res == "idle" then
 					fails = 0
 					S.okRuns = S.okRuns + 1
-					if S.okRuns >= 30 and S.pace > 1 then S.pace = math.max(1, S.pace - 0.25) S.okRuns = 0 end
+					if S.okRuns >= (cfg.roleMain and 150 or 30) and S.pace > 1 then S.pace = math.max(1, S.pace - 0.25) S.okRuns = 0 end
 				else
 					fails = fails + 1
 					S.okRuns = 0
-					if res == "limited" then S.pace = math.min(2, S.pace + 0.25) end
-					delay = math.min(30, 2 ^ math.min(fails, 5)) + RLY.rng:NextNumber()
+					if res == "limited" then S.pace = math.min(4, S.pace + 0.5) end
+					delay = math.min(cfg.roleMain and 5 or 30, 2 ^ math.min(fails, 5)) + RLY.rng:NextNumber()
 					RLY.net.text = RLY.net.text .. ", retry in " .. math.floor(delay) .. "s"
 					-- while the relay is out of reach nobody counts as online
 					if os.time() - RLY.net.lastOk > ONLINE_FOR then RLY.states = {} end
 				end
 			end
-			local waited = 0
+			task.wait(0.1)
+			local waited = 0.1
 			while waited < delay and not shuttingDown and not (RLY.kick and fails == 0) do
-				task.wait(0.25)
-				waited = waited + 0.25
+				task.wait(0.1)
+				waited = waited + 0.1
 			end
 		end
 	end)
@@ -1340,6 +1414,8 @@ local function hop()
 				markSeen(s.id)
 				if s.fromAlt then
 					setStatus("Joining " .. tostring(s.fromAlt) .. "'s sprout")
+					cfg.followJob, cfg.followAt = s.id, os.time()
+					saveCfg()
 				else
 					setStatus("Hopping (" .. tostring(s.playing) .. " players)")
 				end
@@ -1352,12 +1428,28 @@ local function hop()
 				-- instead of firing a second teleport on top of it
 				while hopping and not tpFailed do
 					local e = os.clock() - t0
+					-- main: an alt reported a sprout while we were still waiting for the teleport -> switch to it now
+					if cfg.roleMain and not s.fromAlt and not tpBusy then
+						local f = RLY.takeJob()
+						if f then
+							pcall(TeleportService.TeleportCancel, TeleportService)
+							task.wait(0.15)
+							s = f
+							markSeen(s.id)
+							cfg.followJob, cfg.followAt = s.id, os.time()
+							saveCfg()
+							setStatus("Joining " .. tostring(s.fromAlt) .. "'s sprout")
+							tpFailed = false
+							if not pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, s.id, lp) then tpFailed = true end
+							t0 = os.clock()
+						end
+					end
 					if tpBusy then
 						if e >= 60 then break end
 					elseif e >= 15 then
 						break
 					end
-					task.wait(0.5)
+					task.wait(0.25)
 				end
 			elseif hopping then
 				setStatus("No server matched, retrying...")
@@ -1509,9 +1601,20 @@ local function startRun()
 
 		-- 1) check window
 		local r = scan()
-		local deadline = os.clock() + math.max(1, tonumber(cfg.checkTime) or 5)
+		-- arrived through an alt's find: give the sprout time to show up (the normal 1s check would hop straight away)
+		local followed = cfg.followJob ~= "" and cfg.followJob == game.JobId and os.time() - (tonumber(cfg.followAt) or 0) < 180
+		if cfg.followJob ~= "" then cfg.followJob, cfg.followAt = "", 0 saveCfg() end
+		local checkSecs = math.max(1, tonumber(cfg.checkTime) or 5)
+		if followed then checkSecs = math.max(checkSecs, 3) setStatus("In the alt's server, looking for the sprout") end
+		local deadline = os.clock() + checkSecs
 		local badSeen = 0
 		while alive() and not (r.vic or r.windy or r.spr or r.mondo) and os.clock() < deadline do
+			-- main: nothing here and an alt has a sprout waiting -> go now, don't wait out the check time
+			if cfg.roleMain and not followed and RLY.hasFind() then
+				setStatus("Alt found a sprout, going there")
+				hop()
+				return
+			end
 			-- a vic / Windy is here but its level (or gifted / age rule) doesn't fit: no point waiting, hop
 			local bad = (r.vicAny and not r.vicAny.ok and r.vicAny.certain and r.vicAny)
 				or (r.windyAny and not r.windyAny.ok and r.windyAny.certain and r.windyAny)
@@ -1526,7 +1629,7 @@ local function startRun()
 				badSeen = 0
 			end
 			setStatus("Checking server (" .. math.ceil(deadline - os.clock()) .. "s)")
-			task.wait(0.5)
+			task.wait(cfg.roleMain and 0.2 or 0.5)
 			r = scan()
 		end
 		if not alive() then return end
@@ -1579,6 +1682,9 @@ local function startRun()
 					reported, reportedAt = true, now
 					RLY.report("sprout", r.spr)
 					if cfg.altKeepHopping then
+						setStatus("Sending sprout to the main...")
+						local tw = os.clock()
+						while alive() and RLY.myFind and RLY.sentFind ~= RLY.myFind.id and os.clock() - tw < 6 do task.wait(0.1) end
 						setStatus("Sprout sent to the main, hopping on")
 						hop()
 						return
