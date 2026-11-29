@@ -1,1 +1,3135 @@
+--// FrostHop - Bee Swarm Simulator Vicious Bee / Sprout / Windy server hopper (Dark Frost UI)
+--// HOP ONLY: it finds servers and stays/leaves. It never fights, collects or plants (use your own script for that).
+--// No key system, nothing locked.  Built for Delta (needs readfile/writefile for saving).
+--//
+--// IMPORTANT: put this file in Delta's "autoexec" folder. That is what makes it start by itself
+--//            after every hop AND after you reload Roblox, and it is what lets the session timer
+--//            start while the game is still loading. (Or host it and fill SCRIPT_URL.)
 
+local SCRIPT_URL = ""          -- optional raw link, re-queued after each teleport
+local UI_NAME = "FrostHop"     -- name shown in the corner of the window
+local VERSION = "v2.1"
+
+local genv = (getgenv and getgenv()) or _G
+-- shut down a previous copy of FrostHop only. Nothing that belongs to any other script is touched:
+-- the only shared global this file ever writes is genv.__FROSTHOP.
+if genv.__FROSTHOP and genv.__FROSTHOP.shutdown then
+	pcall(genv.__FROSTHOP.shutdown)
+end
+if genv.__BSSHOPPER then
+	warn("[FrostHop] the old BSS Hopper build is still running; it is NOT shut down by FrostHop. Two hoppers will fight over teleports.")
+end
+
+-- PlaceId can still be 0 while the game is very early in loading (autoexec runs that early on purpose)
+if game.PlaceId ~= 0 and game.PlaceId ~= 1537690962 then return end
+
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local lp = Players.LocalPlayer
+while not lp do task.wait() lp = Players.LocalPlayer end
+
+local httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
+local queueTp = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
+
+------------------------------------------------------------------------
+-- Config + files
+------------------------------------------------------------------------
+local canFile = (writefile and readfile and isfile and isfolder and makefolder) and true or false
+local FOLDER = "FrostHop"
+local OLD_FOLDER = "BSSHopper" -- settings from the old BSS Hopper build are picked up once
+if canFile and not isfolder(FOLDER) then pcall(makefolder, FOLDER) end
+local CFG_FILE = FOLDER .. "/config_" .. lp.UserId .. ".json"
+local SEEN_FILE = FOLDER .. "/seen_" .. lp.UserId .. ".json"
+local REW_FILE = FOLDER .. "/rewards_" .. lp.UserId .. ".json"
+local OLD_CFG_FILE = OLD_FOLDER .. "/config_" .. lp.UserId .. ".json"
+local OLD_SEEN_FILE = OLD_FOLDER .. "/seen_" .. lp.UserId .. ".json"
+local OLD_REW_FILE = OLD_FOLDER .. "/rewards_" .. lp.UserId .. ".json"
+
+-- the file to read: the FrostHop one if it exists, otherwise the old BSSHopper one
+local function readPath(new, old)
+	if not canFile then return nil end
+	if isfile(new) then return new end
+	if isfile(old) then return old end
+	return nil
+end
+
+local cfg = {
+	enabled = false,        -- Start/Stop. Stays as you left it across hops and reloads.
+	tab = "Main",
+	collapsed = false,
+	win = { x = -1, y = -1 },
+	sq = { x = -1, y = -1 },
+
+	hopVic = true,
+	onlyGifted = false,
+	minLvl = 1,
+	maxLvl = 12,
+	skipOldVic = true,      -- ignore a vic that is about to despawn (older than 270s)
+	vicDelay = 3,           -- seconds to wait after the vic is gone (anti-kick)
+
+	hopSprouts = true,
+	lootWait = 20,          -- seconds to wait after the sprout is gone (loot farming)
+	sproutPattern = "sprout",
+	skipSticker = true,
+	skipBasicSprouts = false,   -- (old, unused)
+	spBasic = true,
+	spRare = true,
+	spEpic = true,
+	spLegendary = true,
+	spGummy = true,
+	spMoon = true,
+	spSupreme = true,
+
+	hopMondo = false,       -- Bosses tab: hop for Mondo Chick during minutes 0-15 of every hour (UTC clock)
+	mondoWait = 20,         -- seconds to wait after Mondo Chick is gone (loot)
+	planterGuard = true,    -- Planters tab: never hop while one of YOUR planters is at 100% growth
+
+	roleMain = false,       -- Main tab, Main + alts: this account follows its alts' sprout finds
+	roleAlt = false,        -- ... or this account only searches and reports sprouts to the main
+	altKeepHopping = true,  -- alt: report a sprout, then keep hopping (off = wait in the server until the main arrives)
+	roomKey = "",           -- 6 letters, same on all your accounts (press "Generate key" on one, paste it on the others)
+	myKey = "",             -- the key this account generated (pressing Generate key again gives the same one)
+	mainName = "",          -- alt role: the Roblox USERNAME (not the display name) of the main account
+	altNames = { "" },      -- the main's alt usernames (1 to 6 entries, one per input box)
+
+	hopWindy = false,
+	windyMin = 1,
+	windyMax = 25,
+	windyWait = 20,
+	windyRespawn = 120,     -- after a Windy kill below max level: how long to wait for the next (higher level) Windy
+
+	dontHop = false,
+	checkTime = 5,          -- seconds to look for a target after joining before hopping (1-60, set it with the slider)
+	seenMins = 5,           -- don't rejoin a server for this many minutes
+	maxPlayers = 6,
+	maxPing = 0,            -- 0 = ignore (edit the config file to use it)
+	maxStay = 900,          -- failsafe: leave any server after this many seconds
+	hook = "",              -- optional Discord webhook (edit the config file)
+	hideKey = "RightShift",
+	bgSnow = true,          -- very faint snow behind the window (edit the config file to turn it off)
+
+	-- secs = seconds Roblox + Bee Swarm have been open this session, alive = unix time of the last heartbeat
+	session = { secs = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, hops = 0 },
+	stats = { vics = 0, sprouts = 0, windy = 0, mondo = 0, hops = 0 },
+}
+
+local function loadCfg()
+	local path = readPath(CFG_FILE, OLD_CFG_FILE)
+	if not path then return end
+	local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+	if not (ok and type(data) == "table") then return end
+	for k, v in pairs(data) do
+		if cfg[k] ~= nil and type(cfg[k]) == type(v) then
+			if k == "altNames" then
+				local list = {}
+				for i = 1, 6 do
+					if type(v[i]) ~= "string" then break end
+					list[#list + 1] = string.sub(v[i], 1, 24)
+				end
+				if #list > 0 then cfg.altNames = list end
+			elseif type(v) == "table" then
+				for sk, sv in pairs(v) do
+					if type(cfg[k][sk]) == type(sv) then cfg[k][sk] = sv end
+				end
+			else
+				cfg[k] = v
+			end
+		end
+	end
+end
+loadCfg()
+-- the check time can be 1s but never 0 (0 would hop before the server had a chance to show anything)
+cfg.checkTime = math.clamp(math.floor(tonumber(cfg.checkTime) or 5), 1, 60)
+
+------------------------------------------------------------------------
+-- Session timer
+-- Counts wall-clock seconds, starting the moment this script runs (autoexec = while the game is still
+-- loading) and keeps counting through loading screens, teleports and server hops. It is saved in the config
+-- file together with a heartbeat time, so the next server / a re-execution continues where this one stopped:
+--   * the gap between the last heartbeat and the new start is added (that is the loading / teleport time)
+--     as long as it is shorter than SESSION_GRACE; a longer gap means Roblox was closed, so it is skipped
+--   * every second is added exactly once (wall clock differences), so nothing is double counted
+--   * it never resets by itself: only the "Reset session" button resets it
+------------------------------------------------------------------------
+local SESSION_GRACE = 240
+local shuttingDown = false
+
+local function sessionTick()
+	local now = os.time()
+	local s = cfg.session
+	local last = tonumber(s.alive) or 0
+	if last > 0 then
+		local dt = now - last
+		if dt > 0 and dt <= SESSION_GRACE then s.secs = (tonumber(s.secs) or 0) + dt end
+	end
+	s.alive = now
+end
+
+local function saveCfg()
+	if not canFile then return end
+	sessionTick()
+	pcall(writefile, CFG_FILE, HttpService:JSONEncode(cfg))
+end
+
+sessionTick() -- starts counting right now (this also adds the loading / teleport gap since the last server)
+saveCfg()
+task.spawn(function()
+	local n = 0
+	while not shuttingDown do
+		task.wait(1)
+		if shuttingDown then break end
+		n = n + 1
+		if n % 5 == 0 then saveCfg() else sessionTick() end
+	end
+end)
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+if game.PlaceId ~= 1537690962 then
+	shuttingDown = true
+	return
+end
+
+-- recently visited servers (survives teleports through a file)
+local seen = {}
+local function saveSeen()
+	if not canFile then return end
+	local now = os.time()
+	for id, t in pairs(seen) do
+		if now - t > 7200 then seen[id] = nil end
+	end
+	pcall(writefile, SEEN_FILE, HttpService:JSONEncode(seen))
+end
+local seenPath = readPath(SEEN_FILE, OLD_SEEN_FILE)
+if seenPath then
+	local ok, data = pcall(function() return HttpService:JSONDecode(readfile(seenPath)) end)
+	if ok and type(data) == "table" then seen = data end
+end
+local function markSeen(id) seen[id] = os.time() saveSeen() end
+local function isSeen(id)
+	local t = seen[id]
+	return t ~= nil and (os.time() - t) < (cfg.seenMins * 60)
+end
+markSeen(game.JobId)
+
+------------------------------------------------------------------------
+-- Status
+------------------------------------------------------------------------
+local statusText = "Stopped"
+local statusLabels = {}
+
+local function setStatus(t)
+	statusText = t
+	for _, l in ipairs(statusLabels) do l.Text = t end
+end
+
+------------------------------------------------------------------------
+-- Webhook
+------------------------------------------------------------------------
+local function sendHook(title, desc, color)
+	if cfg.hook == "" or not httpRequest then return end
+	task.spawn(function()
+		pcall(httpRequest, {
+			Url = cfg.hook,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = HttpService:JSONEncode({ embeds = { {
+				title = title,
+				description = desc,
+				color = color,
+				fields = {
+					{ name = "Players", value = tostring(#Players:GetPlayers()) .. "/6", inline = true },
+					{ name = "Join", value = "roblox://experiences/start?placeId=" .. game.PlaceId .. "&gameInstanceId=" .. game.JobId },
+				},
+				timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+			} } }),
+		})
+	end)
+end
+
+------------------------------------------------------------------------
+-- Detection
+------------------------------------------------------------------------
+local function nearestField(pos)
+	local fz = workspace:FindFirstChild("FlowerZones")
+	if not fz then return "?" end
+	local best, bestDist
+	for _, p in ipairs(fz:GetChildren()) do
+		if p:IsA("BasePart") then
+			local rel = p.CFrame:PointToObjectSpace(pos)
+			local dx = math.max(math.abs(rel.X) - p.Size.X / 2, 0)
+			local dz = math.max(math.abs(rel.Z) - p.Size.Z / 2, 0)
+			local d = math.sqrt(dx * dx + dz * dz)
+			if not bestDist or d < bestDist then
+				bestDist = d
+				best = p
+			end
+		end
+	end
+	return best and best.Name or "?"
+end
+
+local function monsterLevel(m)
+	local lv = m:FindFirstChild("Level")
+	return (lv and tonumber(lv.Value)) or tonumber(string.match(m.Name, "%d+")) or 0
+end
+
+local function monsterField(m)
+	local hrp = m:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		local ok, name = pcall(nearestField, hrp.Position)
+		if ok then return name end
+	end
+	return "?"
+end
+
+local function levelInfo(m)
+	local lv = m:FindFirstChild("Level")
+	if lv and tonumber(lv.Value) then return tonumber(lv.Value), "Level value" end
+	local d = tonumber(string.match(m.Name, "%d+"))
+	if d then return d, "from name" end
+	return 0, "NO LEVEL FOUND"
+end
+
+local function monsterAge(m)
+	local age = m:GetAttribute("Age")
+	if type(age) == "number" and age > 0 then return os.time() - age end
+	return nil
+end
+
+-- Vicious Bee: workspace.Monsters child whose name contains "Vicious Bee" (same check NovaHop uses)
+-- returns ok, reason, info
+local function vicCheck(m)
+	local gifted = string.find(m.Name, "Gifted") ~= nil
+	local lvl, src = levelInfo(m)
+	local age = monsterAge(m)
+	local info = { lvl = lvl, src = src, gifted = gifted, field = monsterField(m), age = age,
+		certain = (src ~= "NO LEVEL FOUND") or gifted or cfg.onlyGifted }
+	if cfg.onlyGifted then
+		if not gifted then return false, "only-gifted is on", info end
+	elseif not gifted then
+		if lvl < cfg.minLvl or lvl > cfg.maxLvl then
+			return false, "level " .. lvl .. " is outside " .. cfg.minLvl .. "-" .. cfg.maxLvl, info
+		end
+	end
+	if cfg.skipOldVic and age and age >= 270 then
+		return false, "too old (" .. age .. "s)", info
+	end
+	return true, "ok", info
+end
+
+-- returns info for a qualifying vic (info.ok = true), else info for a vic that exists but does NOT qualify
+-- (info.ok = false, info.why = reason), else nil
+local function findVic()
+	local monsters = workspace:FindFirstChild("Monsters")
+	if not monsters then return nil end
+	local bad
+	for _, m in ipairs(monsters:GetChildren()) do
+		if string.find(m.Name, "Vicious Bee") then
+			local ok, why, info = vicCheck(m)
+			info.ok, info.why = ok, why
+			if ok then return info end
+			bad = bad or info
+		end
+	end
+	return bad
+end
+
+-- Windy Bee: workspace.Monsters child whose name contains "windy" (name is a best guess, use the test button to confirm)
+local function windyCheck(m)
+	local lvl, src = levelInfo(m)
+	local info = { lvl = lvl, src = src, gifted = false, field = monsterField(m), age = monsterAge(m),
+		certain = (src ~= "NO LEVEL FOUND") }
+	if lvl < cfg.windyMin or lvl > cfg.windyMax then
+		return false, "level " .. lvl .. " is outside " .. cfg.windyMin .. "-" .. cfg.windyMax, info
+	end
+	return true, "ok", info
+end
+
+local function findWindy()
+	local monsters = workspace:FindFirstChild("Monsters")
+	if not monsters then return nil end
+	local bad
+	for _, m in ipairs(monsters:GetChildren()) do
+		if string.find(string.lower(m.Name), "windy", 1, true) then
+			local ok, why, info = windyCheck(m)
+			info.ok, info.why = ok, why
+			if ok then return info end
+			bad = bad or info
+		end
+	end
+	return bad
+end
+
+
+-- Mondo Chick (Bosses tab). Window = minutes 0-15 of every hour on the UTC clock.
+local BOSS, PLT = {}, {}
+do
+	function BOSS.minute() return os.date("!*t", os.time()).min end
+	function BOSS.window() return BOSS.minute() < 15 end
+	function BOSS.onlyMondo() return cfg.hopMondo and not (cfg.hopVic or cfg.hopWindy or cfg.hopSprouts) end
+	function BOSS.untilText()
+		local t = os.date("!*t", os.time())
+		if t.min < 15 then return "open, " .. (14 - t.min) .. "m " .. (60 - t.sec) .. "s left" end
+		return "opens in " .. (59 - t.min) .. "m " .. (60 - t.sec) .. "s"
+	end
+	function BOSS.check(m)
+		local lvl, src = levelInfo(m)
+		return true, "ok", { lvl = lvl, src = src, gifted = false, field = monsterField(m), age = monsterAge(m), certain = true }
+	end
+	function BOSS.find()
+		local monsters = workspace:FindFirstChild("Monsters")
+		if not monsters then return nil end
+		for _, m in ipairs(monsters:GetChildren()) do
+			if string.find(string.lower(m.Name), "mondo", 1, true) then
+				local _, _, info = BOSS.check(m)
+				info.ok = true
+				return info
+			end
+		end
+		return nil
+	end
+end
+
+-- Planters: only protect the local player's planters. Never harvest or replant.
+do
+	local READY_WAIT = 20
+	local PICKUP_WAIT = 8
+	local GROW_WORDS = { "growth", "percent", "progress", "grown" }
+	local function hasWord(name)
+		local n = string.lower(name)
+		for _, w in ipairs(GROW_WORDS) do if string.find(n, w, 1, true) then return true end end
+		return false
+	end
+	local function isMine(v)
+		if typeof(v) == "Instance" then return v == lp end
+		if type(v) == "number" then return v == lp.UserId end
+		if type(v) == "string" then
+			local x = string.lower(v)
+			return x == string.lower(lp.Name) or x == string.lower(lp.DisplayName) or x == tostring(lp.UserId)
+		end
+		return false
+	end
+	local OWNER_KEYS = { "Owner", "OwnerId", "OwnerUserId", "OwnerName", "Player", "Placer", "UserId", "PlayerName" }
+	local function ownerOf(m, root)
+		local sawOwner = false
+		local node = m
+		while node and node ~= root do
+			for _, key in ipairs(OWNER_KEYS) do
+				local a = node:GetAttribute(key)
+				if a ~= nil then sawOwner = true; if isMine(a) then return true end end
+				local c = node:FindFirstChild(key)
+				if c and c:IsA("ValueBase") then sawOwner = true; if isMine(c.Value) then return true end end
+			end
+			if node.Name == lp.Name or node.Name == tostring(lp.UserId) then return true end
+			node = node.Parent
+		end
+		-- Some game versions store ownership values deeper inside the planter model.
+		for _, d in ipairs(m:GetDescendants()) do
+			if table.find(OWNER_KEYS, d.Name) and d:IsA("ValueBase") then
+				sawOwner = true
+				if isMine(d.Value) then return true end
+			end
+		end
+		return sawOwner and false or nil
+	end
+	local function growthOf(m)
+		local best
+		local function take(v, percentName)
+			if type(v) ~= "number" then return end
+			if not percentName and v >= 0 and v <= 1 then v = v * 100 end
+			if v >= 0 and v <= 100 and (not best or v > best) then best = v end
+		end
+		for k, v in pairs(m:GetAttributes()) do
+			if hasWord(k) then take(v, string.find(string.lower(k), "percent", 1, true) ~= nil) end
+			if type(v) == "boolean" and v and (k == "Ready" or k == "Harvestable" or k == "FullyGrown") then take(100, true) end
+		end
+		for _, d in ipairs(m:GetDescendants()) do
+			if d:IsA("NumberValue") or d:IsA("IntValue") then
+				if hasWord(d.Name) then take(d.Value, string.find(string.lower(d.Name), "percent", 1, true) ~= nil) end
+			elseif d:IsA("BoolValue") and d.Value and (d.Name == "Ready" or d.Name == "Harvestable" or d.Name == "FullyGrown") then take(100, true)
+			elseif d:IsA("TextLabel") then
+				local n = string.match(d.Text, "(%d+%.?%d*)%s*%%")
+				if n then take(tonumber(n), true) end
+			end
+		end
+		return best
+	end
+	function PLT.read()
+		local out = { placed = 0, ready = 0, other = 0, unknown = 0, list = {}, root = false }
+		local root = workspace:FindFirstChild("Planters")
+		if not root then return out end
+		out.root = true
+		local seen = {}
+		local function visit(node)
+			for _, child in ipairs(node:GetChildren()) do
+				if child:IsA("Model") then
+					if not seen[child] then
+						seen[child] = true
+						local mine = ownerOf(child, root)
+						if mine == true or mine == nil then
+							-- Unknown ownership is treated as ours: only these planters are growth-checked.
+							out.placed = out.placed + 1
+							local g = growthOf(child)
+							out.list[#out.list + 1] = { child.Name, g, mine == nil }
+							if g and g >= 99.99 then out.ready = out.ready + 1 end
+						elseif mine == false then out.other = out.other + 1 end
+					end
+				elseif child:IsA("Folder") then
+					visit(child)
+				elseif child:IsA("BasePart") and not child:FindFirstAncestorWhichIsA("Model") then
+					if not seen[child] then
+						seen[child] = true
+						local mine = ownerOf(child, root)
+						if mine == true or mine == nil then
+							-- Unknown ownership is treated as ours: only these planters are growth-checked.
+							out.placed = out.placed + 1
+							local g = growthOf(child)
+							out.list[#out.list + 1] = { child.Name, g, mine == nil }
+							if g and g >= 99.99 then out.ready = out.ready + 1 end
+						elseif mine == false then out.other = out.other + 1 end
+					end
+				end
+			end
+		end
+		visit(root)
+		return out
+	end
+	function PLT.summary()
+		local r = PLT.read()
+		if not r.root then return "no planter folder" end
+		return r.placed .. " yours placed, " .. r.ready .. " ready"
+	end
+	function PLT.report()
+		local r = PLT.read()
+		local lines = { r.root and string.format("yours/assumed yours: %d | ready (100%%): %d | others: %d", r.placed, r.ready, r.other) or "workspace.Planters NOT FOUND" }
+		for _, e in ipairs(r.list) do lines[#lines + 1] = e[1] .. (e[3] and " [owner unknown; treated as yours]" or "") .. " | growth " .. (e[2] and (string.format("%.1f", e[2]) .. "%") or "NOT FOUND") end
+		local report = table.concat(lines, "\n")
+		print("[FrostHop] planter check:\n" .. report)
+		return report
+	end
+	-- At 100%, wait 20s. Once the ready planter is picked up, wait 8 more seconds, then allow hopping.
+	function PLT.gate(alive)
+		while alive() and cfg.planterGuard do
+			local ready = PLT.read().ready
+			if ready == 0 then return true end
+			for sec = READY_WAIT, 1, -1 do
+				if not alive() or not cfg.planterGuard then return alive() end
+				if PLT.read().ready == 0 then break end
+				setStatus("Planter ready: waiting " .. sec .. "s before checking pickup")
+				task.wait(1)
+			end
+			-- Do not hop while the ripe planter remains placed. Wait until it is picked up.
+			while alive() and cfg.planterGuard and PLT.read().ready > 0 do
+				setStatus("Ready planter still placed; waiting for pickup")
+				task.wait(1)
+			end
+			if not alive() or not cfg.planterGuard then return alive() end
+			for sec = PICKUP_WAIT, 1, -1 do
+				if not alive() or not cfg.planterGuard then return alive() end
+				if PLT.read().ready > 0 then break end
+				setStatus("Planter picked up: hopping in " .. sec .. "s")
+				task.wait(1)
+			end
+		end
+		return alive()
+	end
+end
+
+-- Checker for the Vichop / Windy tabs: shows what is in workspace.Monsters and whether each match would make
+-- the hopper stay. Also prints it to the console (F9) and copies it if your executor can.
+local function monsterReport(word, checkFn)
+	local lines, counted = {}, 0
+	local monsters = workspace:FindFirstChild("Monsters")
+	if not monsters then
+		lines[1] = "workspace.Monsters NOT FOUND"
+	else
+		local kids = monsters:GetChildren()
+		local hit = 0
+		for _, m in ipairs(kids) do
+			if string.find(string.lower(m.Name), word, 1, true) then
+				hit = hit + 1
+				local ok, why, info = checkFn(m)
+				if ok then counted = counted + 1 end
+				lines[#lines + 1] = string.format("%s | Lvl %s (%s)%s | field %s%s | %s",
+					m.Name, info.lvl, info.src, info.gifted and " | Gifted" or "", info.field,
+					info.age and (" | age " .. info.age .. "s") or "",
+					ok and "COUNTED" or ("IGNORED: " .. why))
+			end
+		end
+		if hit == 0 then
+			local names = {}
+			for i = 1, math.min(#kids, 10) do names[#names + 1] = kids[i].Name end
+			lines[#lines + 1] = "none in Monsters. Monsters holds " .. #kids .. " things" ..
+				(#names > 0 and (": " .. table.concat(names, ", ")) or "")
+		end
+	end
+	-- anything with that name living somewhere ELSE in the workspace
+	local extra, n = 0, 0
+	for _, d in ipairs(workspace:GetDescendants()) do
+		n = n + 1
+		if n % 4000 == 0 then task.wait() end
+		if d:IsA("Model") and string.find(string.lower(d.Name), word, 1, true)
+			and not (monsters and d:IsDescendantOf(monsters)) then
+			extra = extra + 1
+			if extra <= 4 then lines[#lines + 1] = "outside Monsters: " .. d:GetFullName() end
+		end
+	end
+	local text = table.concat(lines, "\n")
+	print("[FrostHop] " .. word .. " check:\n" .. text)
+	return counted, text
+end
+
+-- Sprouts: event driven so it stays cheap. Matches Models/Parts whose name contains the pattern
+-- ("sprout" covers Rare Sprout, Epic Sprout, Gummy Sprout, Moon Sprout, ...). Also reads workspace.Sprouts if it exists.
+local sproutSet = {}
+local patLower = string.lower(cfg.sproutPattern)
+
+-- words that mean "this is a machine/spawner/decoration, not a live sprout"
+local BLOCK = { "spawn", "summon", "debug", "generator", "dispenser", "machine", "template", "emitter", "statue" }
+
+-- sprout kinds: the word before "Sprout" decides the kind. No word = Basic.
+local KINDS = {
+	[""] = { "Basic", "spBasic" },
+	rare = { "Rare", "spRare" },
+	epic = { "Epic", "spEpic" },
+	legendary = { "Legendary", "spLegendary" },
+	gummy = { "Gummy", "spGummy" },
+	moon = { "Moon", "spMoon" },
+	supreme = { "Supreme", "spSupreme" },
+}
+
+-- returns kindName (e.g. "Rare") if the name is a sprout kind we know, nil otherwise
+local function sproutKind(name)
+	local n = string.lower(name)
+	for _, w in ipairs(BLOCK) do
+		if string.find(n, w, 1, true) then return nil end -- "Sprout Spawner", "Special Sprout Summoner" ...
+	end
+	if cfg.skipSticker and string.find(n, "sticker", 1, true) then return nil end
+	n = string.gsub(n, "[%s%d_%-%(%)]+$", "")
+	if patLower == "" or string.sub(n, -#patLower) ~= patLower then return nil end
+	local prefix = string.gsub(string.sub(n, 1, #n - #patLower), "[^%a]", "")
+	local k = KINDS[prefix]
+	if k then return k[1], k[2] end
+	return nil -- unknown kind (shows up under "ignored" in the test)
+end
+
+local function sproutNameOk(name)
+	local kind, key = sproutKind(name)
+	return kind ~= nil and cfg[key] == true
+end
+
+-- a real sprout's name ENDS with the pattern ("Rare Sprout", "Gummy Sprout", "Sprout2").
+-- "Sprout Spawner" / "SproutSpawnerPart" start with it but don't end with it, so they are rejected.
+local function nameEndsWithPattern(name)
+	if patLower == "" then return false end
+	local n = string.lower(name)
+	n = string.gsub(n, "[%s%d_%-%(%)]+$", "")
+	return #n >= #patLower and string.sub(n, -#patLower) == patLower
+end
+
+-- true if the instance (or anything it sits inside) is a spawner/summoner/etc
+local function insideBlocked(d)
+	local cur = d.Parent
+	while cur and cur ~= workspace do
+		local n = string.lower(cur.Name)
+		for _, w in ipairs(BLOCK) do
+			if string.find(n, w, 1, true) then return true end
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function sproutValid(d)
+	return nameEndsWithPattern(d.Name) and sproutNameOk(d.Name) and not insideBlocked(d)
+end
+
+local function isSproutClass(d)
+	return d:IsA("Model") or d:IsA("BasePart")
+end
+
+local function considerSprout(d)
+	if patLower ~= "" and isSproutClass(d) then
+		if nameEndsWithPattern(d.Name) then
+			sproutSet[d] = true
+		end
+	end
+end
+
+local function rescanSprouts()
+	patLower = string.lower(cfg.sproutPattern)
+	sproutSet = {}
+	local n = 0
+	for _, d in ipairs(workspace:GetDescendants()) do
+		considerSprout(d)
+		n = n + 1
+		if n % 4000 == 0 then task.wait() end
+	end
+end
+
+local function sproutFolderChildren()
+	local f = workspace:FindFirstChild("Sprouts")
+	return f and f:GetChildren() or {}
+end
+
+-- returns the name of an active sprout, or nil
+local function sproutActive()
+	for d in pairs(sproutSet) do
+		if d:IsDescendantOf(workspace) then
+			if sproutValid(d) then return d.Name end
+		else
+			sproutSet[d] = nil
+		end
+	end
+	for _, c in ipairs(sproutFolderChildren()) do
+		if isSproutClass(c) and sproutValid(c) then return c.Name end
+	end
+	return nil
+end
+
+local function sproutReport()
+	local counted, ignored = {}, {}
+	local function add(d)
+		if d:IsDescendantOf(workspace) then
+			if sproutValid(d) then
+				counted[#counted + 1] = d:GetFullName()
+			else
+				ignored[#ignored + 1] = d:GetFullName()
+			end
+		end
+	end
+	for d in pairs(sproutSet) do add(d) end
+	for _, c in ipairs(sproutFolderChildren()) do
+		if isSproutClass(c) and not sproutSet[c] then add(c) end
+	end
+	return counted, ignored
+end
+
+local conns = {}
+conns[#conns + 1] = workspace.DescendantAdded:Connect(considerSprout)
+
+------------------------------------------------------------------------
+-- Rewards tracking (reads the same inventory cache NovaHop reads: ClientStatCache -> Eggs)
+------------------------------------------------------------------------
+local rewards = { init = false, last = {}, earned = {} }
+
+local function saveRewards()
+	if not canFile then return end
+	pcall(writefile, REW_FILE, HttpService:JSONEncode(rewards))
+end
+local rewPath = readPath(REW_FILE, OLD_REW_FILE)
+if rewPath then
+	local ok, data = pcall(function() return HttpService:JSONDecode(readfile(rewPath)) end)
+	if ok and type(data) == "table" then
+		rewards.init = data.init == true
+		if type(data.last) == "table" then rewards.last = data.last end
+		if type(data.earned) == "table" then rewards.earned = data.earned end
+	end
+end
+
+local statMod
+local function readInventory()
+	local ok, eggs = pcall(function()
+		if not statMod then
+			statMod = require(ReplicatedStorage:WaitForChild("ClientStatCache", 2))
+		end
+		return statMod:Get().Eggs
+	end)
+	if ok and type(eggs) == "table" then return eggs end
+	return nil
+end
+
+local lastRewSave = 0
+local function pollRewards()
+	local eggs = readInventory()
+	if not eggs then return end
+	local changed = false
+
+	for k, v in pairs(eggs) do
+		if type(k) == "string" and type(v) == "number" then
+			local before = rewards.last[k]
+			if before == nil and rewards.init then before = 0 end -- item appeared after the baseline
+			if before ~= nil and v > before and cfg.enabled then
+				rewards.earned[k] = (rewards.earned[k] or 0) + (v - before)
+				changed = true
+			end
+			if rewards.last[k] ~= v then
+				rewards.last[k] = v
+				changed = true
+			end
+		end
+	end
+	for k in pairs(rewards.last) do
+		if eggs[k] == nil and rewards.last[k] ~= 0 then
+			rewards.last[k] = 0
+			changed = true
+		end
+	end
+	if not rewards.init then
+		rewards.init = true
+		changed = true
+	end
+	if changed and os.clock() - lastRewSave > 4 then
+		lastRewSave = os.clock()
+		saveRewards()
+	end
+end
+
+local function norm(k) return string.lower((string.gsub(k, "[^%w]", ""))) end
+
+local REWARD_ROWS = {
+	{ "Tickets", { "ticket", "tickets" } },
+	{ "Blue extracts", { "blueextract", "blueextracts" } },
+	{ "Red extracts", { "redextract", "redextracts" } },
+	{ "Blueberries", { "blueberry", "blueberries" } },
+	{ "Pineapple", { "pineapple", "pineapples" } },
+	{ "Strawberries", { "strawberry", "strawberries" } },
+	{ "Sunflowers", { "sunflower", "sunflowers", "sunflowerseed", "sunflowerseeds" } },
+	{ "Magic beans", { "magicbean", "magicbeans" } },
+	{ "Glitter", { "glitter" } },
+	{ "Glue", { "glue" } },
+	{ "Stingers", { "stinger", "stingers" } },
+}
+local fixedSets, fixedAll = {}, {}
+for i, r in ipairs(REWARD_ROWS) do
+	fixedSets[i] = {}
+	for _, n in ipairs(r[2]) do
+		fixedSets[i][n] = true
+		fixedAll[n] = true
+	end
+end
+
+local function earnedFor(i)
+	local sum = 0
+	for k, v in pairs(rewards.earned) do
+		if fixedSets[i][norm(k)] then sum = sum + v end
+	end
+	return sum
+end
+
+------------------------------------------------------------------------
+-- Server hopping
+------------------------------------------------------------------------
+local hopping = false
+local tpFailed = false
+local tpBusy = false -- Roblox accepted a teleport and is loading the next server (don't fire another one)
+
+conns[#conns + 1] = TeleportService.TeleportInitFailed:Connect(function()
+	tpFailed = true
+	tpBusy = false
+end)
+conns[#conns + 1] = lp.OnTeleport:Connect(function(state)
+	if state == Enum.TeleportState.Failed then
+		tpFailed = true
+		tpBusy = false
+	elseif state == Enum.TeleportState.Started or state == Enum.TeleportState.WaitingForServer
+		or state == Enum.TeleportState.InProgress then
+		tpBusy = true
+	end
+end)
+
+local function httpGet(url)
+	if httpRequest then
+		local ok, res = pcall(httpRequest, { Url = url, Method = "GET" })
+		if ok and type(res) == "table" then return res.Body, res.StatusCode end
+		return nil, nil
+	end
+	local ok, res = pcall(function() return game:HttpGet(url) end)
+	if ok then return res, 200 end
+	return nil, nil
+end
+
+local function pickServer()
+	local pool = {}
+	local cursor
+	for _ = 1, 5 do
+		local url = "https://games.roblox.com/v1/games/" .. game.PlaceId
+			.. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"
+		if cursor then url = url .. "&cursor=" .. cursor end
+
+		local body, code = httpGet(url)
+		if code == 429 then
+			setStatus("Rate limited, waiting...")
+			task.wait(8)
+		elseif body then
+			local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+			if ok and type(data) == "table" and type(data.data) == "table" then
+				for _, s in ipairs(data.data) do
+					local playing = s.playing or 0
+					local cap = s.maxPlayers or 6
+					if s.id ~= game.JobId
+						and not isSeen(s.id)
+						and playing <= cfg.maxPlayers
+						and playing < cap
+						and (cfg.maxPing <= 0 or s.ping == nil or s.ping <= cfg.maxPing) then
+						pool[#pool + 1] = s
+					end
+				end
+				cursor = data.nextPageCursor
+				if not cursor or #pool >= 25 then break end
+			end
+		else
+			task.wait(2)
+		end
+		task.wait(0.4)
+	end
+
+	if #pool == 0 then return nil end
+	table.sort(pool, function(a, b)
+		local pa, pb = a.ping or 9999, b.ping or 9999
+		if pa ~= pb then return pa < pb end
+		return (a.playing or 0) < (b.playing or 0)
+	end)
+	return pool[math.random(1, math.min(#pool, 8))]
+end
+
+local nextServer, nextServerAt
+local function prefetch()
+	task.spawn(function()
+		local s = pickServer()
+		if s then nextServer, nextServerAt = s, os.clock() end
+	end)
+end
+
+
+------------------------------------------------------------------------
+-- Main + alts (same-device file relay)
+-- Every account runs FrostHop. They talk through small files in the executor's workspace folder:
+--   FrostHop/room_<key>/main.json        written by the main (its server + a heartbeat)
+--   FrostHop/room_<key>/<username>.json  written by each alt (heartbeat, state, the sprout it found)
+-- The main reads one file per configured alt username. Nothing is sent over the internet.
+-- Accounts must share one workspace folder, i.e. run on the same device / same executor install.
+------------------------------------------------------------------------
+local RLY = { states = {}, pending = {}, handled = {}, mainJob = nil, mainTs = 0, myFind = nil, ALT_MAX = 6, WAIT_MAIN = 150 }
+do
+	local POLL, ONLINE_FOR, FIND_TTL = 3, 12, 120
+
+	local function trim(s) return (string.gsub(tostring(s or ""), "^%s*(.-)%s*$", "%1")) end
+	RLY.trim = trim
+
+	-- Roblox usernames: 3-20 characters, letters / numbers / one underscore, no underscore at the ends
+	function RLY.nameOk(n)
+		if #n < 3 or #n > 20 then return false end
+		if string.find(n, "[^%w_]") then return false end
+		if string.sub(n, 1, 1) == "_" or string.sub(n, -1) == "_" then return false end
+		local _, us = string.gsub(n, "_", "")
+		return us <= 1
+	end
+
+	-- one name against the names of the other boxes: "empty" | "invalid" | "self" | "dup" | "ok"
+	function RLY.checkOne(t, others)
+		t = trim(t)
+		if t == "" then return "empty" end
+		if not RLY.nameOk(t) then return "invalid" end
+		local low = string.lower(t)
+		if low == string.lower(lp.Name) then return "self" end
+		for _, o in ipairs(others) do
+			if string.lower(trim(o)) == low then return "dup" end
+		end
+		return "ok"
+	end
+
+	-- state of every box of a list (the first of two equal names is ok, the later one is "dup")
+	function RLY.validate(list)
+		local out, seenN = {}, {}
+		for i, n in ipairs(list) do
+			local t = trim(n)
+			local low = string.lower(t)
+			local r
+			if t == "" then r = "empty"
+			elseif not RLY.nameOk(t) then r = "invalid"
+			elseif low == string.lower(lp.Name) then r = "self"
+			elseif seenN[low] then r = "dup"
+			else r = "ok"; seenN[low] = true end
+			out[i] = r
+		end
+		return out
+	end
+
+	-- the alts the main really watches: valid, unique usernames only
+	function RLY.alts()
+		local list, val = {}, RLY.validate(cfg.altNames)
+		for i, n in ipairs(cfg.altNames) do
+			if val[i] == "ok" then list[#list + 1] = { name = trim(n), key = string.lower(trim(n)) } end
+		end
+		return list
+	end
+
+	local function writeJson(path, t) pcall(writefile, path, HttpService:JSONEncode(t)) end
+	local function readJson(path)
+		local okf, ex = pcall(isfile, path)
+		if not (okf and ex) then return nil end
+		local ok, d = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+		if ok and type(d) == "table" then return d end
+		return nil
+	end
+
+	-- KEYS: exactly 6 letters (A-Z), text only.
+	--  * Pressing "Generate key" again gives THIS account the same key; "New key" makes a different one.
+	--  * A device-wide registry (FrostHop/key_registry.json) stops two accounts on the same device from
+	--    ever getting the same key.
+	RLY.REG_FILE = FOLDER .. "/key_registry.json"
+	RLY.rng = Random.new()
+
+	function RLY.keyOk(k)
+		return type(k) == "string" and #k == 6 and not string.find(k, "[^A-Z]")
+	end
+	function RLY.cleanKey(t)
+		return string.upper((string.gsub(tostring(t or ""), "[^%a]", "")))
+	end
+	function RLY.randomKey()
+		local t = {}
+		for i = 1, 6 do
+			local n = RLY.rng:NextInteger(1, 26)
+			t[i] = string.sub("ABCDEFGHIJKLMNOPQRSTUVWXYZ", n, n)
+		end
+		return table.concat(t)
+	end
+	function RLY.readReg()
+		local d = readJson(RLY.REG_FILE) or {}
+		if type(d.keys) ~= "table" then d.keys = {} end
+		if type(d.cur) ~= "table" then d.cur = {} end
+		return d
+	end
+
+	-- true = key is ours now | false = already taken by another account on this device
+	function RLY.claim(key)
+		local uid = tostring(lp.UserId)
+		local reg = RLY.readReg()
+		local owner = reg.keys[key]
+		if owner ~= nil and owner ~= uid then return false end
+		reg.keys[key] = uid
+		if canFile then writeJson(RLY.REG_FILE, reg) end
+		return true
+	end
+
+	-- this account's key. forceNew = false: the same key as before (made once if none yet).
+	-- forceNew = true: a different key. Returns key, or nil + reason.
+	function RLY.myKey(forceNew)
+		local uid = tostring(lp.UserId)
+		local reg = RLY.readReg()
+		local cur = RLY.keyOk(cfg.myKey) and cfg.myKey or reg.cur[uid]
+		if not RLY.keyOk(cur) then cur = nil end
+		if cur and not forceNew then
+			if reg.keys[cur] == nil then RLY.claim(cur) end -- registry was wiped: register it again
+			return cur
+		end
+		for _ = 1, 80 do
+			local cand = RLY.randomKey()
+			if cand ~= cur then
+				local r = RLY.claim(cand)
+				if r == true then
+					reg = RLY.readReg()
+					reg.cur[uid] = cand
+					if canFile then writeJson(RLY.REG_FILE, reg) end
+					return cand
+				end
+			end
+		end
+		return nil, "failed"
+	end
+
+	function RLY.room()
+		local k = string.gsub(string.lower(trim(cfg.roomKey)), "[^%w_%-]", "")
+		if #k < 4 then return nil end
+		return FOLDER .. "/room_" .. k
+	end
+	-- alt role needs a valid main username, main role only needs the room key
+	function RLY.mainOk() return RLY.checkOne(cfg.mainName, {}) == "ok" end
+	function RLY.ready()
+		if not (canFile and RLY.room() ~= nil) then return false end
+		if cfg.roleAlt then return RLY.mainOk() end
+		return true
+	end
+	function RLY.mainSeen() return os.time() - RLY.mainTs <= 12 end
+
+	-- alt: tell the main about the sprout in this server
+	function RLY.report(kind, detail)
+		RLY.myFind = {
+			id = tostring(lp.UserId) .. "-" .. tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999)),
+			kind = kind, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = tostring(detail or ""),
+		}
+		pcall(RLY.tick)
+	end
+	function RLY.clearFind()
+		if RLY.myFind and RLY.myFind.job == game.JobId then
+			RLY.myFind = nil
+			pcall(RLY.tick)
+		end
+	end
+	function RLY.mainHere()
+		return RLY.mainJob == game.JobId and os.time() - RLY.mainTs <= ONLINE_FOR
+	end
+
+	-- main: the server of the freshest unhandled alt find, or nil
+	function RLY.takeJob()
+		local now, best = os.time(), nil
+		for id, f in pairs(RLY.pending) do
+			if now - f.ts > FIND_TTL or RLY.handled[id] then
+				RLY.pending[id] = nil
+			elseif f.job == game.JobId then
+				RLY.handled[id] = true; RLY.pending[id] = nil -- already in that server
+			elseif not best or f.ts > best.ts then
+				best = f
+			end
+		end
+		if not best then return nil end
+		for id, f in pairs(RLY.pending) do
+			if f.job == best.job then RLY.handled[id] = true; RLY.pending[id] = nil end
+		end
+		return { id = best.job, playing = "?", fromAlt = best.from }
+	end
+
+	function RLY.onlineCount()
+		local n = 0
+		for _, st in pairs(RLY.states) do if st.online then n = n + 1 end end
+		return n
+	end
+
+	function RLY.tick()
+		if not canFile then return end
+		local dir = RLY.room()
+		if not dir then RLY.states = {} return end
+		if not isfolder(dir) then pcall(makefolder, dir) end
+		local now = os.time()
+		if cfg.roleAlt then
+			if not RLY.mainOk() then return end
+			local mainLow = string.lower(trim(cfg.mainName))
+			writeJson(dir .. "/" .. string.lower(lp.Name) .. ".json", {
+				name = lp.Name, to = mainLow, ts = now, job = game.JobId, place = game.PlaceId,
+				state = cfg.enabled and (RLY.myFind and "found" or "searching") or "idle", find = RLY.myFind,
+			})
+			local m = readJson(dir .. "/main.json")
+			if m and type(m.job) == "string" and type(m.name) == "string" and string.lower(m.name) == mainLow then
+				RLY.mainJob, RLY.mainTs = m.job, tonumber(m.ts) or 0
+			end
+		elseif cfg.roleMain then
+			writeJson(dir .. "/main.json", { name = lp.Name, ts = now, job = game.JobId, place = game.PlaceId })
+			local known, states = {}, {}
+			for _, a in ipairs(RLY.alts()) do
+				known[a.key] = true
+				local d = readJson(dir .. "/" .. a.key .. ".json")
+				local st = { online = false, text = "Offline" }
+				-- only files of the configured alt that are addressed to THIS main account count
+				if d and type(d.name) == "string" and string.lower(d.name) == a.key
+					and type(d.to) == "string" and d.to == string.lower(lp.Name) then
+					local ts = tonumber(d.ts) or 0
+					if now - ts <= ONLINE_FOR then
+						st.online = true
+						st.text = d.state == "idle" and "Online, idle" or "Online"
+					end
+					local f = d.find
+					if type(f) == "table" and f.kind == "sprout" and type(f.job) == "string" and type(f.id) == "string"
+						and tonumber(f.ts) and now - f.ts <= FIND_TTL then
+						st.text = "Found sprout"
+						if not RLY.handled[f.id] and not RLY.pending[f.id] and f.place == game.PlaceId then
+							RLY.pending[f.id] = { id = f.id, job = f.job, ts = tonumber(f.ts), from = tostring(d.name) }
+						end
+					end
+				end
+				states[a.key] = st
+			end
+			RLY.states = states
+		end
+	end
+
+	task.spawn(function()
+		while not shuttingDown do
+			pcall(RLY.tick)
+			task.wait(POLL)
+		end
+	end)
+end
+
+
+local function hop()
+	if hopping then return end
+	hopping = true
+	markSeen(game.JobId)
+	cfg.session.hops = cfg.session.hops + 1
+	cfg.stats.hops = cfg.stats.hops + 1
+	saveCfg()
+	saveRewards()
+
+	task.spawn(function()
+		while hopping do
+			-- Planters tab: never teleport while one of your planters is at 100%
+			if cfg.planterGuard and not PLT.gate(function() return hopping and not shuttingDown end) then break end
+			local s = cfg.roleMain and RLY.takeJob() or nil -- an alt found a sprout: go there first
+			if not s then
+				s = nextServer
+				nextServer = nil
+				if s and os.clock() - nextServerAt > 90 then s = nil end
+			end
+			if not s then
+				setStatus("Finding a server...")
+				s = pickServer()
+			end
+			if s and hopping then
+				markSeen(s.id)
+				if s.fromAlt then
+					setStatus("Joining " .. tostring(s.fromAlt) .. "'s sprout")
+				else
+					setStatus("Hopping (" .. tostring(s.playing) .. " players)")
+				end
+				tpFailed = false
+				tpBusy = false
+				local sent = pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, s.id, lp)
+				if not sent then tpFailed = true end
+				local t0 = os.clock()
+				-- 15s to see whether Roblox accepted it; once it is loading the next server give it up to 60s
+				-- instead of firing a second teleport on top of it
+				while hopping and not tpFailed do
+					local e = os.clock() - t0
+					if tpBusy then
+						if e >= 60 then break end
+					elseif e >= 15 then
+						break
+					end
+					task.wait(0.5)
+				end
+			elseif hopping then
+				setStatus("No server matched, retrying...")
+				task.wait(3)
+			end
+		end
+	end)
+end
+
+------------------------------------------------------------------------
+-- Main per-server logic
+------------------------------------------------------------------------
+local runId = 0
+
+local function stopRun()
+	runId = runId + 1
+	hopping = false
+end
+
+local GuiService = game:GetService("GuiService")
+local recovering = false
+
+-- Any Roblox error screen (disconnected, network error, kicked, server shutdown, teleport error...) -> keep trying
+-- new servers until one works. Only active while the script is running (Start pressed).
+local function recover(why)
+	if recovering or shuttingDown or not cfg.enabled then return end
+	recovering = true
+	tpBusy = false
+	hopping = false -- stop a hop that is stuck
+	runId = runId + 1 -- cancel the per-server logic
+	local msg = string.sub(tostring(why or "error"), 1, 40)
+	setStatus("Connection problem (" .. msg .. "), rejoining")
+	saveCfg()
+	saveRewards()
+	task.spawn(function()
+		local n = 0
+		while recovering and not shuttingDown and cfg.enabled do
+			n = n + 1
+			pcall(TeleportService.TeleportCancel, TeleportService)
+			local srv
+			if n % 3 ~= 0 then
+				local ok, res = pcall(pickServer)
+				if ok then srv = res end
+			end
+			if srv then
+				markSeen(srv.id)
+				setStatus("Rejoining (try " .. n .. ")")
+				pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
+			else
+				setStatus("Rejoining any server (try " .. n .. ")")
+				pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
+			end
+			task.wait(n < 4 and 8 or 15)
+		end
+	end)
+end
+
+-- text of an error that is really on screen, or nil
+local function errorText()
+	local ok, m = pcall(function() return GuiService:GetErrorMessage() end)
+	if ok and type(m) == "string" and m ~= "" then return m end
+	local ok2, up = pcall(function()
+		local ov = game:GetService("CoreGui").RobloxPromptGui.promptOverlay
+		for _, c in ipairs(ov:GetChildren()) do
+			if c.Name == "ErrorPrompt" and c:IsA("GuiObject") and c.Visible and c.AbsoluteSize.X > 0 then
+				for _, d in ipairs(c:GetDescendants()) do
+					if d:IsA("TextLabel") and d.Visible and d.Name ~= "ErrorTitle" then
+						local txt = string.gsub(tostring(d.Text), "%s", "")
+						if #txt > 3 then return d.Text end
+					end
+				end
+			end
+		end
+	end)
+	if ok2 and up then return up end
+	return nil
+end
+
+conns[#conns + 1] = GuiService.ErrorMessageChanged:Connect(function(m)
+	if m and m ~= "" and cfg.enabled then
+		task.delay(1.5, function()
+			local still = errorText()
+			if still then recover(still) end
+		end)
+	end
+end)
+
+-- backup: an error screen that just stays up
+task.spawn(function()
+	local stuck = 0
+	while not shuttingDown do
+		task.wait(3)
+		if cfg.enabled and not recovering then
+			local m = errorText()
+			stuck = m and (stuck + 1) or 0
+			if m and stuck >= 2 then recover(m) end
+		end
+	end
+end)
+
+local function scan()
+	local r = {}
+	if cfg.hopVic then
+		local v = findVic()
+		r.vicAny = v
+		if v and v.ok then r.vic = v end
+	end
+	if cfg.hopWindy then
+		local w = findWindy()
+		r.windyAny = w
+		if w and w.ok then r.windy = w end
+	end
+	if cfg.hopSprouts then r.spr = sproutActive() end
+	if cfg.hopMondo and BOSS.window() then r.mondo = BOSS.find() end
+	return r
+end
+
+local function startRun()
+	runId = runId + 1
+	local my = runId
+	local function alive() return my == runId and cfg.enabled end
+
+	task.spawn(function()
+		setStatus("Loading server...")
+		prefetch() -- find the next server while this one is being checked
+
+		-- wait until the things the checks read have loaded, so a short check time can't hop away from a
+		-- server whose Vicious Bee / sprout simply hasn't replicated yet. The check time only starts after this.
+		workspace:WaitForChild("Monsters", 10)
+		do
+			local t0 = os.clock()
+			while alive() and os.clock() - t0 < 8 do
+				local char = lp.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				if workspace:FindFirstChild("Monsters") and workspace:FindFirstChild("FlowerZones") and hrp then break end
+				task.wait(0.2)
+			end
+		end
+		if not alive() then return end
+		-- Mondo-only mode: nothing to hop for outside minutes 0-15, so wait instead of hopping around
+		while alive() and BOSS.onlyMondo() and not BOSS.window() do
+			setStatus("Waiting for the Mondo window (" .. BOSS.untilText() .. ")")
+			task.wait(1)
+		end
+		if not alive() then return end
+		task.wait(0.3) -- let the first replication burst land
+		rescanSprouts()
+		if not alive() then return end
+
+		-- 1) check window
+		local r = scan()
+		local deadline = os.clock() + math.max(1, tonumber(cfg.checkTime) or 5)
+		local badSeen = 0
+		while alive() and not (r.vic or r.windy or r.spr or r.mondo) and os.clock() < deadline do
+			-- a vic / Windy is here but its level (or gifted / age rule) doesn't fit: no point waiting, hop
+			local bad = (r.vicAny and not r.vicAny.ok and r.vicAny.certain and r.vicAny)
+				or (r.windyAny and not r.windyAny.ok and r.windyAny.certain and r.windyAny)
+			if bad then
+				badSeen = badSeen + 1
+				if badSeen >= 2 then
+					setStatus((r.vicAny and not r.vicAny.ok and "Vic" or "Windy") .. " Lvl " .. tostring(bad.lvl) .. " doesn't fit (" .. tostring(bad.why) .. "), hopping")
+					hop()
+					return
+				end
+			else
+				badSeen = 0
+			end
+			setStatus("Checking server (" .. math.ceil(deadline - os.clock()) .. "s)")
+			task.wait(0.5)
+			r = scan()
+		end
+		if not alive() then return end
+		if not (r.vic or r.windy or r.spr or r.mondo) then
+			setStatus("Nothing here, hopping")
+			hop()
+			return
+		end
+
+		-- 2) stay until EVERYTHING is gone, then wait (vic 3s / sprout 20s / windy 20s, the longest one that applies)
+		local stayStart = os.clock()
+		local saw = { vic = false, windy = false, spr = false, mondo = false }
+		local was = { vic = false, windy = false, spr = false, mondo = false }
+		local goneAt = {}
+		local lastWindyLvl = 0
+		local reported, reportedAt = false, 0 -- alt role: sprout of this server already sent to the main
+
+		while alive() do
+			r = scan()
+			local now = os.clock()
+			if r.windyAny and r.windyAny.lvl then lastWindyLvl = r.windyAny.lvl end
+
+			if r.vic and not saw.vic then
+				saw.vic = true
+				cfg.session.vics = cfg.session.vics + 1
+				cfg.stats.vics = cfg.stats.vics + 1
+				if r.vic.gifted then cfg.session.gifted = cfg.session.gifted + 1 end
+				saveCfg()
+				sendHook((r.vic.gifted and "Gifted " or "") .. "Vicious Bee found",
+					"Level " .. tostring(r.vic.lvl) .. " at " .. tostring(r.vic.field), 0xE04848)
+			end
+			if r.windy and not saw.windy then
+				saw.windy = true
+				cfg.session.windy = cfg.session.windy + 1
+				cfg.stats.windy = cfg.stats.windy + 1
+				saveCfg()
+				sendHook("Windy Bee found", "Level " .. tostring(r.windy.lvl) .. " at " .. tostring(r.windy.field), 0x5CA8FF)
+			end
+			if r.spr and not saw.spr then
+				saw.spr = true
+				cfg.session.sprouts = cfg.session.sprouts + 1
+				cfg.stats.sprouts = cfg.stats.sprouts + 1
+				saveCfg()
+				sendHook("Sprout found", "A sprout is active in this server", 0x50C878)
+			end
+
+			-- Main + alts: an ALT reports the sprout to the main (only the main follows, the alt never farms)
+			if cfg.roleAlt and RLY.ready() then
+				if r.spr and not reported then
+					reported, reportedAt = true, now
+					RLY.report("sprout", r.spr)
+					if cfg.altKeepHopping then
+						setStatus("Sprout sent to the main, hopping on")
+						hop()
+						return
+					end
+				elseif r.spr and reported and not cfg.altKeepHopping then
+					if RLY.mainHere() then
+						setStatus("Main arrived, hopping")
+						hop()
+						return
+					elseif now - reportedAt > RLY.WAIT_MAIN then
+						setStatus("Main did not come, hopping")
+						hop()
+						return
+					end
+				elseif reported and not r.spr then
+					reported = false
+					RLY.clearFind()
+				end
+			end
+
+			if r.mondo and not saw.mondo then
+				saw.mondo = true
+				cfg.session.mondo = cfg.session.mondo + 1
+				cfg.stats.mondo = cfg.stats.mondo + 1
+				saveCfg()
+				sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
+			end
+
+			for _, key in ipairs({ "vic", "windy", "spr", "mondo" }) do
+				if r[key] then
+					goneAt[key] = nil
+				elseif was[key] then
+					goneAt[key] = now
+				end
+				was[key] = r[key] ~= nil and r[key] ~= false
+			end
+
+			if r.vic or r.windy or r.spr or r.mondo then
+				local parts = {}
+				if r.vic then
+					parts[#parts + 1] = (r.vic.gifted and "Gifted " or "") .. "Vic Lvl " .. tostring(r.vic.lvl) .. " @ " .. tostring(r.vic.field)
+				end
+				if r.windy then parts[#parts + 1] = "Windy Lvl " .. tostring(r.windy.lvl) end
+				if r.spr then parts[#parts + 1] = "Sprout (" .. tostring(r.spr) .. ")" end
+				if r.mondo then parts[#parts + 1] = "Mondo Chick @ " .. tostring(r.mondo.field) end
+				setStatus("Staying: " .. table.concat(parts, " + "))
+				if now - stayStart > cfg.maxStay then
+					setStatus("Max stay reached, hopping")
+					hop()
+					return
+				end
+			elseif cfg.dontHop then
+				setStatus("Targets gone (hop disabled)")
+			else
+				local lastGone = math.max(goneAt.vic or 0, goneAt.windy or 0, goneAt.spr or 0, goneAt.mondo or 0)
+				local wait = 0
+				if saw.vic then wait = math.max(wait, cfg.vicDelay) end
+				-- Windy levels up every kill: below max level wait for the next one to spawn, at/above max just loot and leave
+				local windyBelowMax = saw.windy and lastWindyLvl < cfg.windyMax
+				if saw.windy then
+					wait = math.max(wait, windyBelowMax and cfg.windyRespawn or cfg.windyWait)
+				end
+				if saw.spr then wait = math.max(wait, cfg.lootWait) end
+				if saw.mondo then wait = math.max(wait, cfg.mondoWait) end
+				local remain = (lastGone + wait) - now
+				if remain <= 0 then
+					setStatus("Done, hopping")
+					hop()
+					return
+				end
+				if windyBelowMax and not saw.spr then
+					setStatus("Windy Lvl " .. lastWindyLvl .. " killed, waiting for next level: " .. math.ceil(remain) .. "s")
+				elseif saw.spr or saw.windy or saw.mondo then
+					setStatus("Loot wait: " .. math.ceil(remain) .. "s")
+				else
+					setStatus("Anti-kick wait: " .. math.ceil(remain) .. "s")
+				end
+			end
+			task.wait(0.25)
+		end
+	end)
+end
+
+local function resetSession()
+	cfg.session = { secs = 0, alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, hops = 0 }
+	rewards.earned = {}
+	saveCfg()
+	saveRewards()
+end
+
+local refreshControls
+local function setEnabled(v)
+	cfg.enabled = v
+	-- (Start/Stop never touch the session any more: the timer runs from the moment Roblox is open, only
+	--  the "Reset session" button resets it)
+	saveCfg()
+	if refreshControls then refreshControls() end
+	if v then
+		startRun()
+	else
+		stopRun()
+		setStatus("Stopped")
+	end
+end
+
+------------------------------------------------------------------------
+-- UI helpers (Dark Frost / Arctic Midnight)
+------------------------------------------------------------------------
+local C
+do
+local function hex(h)
+	h = (string.gsub(h, "#", ""))
+	return Color3.fromRGB(tonumber(string.sub(h, 1, 2), 16), tonumber(string.sub(h, 3, 4), 16), tonumber(string.sub(h, 5, 6), 16))
+end
+C = {
+	bg = hex("#080D18"),     -- main background
+	side = hex("#0B1220"),   -- sidebar
+	card = hex("#111D2D"),   -- cards and panels
+	sel = hex("#1A3452"),    -- selected tab / buttons
+	line = hex("#2B4968"),   -- borders
+	acc = hex("#69D9FF"),    -- icy blue accent
+	text = hex("#E5F8FF"),   -- snow white
+	dim = hex("#91A5C2"),    -- secondary text
+	-- depth shades of the same blue family (never a new hue)
+	faint = hex("#5C7291"),  -- hints
+	deep = hex("#0A1424"),   -- unfilled slider track / switch that is off
+	ice = hex("#BDEBFF"),    -- pale crystal edges
+}
+C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
+end
+
+local TI = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TI_SLOW = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local TI_TOG = TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local WHITE = Color3.new(1, 1, 1)
+local function tween(o, props, info)
+	local t = TweenService:Create(o, info or TI, props)
+	t:Play()
+	return t
+end
+
+-- hover: base is a Color3 or a function returning the current base color. st = optional UIStroke that
+-- lights up icy blue while hovered.
+local function hoverFx(b, base, st)
+	local function cur() return type(base) == "function" and base() or base end
+	b.MouseEnter:Connect(function()
+		local c = cur()
+		local target = (c.R + c.G + c.B > 1.5) and C.text or C.acc
+		tween(b, { BackgroundColor3 = c:Lerp(target, 0.16) })
+		if st then tween(st, { Color = C.acc }) end
+	end)
+	b.MouseLeave:Connect(function()
+		tween(b, { BackgroundColor3 = cur() })
+		if st then tween(st, { Color = C.line }) end
+	end)
+end
+
+-- press: button shrinks a little while held
+local function pressFx(b)
+	local sc = Instance.new("UIScale")
+	sc.Parent = b
+	b.MouseButton1Down:Connect(function() tween(sc, { Scale = 0.96 }) end)
+	b.MouseButton1Up:Connect(function() tween(sc, { Scale = 1 }) end)
+	b.MouseLeave:Connect(function() tween(sc, { Scale = 1 }) end)
+end
+
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	if parent then o.Parent = parent end
+	return o
+end
+local function round(o, r)
+	new("UICorner", { CornerRadius = type(r) == "number" and UDim.new(0, r) or r }, o)
+end
+local function stroke(o, color, thick, transp)
+	return new("UIStroke", {
+		Color = color, Thickness = thick or 1, Transparency = transp or 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, o)
+end
+local function pad(o, t, r, b, l)
+	new("UIPadding", {
+		PaddingTop = UDim.new(0, t), PaddingRight = UDim.new(0, r),
+		PaddingBottom = UDim.new(0, b), PaddingLeft = UDim.new(0, l),
+	}, o)
+end
+local function listLayout(o, gap)
+	return new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 0) }, o)
+end
+
+-- soft icy glow: an invisible frame over the parent whose thick, mostly transparent stroke bleeds outward
+local function glow(parent, radius, thick, transp, color)
+	local g = new("Frame", {
+		Name = "Glow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = parent.ZIndex,
+	}, parent)
+	round(g, radius)
+	local s = stroke(g, color or C.acc, thick, transp)
+	return g, s
+end
+
+local orders = setmetatable({}, { __mode = "k" })
+local function nextOrder(p)
+	orders[p] = (orders[p] or 0) + 1
+	return orders[p]
+end
+
+local function lbl(parent, props)
+	local d = {
+		BackgroundTransparency = 1, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 14,
+		TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
+	}
+	for k, v in pairs(props) do d[k] = v end
+	return new("TextLabel", d, parent)
+end
+
+local function fmt(n)
+	n = math.floor(tonumber(n) or 0)
+	local s = tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (string.gsub(s, "^,", ""))
+end
+
+local function fmtTime(sec)
+	sec = math.floor(sec)
+	local h, m, s = math.floor(sec / 3600), math.floor(sec % 3600 / 60), sec % 60
+	if h > 0 then return string.format("%dh %dm %ds", h, m, s) end
+	if m > 0 then return string.format("%dm %ds", m, s) end
+	return s .. "s"
+end
+
+local live = {} -- functions run every second to refresh labels
+
+------------------------------------------------------------------------
+-- Crystal Frost snowflake (drawn from frames, no Unicode, no image needed)
+-- six symmetrical branches, sharp diamond ice details, bright icy center, pale edges, soft glow
+------------------------------------------------------------------------
+local function buildCrystal(root, S, lite, z)
+	z = z or 1
+	local parts = {}
+	local c = S / 2
+	local function part(w, h, x, y, rot, color, tr, zi, circle)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromOffset(x, y)
+		f.Size = UDim2.fromOffset(w, h)
+		f.Rotation = rot
+		f.BackgroundColor3 = color
+		f.BackgroundTransparency = tr
+		f.BorderSizePixel = 0
+		f.ZIndex = zi
+		if circle then
+			local u = Instance.new("UICorner")
+			u.CornerRadius = UDim.new(1, 0)
+			u.Parent = f
+		end
+		f.Parent = root
+		parts[#parts + 1] = f
+		return f
+	end
+	part(S * 0.64, S * 0.64, c, c, 0, C.acc, 0.8, z, true) -- glow disc
+	local barT = math.max(1.5, S * 0.075)
+	for k = 0, 2 do -- three crossing bars = six branches
+		part(S * 0.96, barT, c, c, k * 60, C.ice, 0, z + 1, true)
+	end
+	for k = 0, 5 do
+		local a = k * 60
+		local rad = math.rad(a)
+		local d = math.max(2.5, S * 0.19)
+		part(d, d, c + math.cos(rad) * S * 0.43, c + math.sin(rad) * S * 0.43, a + 45, C.text, 0, z + 2) -- sharp tip
+		if not lite then
+			local d2 = math.max(2, S * 0.12)
+			part(d2, d2, c + math.cos(rad) * S * 0.26, c + math.sin(rad) * S * 0.26, a + 45, C.text, 0.1, z + 2)
+		end
+	end
+	part(S * 0.2, S * 0.2, c, c, 45, C.acc, 0, z + 3)  -- bright icy center
+	part(S * 0.09, S * 0.09, c, c, 45, C.text, 0, z + 4)
+	return parts
+end
+
+------------------------------------------------------------------------
+-- Logo mark (drawn with UI geometry; does not depend on image asset permissions)
+------------------------------------------------------------------------
+local function makeLogoBox(parent, size, props, class)
+	props.Size = UDim2.fromOffset(size, size)
+	props.BackgroundColor3 = C.sel
+	props.BorderSizePixel = 0
+	local box = new(class or "Frame", props, parent)
+	local r = math.floor(size * 0.3)
+	round(box, r)
+	stroke(box, C.acc, 1, 0.45)
+	glow(box, r, 5, 0.87)
+	local inner = math.floor(size * 0.72)
+	-- Give the crystal its own centered drawing canvas. buildCrystal positions
+	-- its pieces relative to the root's top-left, so drawing directly into the
+	-- larger squircle would place the crystal in the squircle's upper-left.
+	local crystalRoot = new("Frame", {
+		Name = "FrostHopCrystal",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(inner, inner),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = box.ZIndex + 2,
+	}, box)
+	buildCrystal(crystalRoot, inner, false, crystalRoot.ZIndex)
+	return box
+end
+
+------------------------------------------------------------------------
+-- UI: window
+------------------------------------------------------------------------
+local W, H, SIDE, HEAD = 540, 360, 150, 66
+
+local guiParent
+pcall(function() guiParent = (gethui and gethui()) end)
+if not guiParent then
+	local ok, cg = pcall(function() return game:GetService("CoreGui") end)
+	guiParent = ok and cg or lp:WaitForChild("PlayerGui")
+end
+
+-- IgnoreGuiInset stays false on purpose: that way mouse / touch positions and AbsolutePosition share one
+-- coordinate space, which the particles and the slider rely on.
+-- remove a leftover window of a previous FrostHop run (only the one with FrostHop's own unique name)
+pcall(function()
+	local stale = guiParent:FindFirstChild("FrostHop_UI_x7q")
+	if stale then stale:Destroy() end
+end)
+local gui = new("ScreenGui", {
+	Name = "FrostHop_UI_x7q", ResetOnSpawn = false, DisplayOrder = 999, IgnoreGuiInset = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, guiParent)
+
+local function viewport()
+	local s = gui.AbsoluteSize
+	if s.X > 0 and s.Y > 0 then return s end
+	local cam = workspace.CurrentCamera
+	return cam and cam.ViewportSize or Vector2.new(800, 400)
+end
+
+local main = new("Frame", {
+	Size = UDim2.new(0, W, 0, H), Position = UDim2.fromOffset(0, 0),
+	BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = true,
+}, gui)
+round(main, 20)
+local mainStroke = stroke(main, C.line, 1, 0)
+local uiScale = new("UIScale", {}, main)
+
+-- subtle border shimmer: one looping tween that slides a soft icy highlight around the border
+do
+	local shimmer = new("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, C.line),
+			ColorSequenceKeypoint.new(0.5, C.acc:Lerp(C.line, 0.2)),
+			ColorSequenceKeypoint.new(1, C.line),
+		}),
+		Rotation = 30, Offset = Vector2.new(-1, 0),
+	}, mainStroke)
+	TweenService:Create(shimmer, TweenInfo.new(5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, 1),
+		{ Offset = Vector2.new(1, 0) }):Play()
+end
+
+-- very faint background snow (looping tweens only, no render loop). Turn off with bgSnow=false in the config file.
+local snow = new("Frame", {
+	Name = "Snow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
+}, main)
+if cfg.bgSnow then
+	for _ = 1, 9 do
+		local sz = math.random(2, 4)
+		local x = math.random(5, 95) / 100
+		local dur = 9 + math.random() * 8
+		local f = new("Frame", {
+			Size = UDim2.fromOffset(sz, sz), Position = UDim2.new(x, 0, 0, -6), Rotation = 45, BackgroundColor3 = C.ice,
+			BackgroundTransparency = 0.86 + math.random() * 0.08, BorderSizePixel = 0, ZIndex = 0,
+		}, snow)
+		TweenService:Create(f, TweenInfo.new(dur, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, math.random() * dur),
+			{ Position = UDim2.new(x + (math.random() - 0.5) * 0.12, 0, 1, 6) }):Play()
+	end
+end
+
+local function targetScale()
+	local vp = viewport()
+	return math.min(1, (vp.X - 16) / W, (vp.Y - 16) / H)
+end
+local function fitScale() uiScale.Scale = targetScale() end
+
+local function clampFrame(f, w, h, s)
+	local vp = viewport()
+	local x = math.clamp(f.Position.X.Offset, 0, math.max(0, vp.X - w * s))
+	local y = math.clamp(f.Position.Y.Offset, 0, math.max(0, vp.Y - h * s))
+	f.Position = UDim2.fromOffset(x, y)
+end
+
+-- fade veil used by the minimize / restore animation
+local veil = new("Frame", {
+	Name = "Veil", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.bg, BackgroundTransparency = 1, BorderSizePixel = 0,
+	ZIndex = 50, Visible = false,
+}, main)
+
+------------------------------------------------------------------------
+-- Crystal Frost click particles
+-- Only inside this window: they live in an overlay that clips to the window, are created on a click / tap
+-- inside it, fly out a little, spin, fade out within 0.2s and are destroyed right away.
+------------------------------------------------------------------------
+do
+local fx = new("Frame", {
+	Name = "FrostFX", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+	ClipsDescendants = true, ZIndex = 60, Active = false,
+}, main)
+
+local P_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local MAX_PARTICLES = 20 -- safety cap for rapid clicking
+local activeParticles = 0
+local canvasOk = true
+
+local function newParticleRoot(size)
+	local root
+	if canvasOk then
+		local ok, inst = pcall(Instance.new, "CanvasGroup")
+		if ok and inst then root = inst else canvasOk = false end
+	end
+	root = root or Instance.new("Frame")
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	root.AnchorPoint = Vector2.new(0.5, 0.5)
+	root.Size = UDim2.fromOffset(size, size)
+	return root
+end
+
+local function burst(px, py)
+	local n = math.random(3, 5)
+	local base = math.random() * math.pi * 2
+	for i = 1, n do
+		if activeParticles >= MAX_PARTICLES or not fx.Parent then return end
+		activeParticles = activeParticles + 1
+		local size = math.random(9, 15)
+		local root = newParticleRoot(size)
+		local parts = buildCrystal(root, size, true, 1)
+		local rot0 = math.random(0, 359)
+		root.Position = UDim2.fromOffset(px, py)
+		root.Rotation = rot0
+		root.Parent = fx
+
+		local ang = base + (i - 1) * (math.pi * 2 / n) + (math.random() - 0.5) * 0.8
+		local dist = math.random(9, 22)
+		local props = {
+			Position = UDim2.fromOffset(px + math.cos(ang) * dist, py + math.sin(ang) * dist),
+			Rotation = rot0 + math.random(-160, 160),
+		}
+		if root:IsA("CanvasGroup") then
+			props.GroupTransparency = 1
+		else
+			for _, p in ipairs(parts) do
+				TweenService:Create(p, P_INFO, { BackgroundTransparency = 1 }):Play()
+			end
+		end
+
+		local finished = false
+		local tw = TweenService:Create(root, P_INFO, props)
+		local conn
+		local function finish()
+			if finished then return end
+			finished = true
+			activeParticles = activeParticles - 1
+			if conn then conn:Disconnect() end
+			root:Destroy()
+		end
+		conn = tw.Completed:Connect(finish)
+		tw:Play()
+		task.delay(0.35, finish) -- safety net: the instance is gone even if Completed never fires
+	end
+end
+
+-- a click / tap that BEGINS inside the window (buttons count too, so ignore "game processed")
+conns[#conns + 1] = UserInputService.InputBegan:Connect(function(i)
+	if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+	if not (gui.Enabled and main.Visible and fx.Parent) then return end
+	local p, ap, as = i.Position, fx.AbsolutePosition, fx.AbsoluteSize
+	local rx, ry = p.X - ap.X, p.Y - ap.Y
+	if rx < 0 or ry < 0 or rx > as.X or ry > as.Y then return end
+	local s = uiScale.Scale
+	if s <= 0 then s = 1 end
+	burst(rx / s, ry / s)
+end)
+end
+
+-- floating logo (shown after pressing the X)
+local square = makeLogoBox(gui, 46, {
+	Position = UDim2.fromOffset(16, 120), Text = "", AutoButtonColor = false, Visible = false, ZIndex = 2,
+}, "TextButton")
+local sqScale = new("UIScale", {}, square)
+
+local function placeInitial()
+	fitScale()
+	local vp = viewport()
+	local s = uiScale.Scale
+	local wx = cfg.win.x >= 0 and cfg.win.x or (vp.X - W * s) / 2
+	local wy = cfg.win.y >= 0 and cfg.win.y or (vp.Y - H * s) / 2
+	main.Position = UDim2.fromOffset(wx, wy)
+	clampFrame(main, W, H, s)
+	local sx = cfg.sq.x >= 0 and cfg.sq.x or 16
+	local sy = cfg.sq.y >= 0 and cfg.sq.y or vp.Y * 0.35
+	square.Position = UDim2.fromOffset(sx, sy)
+	clampFrame(square, 46, 46, 1)
+end
+placeInitial()
+conns[#conns + 1] = gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	fitScale()
+	clampFrame(main, W, H, uiScale.Scale)
+	clampFrame(square, 46, 46, 1)
+end)
+
+-- dragging (mouse + touch). A press that barely moves counts as a tap.
+local function makeDraggable(handle, target, w, h, getScale, onTap, onDone)
+	local dragging, moved, startPos, startMouse = false, false, nil, nil
+	handle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			startMouse = i.Position
+			startPos = target.Position
+			i.Changed:Connect(function()
+				if i.UserInputState == Enum.UserInputState.End and dragging then
+					dragging = false
+					if moved then
+						if onDone then onDone() end
+					elseif onTap then
+						onTap()
+					end
+				end
+			end)
+		end
+	end)
+	conns[#conns + 1] = UserInputService.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - startMouse
+			if d.Magnitude > 6 then moved = true end
+			if moved then
+				target.Position = UDim2.fromOffset(startPos.X.Offset + d.X, startPos.Y.Offset + d.Y)
+				clampFrame(target, w, h, getScale())
+			end
+		end
+	end)
+end
+
+-- smooth minimize / restore: the window shrinks while a veil fades over it, the logo pops in / out
+local function setCollapsed(v, animate)
+	cfg.collapsed = v
+	saveCfg()
+	if not animate then
+		main.Visible = not v
+		square.Visible = v
+		return
+	end
+	if v then
+		veil.BackgroundTransparency = 1
+		veil.Visible = true
+		tween(veil, { BackgroundTransparency = 0 }, TI_SLOW)
+		tween(uiScale, { Scale = targetScale() * 0.92 }, TI_SLOW)
+		task.delay(0.22, function()
+			if not cfg.collapsed then return end
+			main.Visible = false
+			veil.Visible = false
+			fitScale()
+			sqScale.Scale = 0.6
+			square.Visible = true
+			tween(sqScale, { Scale = 1 }, TI_TOG)
+		end)
+	else
+		square.Visible = false
+		local target = targetScale()
+		uiScale.Scale = target * 0.92
+		veil.BackgroundTransparency = 0
+		veil.Visible = true
+		main.Visible = true
+		tween(uiScale, { Scale = target }, TI_SLOW)
+		local t = tween(veil, { BackgroundTransparency = 1 }, TI_SLOW)
+		t.Completed:Connect(function()
+			if not cfg.collapsed then veil.Visible = false end
+		end)
+	end
+end
+
+------------------------------------------------------------------------
+-- UI: sidebar
+------------------------------------------------------------------------
+local sidebar = new("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, main)
+round(sidebar, 20)
+-- squares off the sidebar's inner (right) corners
+new("Frame", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
+new("Frame", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
+
+makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
+local displayName = (lp.DisplayName and lp.DisplayName ~= "") and lp.DisplayName or lp.Name
+lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
+lbl(sidebar, { Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+
+local sideList = new("ScrollingFrame", {
+	Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72), BackgroundTransparency = 1, BorderSizePixel = 0,
+	ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
+	ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 3,
+}, sidebar)
+pad(sideList, 0, 12, 6, 12)
+listLayout(sideList, 3)
+
+local function section(text)
+	local l = lbl(sideList, {
+		Size = UDim2.new(1, 0, 0, 24), Text = text, Font = Enum.Font.GothamBold, TextSize = 11,
+		TextColor3 = C.faint, LayoutOrder = nextOrder(sideList), TextYAlignment = Enum.TextYAlignment.Bottom, ZIndex = 3,
+	})
+	pad(l, 0, 0, 3, 6)
+end
+
+------------------------------------------------------------------------
+-- UI: header + body
+------------------------------------------------------------------------
+local header = new("Frame", {
+	Position = UDim2.new(0, SIDE, 0, 0), Size = UDim2.new(1, -SIDE, 0, HEAD), BackgroundTransparency = 1,
+}, main)
+local pageTitle = lbl(header, { Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "Main", Font = Enum.Font.GothamBold, TextSize = 21 })
+local pageSub = lbl(header, { Position = UDim2.new(0, 18, 0, 38), Size = UDim2.new(1, -170, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+
+local body = new("Frame", {
+	Position = UDim2.new(0, SIDE, 0, HEAD), Size = UDim2.new(1, -SIDE, 1, -HEAD), BackgroundTransparency = 1, ClipsDescendants = true,
+}, main)
+
+do
+local function headerButton(text, size, x, fontSize)
+	local b = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0, 32), Size = UDim2.new(0, 26, 0, 26),
+		BackgroundTransparency = 1, Text = text, Font = Enum.Font.GothamMedium, TextSize = fontSize, TextColor3 = C.dim, AutoButtonColor = false,
+	}, header)
+	b.MouseEnter:Connect(function() tween(b, { TextColor3 = C.acc }) end)
+	b.MouseLeave:Connect(function() tween(b, { TextColor3 = C.dim }) end)
+	return b
+end
+local btnClose = headerButton("×", 26, -10, 26)
+local btnDrag = headerButton("—", 26, -40, 15)
+local pill = new("Frame", {
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -72, 0, 32), Size = UDim2.new(0, 64, 0, 24),
+	BackgroundColor3 = C.pill, BorderSizePixel = 0,
+}, header)
+round(pill, 12)
+stroke(pill, C.line, 1, 0.3)
+lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
+
+local dotsHandle = lbl(main, {
+	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
+	Text = "• • •", TextSize = 10, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, Active = true,
+})
+
+local function savePos()
+	cfg.win.x = main.Position.X.Offset
+	cfg.win.y = main.Position.Y.Offset
+	saveCfg()
+end
+local function winScale() return uiScale.Scale end
+makeDraggable(header, main, W, H, winScale, nil, savePos)
+makeDraggable(btnDrag, main, W, H, winScale, nil, savePos)
+makeDraggable(dotsHandle, main, W, H, winScale, nil, savePos)
+makeDraggable(square, square, 46, 46, function() return 1 end, function() setCollapsed(false, true) end, function()
+	cfg.sq.x = square.Position.X.Offset
+	cfg.sq.y = square.Position.Y.Offset
+	saveCfg()
+end)
+btnClose.MouseButton1Click:Connect(function() setCollapsed(true, true) end)
+end
+
+------------------------------------------------------------------------
+-- UI: tabs + components
+------------------------------------------------------------------------
+local pages, wraps, tabs = {}, {}, {}
+local pageInfo = {}
+local currentTab
+
+-- tab icons: the custom icon images (same ids as the original NovaHop build); if one does not load within 8s
+-- the hand-drawn line icon from that build is drawn instead
+local addTab, selectTab
+do
+local ICON_IMG = { Main = 98755624629571, Vichop = 83626408925438, Sprouts = 100091687832508, Windy = 114551690399915,
+	Bosses = 127843403295538, Planters = 72934574245145 }
+local ICON_DRAW = {
+	Main = { { "l", 4, 11, 12, 5 }, { "l", 12, 5, 20, 11 }, { "l", 5, 10, 5, 20 }, { "l", 19, 10, 19, 20 },
+		{ "l", 5, 20, 19, 20 }, { "l", 10, 20, 10, 15 }, { "l", 14, 20, 14, 15 }, { "l", 10, 15, 14, 15 } },
+	Vichop = { { "l", 12, 3, 15, 13 }, { "l", 15, 13, 12, 21 }, { "l", 12, 21, 9, 13 }, { "l", 9, 13, 12, 3 } },
+	Sprouts = { { "l", 12, 21, 12, 11 }, { "o", 7.6, 8.2, 9.5, 5.2, 35 }, { "o", 16.4, 6.6, 9.5, 5.2, -35 } },
+	Windy = { { "l", 3, 8, 13, 8 }, { "l", 3, 12, 17, 12 }, { "l", 3, 16, 10, 16 }, { "c", 15.5, 6, 2.3 }, { "c", 19, 14.2, 2.3 } },
+	Bosses = { { "l", 4, 18, 4, 8 }, { "l", 4, 8, 9, 13 }, { "l", 9, 13, 12, 6 }, { "l", 12, 6, 15, 13 }, { "l", 15, 13, 20, 8 },
+		{ "l", 20, 8, 20, 18 }, { "l", 4, 18, 20, 18 } },
+	Planters = { { "l", 6, 12, 18, 12 }, { "l", 6, 12, 8, 20 }, { "l", 18, 12, 16, 20 }, { "l", 8, 20, 16, 20 },
+		{ "l", 12, 12, 12, 7 }, { "c", 12, 5, 2.6 } },
+}
+
+local function drawIcon(parent, key, color)
+	local box = new("Frame", {
+		Name = "DrawnIcon", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
+		Size = UDim2.fromOffset(20, 20), ZIndex = 4,
+	}, parent)
+	local parts = {}
+	local k = 20 / 24
+	for _, t in ipairs(ICON_DRAW[key] or {}) do
+		if t[1] == "l" then
+			local x1, y1, x2, y2 = t[2] * k, t[3] * k, t[4] * k, t[5] * k
+			local dx, dy = x2 - x1, y2 - y1
+			local f = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2),
+				Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1.6, 1.6), Rotation = math.deg(math.atan2(dy, dx)),
+				BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 4,
+			}, box)
+			round(f, UDim.new(1, 0))
+			parts[#parts + 1] = { frame = f }
+		else
+			local w, h, rot
+			if t[1] == "c" then
+				w, h, rot = t[4] * 2 * k, t[4] * 2 * k, 0
+			else
+				w, h, rot = t[4] * k, t[5] * k, t[6]
+			end
+			local f = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(t[2] * k, t[3] * k), Size = UDim2.fromOffset(w, h),
+				Rotation = rot, BackgroundTransparency = 1, ZIndex = 4,
+			}, box)
+			round(f, UDim.new(1, 0))
+			parts[#parts + 1] = { stroke = new("UIStroke", { Color = color, Thickness = 1.6 }, f) }
+		end
+	end
+	return parts
+end
+
+local function paintIcon(t, color)
+	if t.img then tween(t.img, { ImageColor3 = color }) end
+	for _, p in ipairs(t.parts or {}) do
+		if p.stroke then tween(p.stroke, { Color = color }) else tween(p.frame, { BackgroundColor3 = color }) end
+	end
+end
+
+selectTab = function(name)
+	for n, t in pairs(tabs) do
+		local on = (n == name)
+		t.on = on
+		tween(t.selBg, { BackgroundTransparency = on and 0 or 1 }, TI_SLOW)
+		tween(t.selStroke, { Transparency = on and 0.2 or 1 }, TI_SLOW)
+		tween(t.glowStroke, { Transparency = on and 0.8 or 1 }, TI_SLOW)
+		tween(t.label, { TextColor3 = on and C.text or C.dim })
+		paintIcon(t, on and C.acc or C.dim)
+	end
+	for n, w in pairs(wraps) do
+		local show = (n == name)
+		if show and currentTab ~= name then
+			pages[n].Position = UDim2.new(0, 0, 0, 10)
+			w.Visible = true
+			tween(pages[n], { Position = UDim2.new(0, 0, 0, 0) }, TI_SLOW)
+			if w:IsA("CanvasGroup") then
+				w.GroupTransparency = 1
+				tween(w, { GroupTransparency = 0 }, TI_SLOW)
+			end
+		else
+			w.Visible = show
+		end
+	end
+	currentTab = name
+	pageTitle.Text = name
+	pageSub.Text = pageInfo[name] or ""
+	if cfg.tab ~= name then
+		cfg.tab = name
+		saveCfg()
+	end
+end
+
+addTab = function(name, iconKey, subtitle)
+	pageInfo[name] = subtitle
+	local b = new("TextButton", {
+		Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0,
+		LayoutOrder = nextOrder(sideList), ZIndex = 3,
+	}, sideList)
+	pressFx(b)
+	-- selected look: rounded dark-blue plate + thin icy border + soft glow (all hidden until selected)
+	local selBg = new("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.sel, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3 }, b)
+	round(selBg, 12)
+	local selStroke = stroke(selBg, C.acc, 1, 1)
+	local _, glowStroke = glow(selBg, 12, 5, 1)
+
+	local t = { btn = b, selBg = selBg, selStroke = selStroke, glowStroke = glowStroke, on = false, key = iconKey }
+	local img = new("ImageLabel", {
+		BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
+		Size = UDim2.fromOffset(18, 18), Image = "rbxassetid://" .. tostring(ICON_IMG[iconKey] or 0), ImageColor3 = C.dim,
+		ScaleType = Enum.ScaleType.Fit, ZIndex = 4,
+	}, b)
+	t.img = img
+	task.delay(8, function()
+		if img.Parent and not img.IsLoaded then
+			img:Destroy()
+			t.img = nil
+			t.parts = drawIcon(b, iconKey, t.on and C.acc or C.dim)
+		end
+	end)
+	t.label = lbl(b, { Position = UDim2.new(0, 40, 0, 0), Size = UDim2.new(1, -44, 1, 0), Text = name, TextSize = 14, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, ZIndex = 4 })
+	tabs[name] = t
+
+	b.MouseEnter:Connect(function()
+		if not t.on then tween(selBg, { BackgroundTransparency = 0.65 }) end
+	end)
+	b.MouseLeave:Connect(function()
+		if not t.on then tween(selBg, { BackgroundTransparency = 1 }) end
+	end)
+
+	local wrap
+	local okGroup, grp = pcall(Instance.new, "CanvasGroup")
+	if okGroup and grp then
+		wrap = grp
+		wrap.BackgroundTransparency = 1
+		wrap.BorderSizePixel = 0
+		wrap.Size = UDim2.new(1, 0, 1, 0)
+		wrap.Visible = false
+		wrap.Parent = body
+	else
+		wrap = new("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, body)
+	end
+	local page = new("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+		ScrollBarImageColor3 = C.line, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
+	}, wrap)
+	pad(page, 4, 14, 14, 14)
+	listLayout(page, 8)
+	pages[name] = page
+	wraps[name] = wrap
+	b.MouseButton1Click:Connect(function() selectTab(name) end)
+	return page
+end
+
+end
+
+local function card(page, title)
+	local f = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
+		BorderSizePixel = 0, LayoutOrder = nextOrder(page),
+	}, page)
+	round(f, 14)
+	stroke(f, C.line, 1, 0.35)
+	pad(f, 4, 14, 4, 14)
+	listLayout(f, 0)
+	if title then
+		lbl(f, { Size = UDim2.new(1, 0, 0, 30), Text = title, Font = Enum.Font.GothamBold, TextSize = 14, LayoutOrder = nextOrder(f) })
+	end
+	return f
+end
+
+local function row(c, h)
+	return new("Frame", { Size = UDim2.new(1, 0, 0, h or 38), BackgroundTransparency = 1, LayoutOrder = nextOrder(c) }, c)
+end
+
+local function rowLabel(r, t)
+	return lbl(r, { Size = UDim2.new(1, -110, 1, 0), Text = t, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+end
+
+local function addToggle(c, text, key, onChange)
+	local r = row(c)
+	rowLabel(r, text)
+	local sw = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 46, 0, 24),
+		Text = "", AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = C.deep,
+	}, r)
+	round(sw, 12)
+	local sst = stroke(sw, C.line, 1, 0)
+	pressFx(sw)
+	local knob = new("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.new(0, 18, 0, 18),
+		BackgroundColor3 = C.dim, BorderSizePixel = 0,
+	}, sw)
+	round(knob, 9)
+	local function refresh(animate)
+		local on = cfg[key]
+		local kp = { Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0), BackgroundColor3 = on and C.bg or C.dim }
+		local sp = { BackgroundColor3 = on and C.acc or C.deep }
+		local lp2 = { Color = on and C.acc or C.line }
+		if animate then
+			tween(knob, kp, TI_TOG)
+			tween(sw, sp)
+			tween(sst, lp2)
+		else
+			for k, v in pairs(kp) do knob[k] = v end
+			for k, v in pairs(sp) do sw[k] = v end
+			for k, v in pairs(lp2) do sst[k] = v end
+		end
+	end
+	refresh(false)
+	sw.MouseButton1Click:Connect(function()
+		cfg[key] = not cfg[key]
+		refresh(true)
+		saveCfg()
+		if onChange then onChange(cfg[key]) end
+	end)
+	return refresh
+end
+
+local function addStepper(c, text, key, lo, hi, step)
+	local r = row(c)
+	rowLabel(r, text)
+	local function mk(txt, x)
+		local b = new("TextButton", {
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0.5, 0), Size = UDim2.new(0, 34, 0, 28),
+			BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = txt, Font = Enum.Font.GothamBold, TextSize = 16,
+			TextColor3 = C.text, AutoButtonColor = false,
+		}, r)
+		round(b, 10)
+		local st = stroke(b, C.line, 1, 0.2)
+		hoverFx(b, C.btn, st)
+		pressFx(b)
+		return b
+	end
+	local plus = mk("+", 0)
+	local val = lbl(r, {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.new(0, 40, 0, 28),
+		Text = tostring(cfg[key]), Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Center,
+	})
+	local minus = mk("-", -78)
+	local function bump(d)
+		cfg[key] = math.clamp((cfg[key] or 0) + d * (step or 1), lo, hi)
+		val.Text = tostring(cfg[key])
+		saveCfg()
+	end
+	plus.MouseButton1Click:Connect(function() bump(1) end)
+	minus.MouseButton1Click:Connect(function() bump(-1) end)
+end
+
+------------------------------------------------------------------------
+-- Frost slider: thick glowing squircle track + Crystal Frost snowflake handle
+-- Same behavior as before: integer values from lo to hi, min can't pass max (and vice versa), config saved
+-- when you let go. The handle follows the finger / mouse continuously and settles on the exact value on release.
+------------------------------------------------------------------------
+local sliderRefresh = {}
+
+local function addSlider(c, text, key, lo, hi, pairKey, isMin, suffix)
+	local HANDLE, TRACK_H = 26, 14
+	suffix = suffix or ""
+	cfg[key] = math.clamp(math.floor(tonumber(cfg[key]) or lo), lo, hi)
+	local r = row(c, 60)
+	lbl(r, { Position = UDim2.new(0, 0, 0, 4), Size = UDim2.new(1, -70, 0, 22), Text = text, TextColor3 = C.dim })
+	local val = lbl(r, {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.new(0, 70, 0, 22),
+		Text = tostring(cfg[key]) .. suffix, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.acc,
+	})
+	-- tall, invisible hit area (easy to grab on a phone); the handle sticks out half its width on both ends
+	local hit = new("TextButton", {
+		Position = UDim2.new(0, 0, 0, 28), Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+	}, r)
+	local track = new("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, HANDLE / 2, 0.5, 0), Size = UDim2.new(1, -HANDLE, 0, TRACK_H),
+		BackgroundColor3 = C.deep, BorderSizePixel = 0, ZIndex = 2,
+	}, hit)
+	round(track, UDim.new(0.5, 0))
+	stroke(track, C.line, 1, 0.1)
+	glow(track, UDim.new(0.5, 0), 4, 0.9)
+	local fill = new("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.acc, BorderSizePixel = 0, ZIndex = 3 }, track)
+	round(fill, UDim.new(0.5, 0))
+	new("UIGradient", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc) }, fill)
+	glow(fill, UDim.new(0.5, 0), 3, 0.78)
+	local knob = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(HANDLE, HANDLE),
+		BackgroundTransparency = 1, ZIndex = 5,
+	}, track)
+	local knobScale = new("UIScale", {}, knob)
+	buildCrystal(knob, HANDLE, false, 5)
+
+	local function frac() return (cfg[key] - lo) / math.max(1, hi - lo) end
+	local function place(f, animate)
+		f = math.clamp(f, 0, 1)
+		fill.Visible = f > 0.004
+		local fs, kp, kr = UDim2.new(f, 0, 1, 0), UDim2.new(f, 0, 0.5, 0), f * 120
+		if animate then
+			tween(fill, { Size = fs })
+			tween(knob, { Position = kp, Rotation = kr })
+		else
+			fill.Size, knob.Position, knob.Rotation = fs, kp, kr
+		end
+	end
+	local function refresh()
+		val.Text = tostring(cfg[key]) .. suffix
+		place(frac(), true)
+	end
+	sliderRefresh[key] = refresh
+	val.Text = tostring(cfg[key]) .. suffix
+	place(frac(), false)
+
+	local function setValue(v)
+		v = math.clamp(v, lo, hi)
+		if v == cfg[key] then return end
+		cfg[key] = v
+		val.Text = tostring(v) .. suffix
+		-- min can never go above max, max can never go below min
+		if pairKey then
+			if isMin and cfg[key] > cfg[pairKey] then
+				cfg[pairKey] = cfg[key]
+				if sliderRefresh[pairKey] then sliderRefresh[pairKey]() end
+			elseif (not isMin) and cfg[key] < cfg[pairKey] then
+				cfg[pairKey] = cfg[key]
+				if sliderRefresh[pairKey] then sliderRefresh[pairKey]() end
+			end
+		end
+	end
+
+	local dragging, dragInput, scroller = false, nil, nil
+	local function fromInput(pos)
+		local w = track.AbsoluteSize.X
+		if w <= 0 then return end
+		local f = math.clamp((pos.X - track.AbsolutePosition.X) / w, 0, 1)
+		setValue(lo + math.floor(f * (hi - lo) + 0.5))
+		place(f, false) -- the handle follows the pointer exactly, always inside the track
+	end
+	local function finish()
+		if not dragging then return end
+		dragging, dragInput = false, nil
+		if scroller then scroller.ScrollingEnabled = true end
+		scroller = nil
+		tween(knobScale, { Scale = 1 }, TI_TOG)
+		refresh() -- settle on the exact value
+		saveCfg()
+	end
+	hit.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging, dragInput = true, i
+			-- a finger on the slider must not scroll the page underneath it
+			scroller = hit:FindFirstAncestorOfClass("ScrollingFrame")
+			if scroller then scroller.ScrollingEnabled = false end
+			tween(knobScale, { Scale = 1.18 }, TI_TOG)
+			fromInput(i.Position)
+		end
+	end)
+	conns[#conns + 1] = UserInputService.InputChanged:Connect(function(i)
+		if not dragging then return end
+		if i.UserInputType == Enum.UserInputType.MouseMovement or (i.UserInputType == Enum.UserInputType.Touch and i == dragInput) then
+			fromInput(i.Position)
+		end
+	end)
+	conns[#conns + 1] = UserInputService.InputEnded:Connect(function(i)
+		if dragging and (i == dragInput or i.UserInputType == Enum.UserInputType.MouseButton1) then finish() end
+	end)
+end
+
+local function addStat(c, text, getter)
+	local r = row(c, 34)
+	rowLabel(r, text)
+	local v = lbl(r, {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 160, 1, 0),
+		Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
+	})
+	live[#live + 1] = function() v.Text = getter() end
+	return v
+end
+
+local function addTextBox(c, text, key, placeholder, onChange)
+	local r = row(c)
+	lbl(r, { Size = UDim2.new(0.5, 0, 1, 0), Text = text, TextColor3 = C.dim })
+	local box = new("TextBox", {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.45, 0, 0, 28),
+		BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
+		PlaceholderText = placeholder or "", PlaceholderColor3 = C.faint, Text = tostring(cfg[key]), ClearTextOnFocus = false,
+	}, r)
+	round(box, 10)
+	local st = stroke(box, C.line, 1, 0.1)
+	box.Focused:Connect(function() tween(st, { Color = C.acc }) end)
+	box.FocusLost:Connect(function()
+		tween(st, { Color = C.line })
+		cfg[key] = box.Text
+		saveCfg()
+		if onChange then onChange(box.Text) end
+	end)
+	return box
+end
+
+local function addButton(c, text, cb, color)
+	local b = new("TextButton", {
+		Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = color or C.btn, BorderSizePixel = 0, Text = text,
+		Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, LayoutOrder = nextOrder(c), AutoButtonColor = false,
+	}, c)
+	round(b, 10)
+	local st = stroke(b, C.line, 1, 0.2)
+	hoverFx(b, color or C.btn, st)
+	pressFx(b)
+	b.MouseButton1Click:Connect(function() cb(b) end)
+	return b
+end
+
+local function addNote(c, text, h)
+	local l = lbl(c, {
+		Size = UDim2.new(1, 0, 0, h or 34), Text = text, TextSize = 12, TextColor3 = C.faint, TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Center, LayoutOrder = nextOrder(c),
+	})
+	return l
+end
+
+local function footer(page)
+	lbl(page, {
+		Size = UDim2.new(1, 0, 0, 26), Text = "RightShift hides  |  drag the title to move", TextSize = 12,
+		TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 9999,
+	})
+end
+
+-- status card (dot, status, Start/Stop, Hop server)
+local controls = {}
+local function addStatusCard(page)
+	local f = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 128), BackgroundColor3 = C.status, BorderSizePixel = 0, LayoutOrder = nextOrder(page),
+	}, page)
+	round(f, 14)
+	stroke(f, C.statusLine, 1, 0.1)
+	pad(f, 12, 14, 12, 14)
+	local dot = new("Frame", { Position = UDim2.new(0, 0, 0, 7), Size = UDim2.new(0, 10, 0, 10), BackgroundColor3 = C.faint, BorderSizePixel = 0 }, f)
+	round(dot, 5)
+	local _, dotGlow = glow(dot, 5, 4, 1)
+	local head = lbl(f, { Position = UDim2.new(0, 20, 0, 0), Size = UDim2.new(1, -100, 0, 24), Text = "Stopped", Font = Enum.Font.GothamBold, TextSize = 17 })
+	local tag = new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.new(0, 56, 0, 22), BackgroundColor3 = C.pill, BorderSizePixel = 0 }, f)
+	round(tag, 11)
+	stroke(tag, C.line, 1, 0.3)
+	lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
+	local sub = lbl(f, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 20), Text = statusText, TextSize = 13, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+	statusLabels[#statusLabels + 1] = sub
+
+	local startBtn = new("TextButton", {
+		Position = UDim2.new(0, 0, 1, -38), Size = UDim2.new(0.58, -4, 0, 38), BackgroundColor3 = C.acc, BorderSizePixel = 0,
+		Text = "Start", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.bg, AutoButtonColor = false,
+	}, f)
+	round(startBtn, 12)
+	local startStroke = stroke(startBtn, C.acc, 1, 1)
+	glow(startBtn, 12, 4, 0.88)
+	hoverFx(startBtn, function() return cfg.enabled and C.sel or C.acc end)
+	pressFx(startBtn)
+	local hopBtn = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 1, -38), Size = UDim2.new(0.42, -4, 0, 38),
+		BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "Hop server", Font = Enum.Font.GothamMedium, TextSize = 14,
+		TextColor3 = C.faint, AutoButtonColor = false,
+	}, f)
+	round(hopBtn, 12)
+	stroke(hopBtn, C.line, 1, 0.2)
+	hoverFx(hopBtn, function() return cfg.enabled and C.btn or C.card end)
+	pressFx(hopBtn)
+
+	startBtn.MouseButton1Click:Connect(function() setEnabled(not cfg.enabled) end)
+	hopBtn.MouseButton1Click:Connect(function()
+		if cfg.enabled then
+			setStatus("Manual hop")
+			hop()
+		end
+	end)
+	controls[#controls + 1] = { dot = dot, dotGlow = dotGlow, head = head, start = startBtn, startStroke = startStroke, hop = hopBtn }
+end
+
+refreshControls = function()
+	for _, c in ipairs(controls) do
+		c.head.Text = cfg.enabled and "Running" or "Stopped"
+		tween(c.dot, { BackgroundColor3 = cfg.enabled and C.acc or C.faint })
+		tween(c.dotGlow, { Transparency = cfg.enabled and 0.7 or 1 })
+		c.start.Text = cfg.enabled and "Stop" or "Start"
+		tween(c.start, { BackgroundColor3 = cfg.enabled and C.sel or C.acc, TextColor3 = cfg.enabled and C.acc or C.bg })
+		tween(c.startStroke, { Transparency = cfg.enabled and 0.2 or 1 })
+		tween(c.hop, { TextColor3 = cfg.enabled and C.text or C.faint, BackgroundColor3 = cfg.enabled and C.btn or C.card })
+	end
+end
+
+local function addTiles(page, defs)
+	local f = new("Frame", { Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, LayoutOrder = nextOrder(page) }, page)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, f)
+	for i, d in ipairs(defs) do
+		local t = new("Frame", { Size = UDim2.new(0.25, -4.5, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i }, f)
+		round(t, 14)
+		stroke(t, C.line, 1, 0.35)
+		local v = lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
+		lbl(t, { Position = UDim2.new(0, 10, 0, 36), Size = UDim2.new(1, -12, 0, 16), Text = d[1], TextSize = 11, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+		live[#live + 1] = function() v.Text = d[2]() end
+	end
+end
+
+local function stingersEarned() return earnedFor(11) end
+
+------------------------------------------------------------------------
+-- UI: pages
+------------------------------------------------------------------------
+section("OVERVIEW")
+local pMain = addTab("Main", "Main", "Overview, session stats and rewards")
+section("FARMING")
+local pVic = addTab("Vichop", "Vichop", "Hops servers and stays while a Vicious Bee is alive")
+local pSpr = addTab("Sprouts", "Sprouts", "Hops servers and stays while a sprout is alive")
+local pWin = addTab("Windy", "Windy", "Hops servers and stays while Windy Bee is alive")
+local pBoss = addTab("Bosses", "Bosses", "Mondo Chick hopping")
+local pPlant = addTab("Planters", "Planters", "Pauses hopping while your planter is ready")
+
+-- Main
+do
+addStatusCard(pMain)
+addTiles(pMain, {
+	{ "vics · session", function() return fmt(cfg.session.vics) end },
+	{ "sprouts · session", function() return fmt(cfg.session.sprouts) end },
+	{ "stingers", function() return fmt(stingersEarned()) end },
+	{ "session time", function() return fmtTime(cfg.session.secs) end },
+})
+
+local cRew = card(pMain, "Rewards earned (session)")
+local rewardVals = {}
+for i, r in ipairs(REWARD_ROWS) do
+	local rw = row(cRew, 30)
+	rw.LayoutOrder = i + 1
+	rowLabel(rw, r[1])
+	rewardVals[i] = lbl(rw, {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 140, 1, 0),
+		Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
+	})
+end
+local dyn = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 50 }, cRew)
+listLayout(dyn, 0)
+local dynRows = {}
+local dynCount = 0
+local resetBtn = addButton(cRew, "Reset session", function() resetSession() end)
+resetBtn.LayoutOrder = 100
+resetBtn.Size = UDim2.new(1, 0, 0, 32)
+
+live[#live + 1] = function()
+	for i = 1, #REWARD_ROWS do rewardVals[i].Text = fmt(earnedFor(i)) end
+	-- everything else you collected that isn't in the fixed list (honey is never counted)
+	for k, v in pairs(rewards.earned) do
+		local n = norm(k)
+		if v > 0 and not fixedAll[n] and n ~= "honey" then
+			local d = dynRows[k]
+			if not d then
+				dynCount = dynCount + 1
+				local rw = new("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, LayoutOrder = dynCount }, dyn)
+				local pretty = (string.gsub(k, "(%l)(%u)", "%1 %2"))
+				rowLabel(rw, pretty)
+				local val = lbl(rw, {
+					AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 140, 1, 0),
+					Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
+				})
+				d = { row = rw, val = val }
+				dynRows[k] = d
+			end
+			d.row.Visible = true
+			d.val.Text = fmt(v)
+		end
+	end
+	for k, d in pairs(dynRows) do
+		if (rewards.earned[k] or 0) <= 0 then d.row.Visible = false end
+	end
+end
+
+local cMain = card(pMain)
+addToggle(cMain, "Don't hop", "dontHop")
+addStepper(cMain, "Max in server", "maxPlayers", 1, 6, 1)
+addSlider(cMain, "Check time", "checkTime", 1, 60, nil, nil, "s")
+addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
+
+-- Main + alts (roles, room key, dynamic list of up to 6 alt usernames), built in its own function
+-- so its locals do not count against the main chunk's 200-local limit
+local function buildAltCard(page)
+local cAlt = card(page, "Main + alts")
+addStat(cAlt, "Role", function() return cfg.roleMain and "Main" or (cfg.roleAlt and "Alt" or "Solo") end)
+addStat(cAlt, "Linked accounts", function()
+	if cfg.roleMain then return RLY.onlineCount() .. " / " .. #RLY.alts() .. " alts online" end
+	if cfg.roleAlt then return RLY.mainSeen() and "main online" or "main offline" end
+	return "-"
+end)
+local keyNote
+local keyBox
+local lastGood = cfg.roomKey
+
+-- Generate key (above) + New key
+local genRow = row(cAlt, 36)
+local function keyBtn(text, pos, size)
+	local b = new("TextButton", {
+		Position = pos, Size = size, BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = text,
+		Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, AutoButtonColor = false,
+	}, genRow)
+	round(b, 10)
+	local st = stroke(b, C.line, 1, 0.2)
+	hoverFx(b, C.btn, st)
+	pressFx(b)
+	return b
+end
+local genBtn = keyBtn("Generate key", UDim2.new(0, 0, 0, 0), UDim2.new(0.62, -4, 1, 0))
+local newBtn = keyBtn("New key", UDim2.new(0.62, 4, 0, 0), UDim2.new(0.38, -4, 1, 0))
+
+local function finishKey(k, why, isNew)
+	if not k then
+		keyNote.Text = "Could not make a key, try again."
+		return
+	end
+	cfg.roomKey = k
+	cfg.myKey = k
+	lastGood = k
+	keyBox.Text = k
+	saveCfg()
+	local copied = setclipboard and pcall(setclipboard, k)
+	keyNote.Text = (isNew and "New key " or "Your key ") .. k
+		.. (copied and " copied. Paste it into the Paste key box on your other accounts." or ". Type it into your other accounts.")
+end
+genBtn.MouseButton1Click:Connect(function() finishKey(RLY.myKey(false)) end)
+newBtn.MouseButton1Click:Connect(function()
+	local k, why = RLY.myKey(true)
+	finishKey(k, why, true)
+end)
+
+-- Paste key (below) = the alt linking key box
+keyBox = addTextBox(cAlt, "Paste key", "roomKey", "6 letters", function(text)
+	local k = RLY.cleanKey(text)
+	if string.gsub(text, "%s", "") == "" then
+		cfg.roomKey = ""
+		lastGood = ""
+		keyNote.Text = "No key set. Generate one, or paste your main's key."
+	elseif RLY.keyOk(k) then
+		cfg.roomKey = k
+		lastGood = k
+		keyBox.Text = k
+		keyNote.Text = "Linked with key " .. k .. "."
+	else
+		cfg.roomKey = lastGood
+		keyBox.Text = lastGood
+		keyNote.Text = "A key is exactly 6 letters (A-Z)."
+	end
+	saveCfg()
+end)
+keyNote = addNote(cAlt, "Generate key copies your key. Paste it into the Paste key box on every other account. New key makes a different one and unlinks the old.", 52)
+
+local applyRole
+local refMain, refAlt
+refMain = addToggle(cAlt, "Main account", "roleMain", function(v)
+	if v and cfg.roleAlt then cfg.roleAlt = false saveCfg() refAlt(true) end
+	if applyRole then applyRole() end
+end)
+refAlt = addToggle(cAlt, "Alt account (search only)", "roleAlt", function(v)
+	if v and cfg.roleMain then cfg.roleMain = false saveCfg() refMain(true) end
+	if applyRole then applyRole() end
+end)
+addToggle(cAlt, "Save finds and keep hopping", "altKeepHopping")
+local keepRow = cAlt:GetChildren()[#cAlt:GetChildren()]
+addNote(cAlt, "ALT: enter the MAIN account's Roblox username (not the display name). MAIN: add each alt's username below. Same room key everywhere, turn Sprouts hop on for the alts, then Start on all accounts.", 78)
+
+-- ALT view: just the main's username
+local mainGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
+listLayout(mainGroup, 4)
+local mainFlash
+local mainStatus
+do
+	local mr = row(mainGroup, 36)
+	lbl(mr, { Size = UDim2.new(0, 96, 1, 0), Text = "Main username", TextColor3 = C.dim })
+	local mbox = new("TextBox", {
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 100, 0.5, 0), Size = UDim2.new(1, -198, 0, 30),
+		BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
+		PlaceholderText = "Main username", PlaceholderColor3 = C.faint, Text = cfg.mainName, ClearTextOnFocus = false,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, mr)
+	round(mbox, 10)
+	pad(mbox, 0, 8, 0, 8)
+	local mst = stroke(mbox, C.line, 1, 0.1)
+	mbox.Focused:Connect(function() tween(mst, { Color = C.acc }) end)
+	mbox.FocusLost:Connect(function()
+		tween(mst, { Color = C.line })
+		local t = RLY.trim(mbox.Text)
+		local res = RLY.checkOne(t, {})
+		if res == "ok" or res == "empty" then
+			cfg.mainName = t
+			mbox.Text = t
+		else
+			mbox.Text = cfg.mainName
+			mainFlash = { text = res == "self" and "This account" or "Invalid name", untilT = os.clock() + 3 }
+		end
+		saveCfg()
+	end)
+	mainStatus = lbl(mr, {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 92, 0, 30),
+		Text = "", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+end
+
+-- MAIN view: the dynamic list of alt usernames
+local altGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
+listLayout(altGroup, 4)
+
+applyRole = function()
+	mainGroup.Visible = cfg.roleAlt
+	altGroup.Visible = cfg.roleMain
+	keepRow.Visible = cfg.roleAlt
+	-- only the main account can make a key; alts paste it. Switching the main off takes the button away again.
+	genRow.Visible = cfg.roleMain
+end
+applyRole()
+
+do
+local WARN = Color3.fromRGB(255, 150, 120)
+local head = row(altGroup, 34)
+local headLbl = lbl(head, { Size = UDim2.new(1, -44, 1, 0), Text = "Alt usernames", TextColor3 = C.dim })
+local plus = new("TextButton", {
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 36, 0, 30),
+	BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "+", Font = Enum.Font.GothamBold, TextSize = 20,
+	TextColor3 = C.acc, AutoButtonColor = false,
+}, head)
+round(plus, 10)
+local plusStroke = stroke(plus, C.line, 1, 0.2)
+hoverFx(plus, C.btn, plusStroke)
+pressFx(plus)
+local listF = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(altGroup) }, altGroup)
+listLayout(listF, 4)
+local rowsT = {}
+
+local function syncCfg()
+	local list = {}
+	for i, r in ipairs(rowsT) do list[i] = r.committed end
+	cfg.altNames = list
+end
+
+local function relayout()
+	for i, r in ipairs(rowsT) do
+		r.frame.LayoutOrder = i
+		r.minus.Visible = #rowsT > 1 -- the last remaining input can never be removed
+	end
+	plus.Visible = #rowsT < RLY.ALT_MAX
+	headLbl.Text = "Alt usernames (" .. #rowsT .. "/" .. RLY.ALT_MAX .. ")"
+end
+
+local function commit(r)
+	local t = RLY.trim(r.box.Text)
+	local others = {}
+	for _, o in ipairs(rowsT) do
+		if o ~= r then others[#others + 1] = o.committed end
+	end
+	local res = RLY.checkOne(t, others)
+	if res == "ok" or res == "empty" then
+		r.committed = t
+		r.box.Text = t
+	else
+		r.box.Text = r.committed -- rejected: keep the previous value
+		r.flash = { text = (res == "dup" and "Duplicate") or (res == "self" and "This account") or "Invalid name", untilT = os.clock() + 3 }
+	end
+	syncCfg()
+	saveCfg()
+end
+
+local function addAltRow(text)
+	local r = { committed = text or "" }
+	r.frame = new("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1 }, listF)
+	r.box = new("TextBox", {
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, -146, 0, 30),
+		BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
+		PlaceholderText = "Alt username", PlaceholderColor3 = C.faint, Text = text or "", ClearTextOnFocus = false,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, r.frame)
+	round(r.box, 10)
+	pad(r.box, 0, 8, 0, 8)
+	local st = stroke(r.box, C.line, 1, 0.1)
+	r.box.Focused:Connect(function() tween(st, { Color = C.acc }) end)
+	r.box.FocusLost:Connect(function()
+		tween(st, { Color = C.line })
+		commit(r)
+	end)
+	r.status = lbl(r.frame, {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.new(0, 104, 0, 30),
+		Text = "", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	r.minus = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 32, 0, 30),
+		BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "-", Font = Enum.Font.GothamBold, TextSize = 18,
+		TextColor3 = C.text, AutoButtonColor = false,
+	}, r.frame)
+	round(r.minus, 10)
+	local mst = stroke(r.minus, C.line, 1, 0.2)
+	hoverFx(r.minus, C.btn, mst)
+	pressFx(r.minus)
+	r.minus.MouseButton1Click:Connect(function()
+		if #rowsT <= 1 then return end
+		for i, o in ipairs(rowsT) do
+			if o == r then table.remove(rowsT, i) break end
+		end
+		r.frame:Destroy()
+		syncCfg()
+		relayout()
+		saveCfg()
+	end)
+	rowsT[#rowsT + 1] = r
+	return r
+end
+
+plus.MouseButton1Click:Connect(function()
+	if #rowsT >= RLY.ALT_MAX then return end
+	addAltRow("")
+	syncCfg()
+	relayout()
+	saveCfg()
+end)
+
+for _, n in ipairs(cfg.altNames) do addAltRow(n) end
+if #rowsT == 0 then addAltRow("") end
+syncCfg()
+relayout()
+
+live[#live + 1] = function()
+	-- alt view: status beside the main username
+	do
+		local t = RLY.trim(cfg.mainName)
+		local v = RLY.checkOne(t, {})
+		local text, color = "", C.dim
+		if mainFlash and os.clock() < mainFlash.untilT then text, color = mainFlash.text, WARN
+		elseif v == "empty" then text = "Not set"
+		elseif v ~= "ok" then text, color = (v == "self" and "This account" or "Invalid name"), WARN
+		elseif not cfg.roleAlt then text = "Alt is off"
+		elseif not RLY.room() then text = "No room key"
+		elseif RLY.mainSeen() then text, color = "Main online", C.acc
+		else text = "Main offline" end
+		mainStatus.Text = text
+		mainStatus.TextColor3 = color
+	end
+	local names = {}
+	for i, r in ipairs(rowsT) do names[i] = r.committed end
+	local val = RLY.validate(names)
+	for i, r in ipairs(rowsT) do
+		local text, color = "", C.dim
+		local v = val[i]
+		if r.flash and os.clock() < r.flash.untilT then
+			text, color = r.flash.text, WARN
+		elseif v == "empty" then text = "Not set"
+		elseif v == "invalid" then text, color = "Invalid name", WARN
+		elseif v == "self" then text, color = "This account", WARN
+		elseif v == "dup" then text, color = "Duplicate", WARN
+		elseif not cfg.roleMain then text = "Main is off"
+		elseif not RLY.ready() then text = "No room key"
+		else
+			local st = RLY.states[string.lower(RLY.trim(r.committed))]
+			text = st and st.text or "Offline"
+			color = (st and st.online) and C.acc or C.dim
+			if st and st.text == "Found sprout" then color = C.text end
+		end
+		r.status.Text = text
+		r.status.TextColor3 = color
+	end
+end
+end
+end
+buildAltCard(pMain)
+footer(pMain)
+end
+
+-- Vichop
+do
+addStatusCard(pVic)
+local cVicStats = card(pVic)
+addStat(cVicStats, "Session vics seen", function() return fmt(cfg.session.vics) end)
+addStat(cVicStats, "Gifted vics (session)", function() return fmt(cfg.session.gifted) end)
+addStat(cVicStats, "All time vics", function() return fmt(cfg.stats.vics) end)
+addStat(cVicStats, "Session time", function() return fmtTime(cfg.session.secs) end)
+local rb = addButton(cVicStats, "Reset session", function() resetSession() end)
+rb.Size = UDim2.new(1, 0, 0, 32)
+local cVicSet = card(pVic)
+addToggle(cVicSet, "Hop for Vicious Bee", "hopVic")
+addToggle(cVicSet, "Only gifted", "onlyGifted")
+addSlider(cVicSet, "Min level", "minLvl", 1, 12, "maxLvl", true)
+addSlider(cVicSet, "Max level", "maxLvl", 1, 12, "minLvl", false)
+addStepper(cVicSet, "Hop delay (s)", "vicDelay", 0, 60, 1)
+addToggle(cVicSet, "Skip vic about to despawn", "skipOldVic")
+local vicResult = addNote(cVicSet, "Press the button while a vic is alive to see if it is detected.", 110)
+local vtb = addButton(cVicSet, "Test vic detection", function()
+	vicResult.Text = "checking..."
+	task.spawn(function()
+		local n, text = monsterReport("vicious", vicCheck)
+		vicResult.Text = n .. " would count\n" .. text
+	end)
+end)
+vtb.Size = UDim2.new(1, 0, 0, 32)
+footer(pVic)
+end
+
+-- Sprouts
+do
+addStatusCard(pSpr)
+local cSprStats = card(pSpr)
+addStat(cSprStats, "Session sprouts", function() return fmt(cfg.session.sprouts) end)
+addStat(cSprStats, "All time sprouts", function() return fmt(cfg.stats.sprouts) end)
+local cSprSet = card(pSpr)
+addToggle(cSprSet, "Hop for sprouts", "hopSprouts")
+addStepper(cSprSet, "Loot wait (s)", "lootWait", 0, 120, 1)
+addToggle(cSprSet, "Skip Sticker sprouts", "skipSticker")
+addToggle(cSprSet, "Basic sprouts", "spBasic")
+addToggle(cSprSet, "Rare sprouts", "spRare")
+addToggle(cSprSet, "Epic sprouts", "spEpic")
+addToggle(cSprSet, "Legendary sprouts", "spLegendary")
+addToggle(cSprSet, "Gummy sprouts", "spGummy")
+addToggle(cSprSet, "Moon sprouts", "spMoon")
+addToggle(cSprSet, "Supreme sprouts", "spSupreme")
+addTextBox(cSprSet, "Name match", "sproutPattern", "sprout", function() task.spawn(rescanSprouts) end)
+local sprResult = addNote(cSprSet, "Press the button to see what counts as a sprout in this server.", 36)
+local tb = addButton(cSprSet, "Test sprout detection", function()
+	rescanSprouts()
+	local counted, ignored = sproutReport()
+	local msg = #counted .. " counted"
+	if #counted > 0 then
+		local shown = {}
+		for i = 1, math.min(#counted, 2) do shown[#shown + 1] = counted[i] end
+		msg = msg .. ": " .. table.concat(shown, ", ")
+	end
+	if #ignored > 0 then msg = msg .. "  |  " .. #ignored .. " ignored" end
+	sprResult.Text = msg
+end)
+tb.Size = UDim2.new(1, 0, 0, 32)
+footer(pSpr)
+end
+
+-- Windy
+do
+addStatusCard(pWin)
+local cWinStats = card(pWin)
+addStat(cWinStats, "Session Windy seen", function() return fmt(cfg.session.windy) end)
+addStat(cWinStats, "All time Windy seen", function() return fmt(cfg.stats.windy) end)
+local cWinSet = card(pWin)
+addToggle(cWinSet, "Hop for Windy Bee", "hopWindy")
+addSlider(cWinSet, "Min level", "windyMin", 1, 25, "windyMax", true)
+addSlider(cWinSet, "Max level", "windyMax", 1, 25, "windyMin", false)
+addStepper(cWinSet, "Loot wait at max (s)", "windyWait", 0, 120, 1)
+addStepper(cWinSet, "Wait for next level (s)", "windyRespawn", 0, 600, 5)
+local winResult = addNote(cWinSet, "Press the button while Windy Bee is alive to see if it is detected.", 110)
+local wtb = addButton(cWinSet, "Test Windy detection", function()
+	winResult.Text = "checking..."
+	task.spawn(function()
+		local n, text = monsterReport("windy", windyCheck)
+		winResult.Text = n .. " would count\n" .. text
+	end)
+end)
+wtb.Size = UDim2.new(1, 0, 0, 32)
+footer(pWin)
+end
+
+
+-- Bosses
+do
+addStatusCard(pBoss)
+local cBossStats = card(pBoss)
+addStat(cBossStats, "Mondo Chick window", function()
+	if not cfg.hopMondo then return "Off" end
+	return BOSS.untilText()
+end)
+addStat(cBossStats, "Mondo seen (session)", function() return fmt(cfg.session.mondo) end)
+addStat(cBossStats, "Mondo seen (all time)", function() return fmt(cfg.stats.mondo) end)
+local cBossSet = card(pBoss)
+addToggle(cBossSet, "Enable Mondo hop", "hopMondo")
+addStepper(cBossSet, "Loot wait (s)", "mondoWait", 0, 120, 1)
+addNote(cBossSet, "Hops for Mondo Chick during minutes 0-15 of every hour (UTC clock) and stays while it is alive. FrostHop only hops: killing is left to your own script.", 52)
+local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is alive to see if it is detected.", 80)
+local btb = addButton(cBossSet, "Test Mondo detection", function()
+	bossResult.Text = "checking..."
+	task.spawn(function()
+		local n, text = monsterReport("mondo", BOSS.check)
+		bossResult.Text = n .. " would count\n" .. text
+	end)
+end)
+btb.Size = UDim2.new(1, 0, 0, 32)
+footer(pBoss)
+end
+
+-- Planters
+do
+addStatusCard(pPlant)
+local cPlStats = card(pPlant)
+addStat(cPlStats, "Your planters", function() return PLT.summary() end)
+local cPlSet = card(pPlant)
+addToggle(cPlSet, "Protect ready planters", "planterGuard")
+addNote(cPlSet, "When one of YOUR planters reaches 100% growth, hopping stops. After a planter reaches 100%, it waits 20 seconds; once you pick it up, it waits 8 more seconds before hopping. FrostHop never harvests or plants anything. FrostHop never harvests or plants anything.", 74)
+local plResult = addNote(cPlSet, "Press the button to see which planters are detected as yours and their growth.", 96)
+local ptb = addButton(cPlSet, "Test planter detection", function()
+	plResult.Text = "checking..."
+	task.spawn(function() plResult.Text = PLT.report() end)
+end)
+ptb.Size = UDim2.new(1, 0, 0, 32)
+footer(pPlant)
+end
+
+------------------------------------------------------------------------
+-- Boot
+------------------------------------------------------------------------
+local function shutdown()
+	shuttingDown = true
+	recovering = false
+	stopRun()
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	pcall(function() gui:Destroy() end)
+	pcall(saveCfg) -- keeps the session timer current for whatever starts next
+	pcall(saveRewards)
+	if genv.__FROSTHOP and genv.__FROSTHOP.shutdown == shutdown then genv.__FROSTHOP = nil end
+end
+genv.__FROSTHOP = { shutdown = shutdown }
+
+conns[#conns + 1] = UserInputService.InputBegan:Connect(function(i, processed)
+	if processed then return end
+	local ok, kc = pcall(function() return Enum.KeyCode[cfg.hideKey] end)
+	if ok and kc and i.KeyCode == kc then gui.Enabled = not gui.Enabled end
+end)
+
+-- live refresh (labels, rewards polling). The session timer itself runs in its own early thread (top of the file).
+task.spawn(function()
+	local tick = 0
+	local lastSave = os.clock()
+	while gui.Parent and not shuttingDown do
+		tick = tick + 1
+		if tick % 2 == 0 then pollRewards() end
+		for _, fn in ipairs(live) do pcall(fn) end
+		if os.clock() - lastSave > 20 then
+			lastSave = os.clock()
+			saveRewards()
+		end
+		task.wait(1)
+	end
+end)
+
+if SCRIPT_URL ~= "" and queueTp then
+	pcall(queueTp, 'loadstring(game:HttpGet("' .. SCRIPT_URL .. '"))()')
+end
+
+if not pages[cfg.tab] then cfg.tab = "Main" end
+selectTab(cfg.tab)
+setCollapsed(cfg.collapsed, false)
+refreshControls()
+
+-- the Start/Stop choice is remembered: if it was running, it keeps running after every hop and reload
+if cfg.enabled then
+	setStatus("Resuming...")
+	startRun()
+else
+	setStatus("Stopped")
+end
