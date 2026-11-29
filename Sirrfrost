@@ -11,7 +11,7 @@
 
 local SCRIPT_URL = ""          -- optional raw link, re-queued after each teleport
 local UI_NAME = "FrostHop"     -- name shown in the corner of the window
-local VERSION = "v2.7-live"
+local VERSION = "v1.0"
 
 local genv = (getgenv and getgenv()) or _G
 -- shut down a previous copy of FrostHop only. Nothing that belongs to any other script is touched:
@@ -490,14 +490,15 @@ do
 	------------------------------------------------------------------
 	BOSS.LIST = {
 		{ key = "coco",   cfgKey = "hopCoco",   label = "Coconut Crab", words = { "coconut crab", "coco crab" },  spawnWords = { "coconut", "coco crab" } },
-		{ key = "tunnel", cfgKey = "hopTunnel", label = "Tunnel Bear",  words = { "tunnel bear" },                spawnWords = { "tunnel bear" } },
+		{ key = "tunnel", cfgKey = "hopTunnel", label = "Tunnel Bear",  words = { "tunnel bear" },                spawnWords = { "tunnel bear" }, looseWords = { "tunnel" } },
 		{ key = "king",   cfgKey = "hopKing",   label = "King Beetle",  words = { "king beetle" },                spawnWords = { "king beetle" } },
 	}
 	local spCache, spAt, spFallbackAt = {}, {}, {}
 
+	local function squash(s) return (string.gsub(string.lower(tostring(s)), "[%s_%-]", "")) end
 	local function hasWord(name, words)
-		local n = string.lower(name)
-		for _, w in ipairs(words) do if string.find(n, w, 1, true) then return true end end
+		local n = squash(name)
+		for _, w in ipairs(words) do if string.find(n, squash(w), 1, true) then return true end end
 		return false
 	end
 
@@ -513,6 +514,11 @@ do
 			for _, ch in ipairs(root:GetChildren()) do
 				if hasWord(ch.Name, b.spawnWords) then spCache[b.key] = ch return ch end
 			end
+			if b.looseWords then
+				for _, ch in ipairs(root:GetChildren()) do
+					if hasWord(ch.Name, b.looseWords) then spCache[b.key] = ch return ch end
+				end
+			end
 		end
 		-- fallback: anything in the workspace with that name that carries a text label (slow, so only once a minute)
 		if not spFallbackAt[b.key] or now - spFallbackAt[b.key] > 60 then
@@ -525,6 +531,32 @@ do
 			end
 		end
 		return nil
+	end
+
+	-- timer labels found anywhere under something with the boss's name (used when the spawner itself has no label)
+	local altCache, altAt = {}, {}
+	function BOSS.altLabels(b)
+		local now = os.clock()
+		if altAt[b.key] and now - altAt[b.key] < 30 then
+			local out = {}
+			for _, l in ipairs(altCache[b.key] or {}) do if l.Parent then out[#out + 1] = l end end
+			altCache[b.key] = out
+			return out
+		end
+		altAt[b.key] = now
+		local out = {}
+		local monsters = workspace:FindFirstChild("Monsters")
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if d:IsA("TextLabel") and not (monsters and d:IsDescendantOf(monsters)) then
+				local p = d.Parent
+				while p and p ~= workspace do
+					if hasWord(p.Name, b.spawnWords) then out[#out + 1] = d break end
+					p = p.Parent
+				end
+			end
+		end
+		altCache[b.key] = out
+		return out
 	end
 
 	local function parseTime(s)
@@ -545,11 +577,18 @@ do
 	-- returns seconds left (or nil), state "ready" | "cooldown" | "unknown", the text that was read
 	function BOSS.timer(b)
 		local inst = BOSS.spawner(b)
-		if not inst then return nil, "unknown", nil end
+		local pool = {}
+		if inst then
+			for _, d in ipairs(inst:GetDescendants()) do
+				if d:IsA("TextLabel") then pool[#pool + 1] = d end
+			end
+		end
+		if #pool == 0 then pool = BOSS.altLabels(b) end
+		if #pool == 0 then return nil, "unknown", nil end
 		local anyLabel = false
 		local seenText
-		for _, d in ipairs(inst:GetDescendants()) do
-			if d:IsA("TextLabel") then
+		for _, d in ipairs(pool) do
+			do
 				anyLabel = true
 				local vis = d.Visible
 				local g = d:FindFirstAncestorWhichIsA("LayerCollector")
@@ -612,6 +651,7 @@ do
 			local inst = BOSS.spawner(b)
 			local secs, state, txt = BOSS.timer(b)
 			lines[#lines + 1] = b.label .. ": " .. (inst and inst.Name or "spawner not found") .. " | " .. state
+				.. ((state == "unknown" and inst) and " (no text label found)" or "")
 				.. (txt and (" '" .. string.sub(txt, 1, 24) .. "'") or "") .. (BOSS.alive(b) and " | ALIVE" or "")
 		end
 		return table.concat(lines, "\n")
