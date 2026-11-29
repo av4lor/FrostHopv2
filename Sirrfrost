@@ -11,7 +11,7 @@
 
 local SCRIPT_URL = ""          -- optional raw link, re-queued after each teleport
 local UI_NAME = "FrostHop"     -- name shown in the corner of the window
-local VERSION = "v2.3-live"
+local VERSION = "v2.7-live"
 
 local genv = (getgenv and getgenv()) or _G
 -- shut down a previous copy of FrostHop only. Nothing that belongs to any other script is touched:
@@ -88,6 +88,11 @@ local cfg = {
 	spMoon = true,
 	spSupreme = true,
 
+	hopBosses = false,      -- Bosses tab: Coconut Crab / Tunnel Bear / King Beetle (master switch)
+	hopCoco = true,
+	hopTunnel = true,
+	hopKing = true,
+	bossWait = 15,          -- seconds to wait after the boss is gone (loot)
 	hopMondo = false,       -- Bosses tab: hop for Mondo Chick during minutes 0-15 of every hour (UTC clock)
 	mondoWait = 20,         -- seconds to wait after Mondo Chick is gone (loot)
 	planterGuard = true,    -- Planters tab: never hop while one of YOUR planters is at 100% growth
@@ -109,6 +114,8 @@ local cfg = {
 
 	followJob = "",         -- main: JobId of the alt server it is teleporting to (so it stays there long enough)
 	followAt = 0,
+	loadStuck = 20,         -- seconds a loading screen (Roblox or Bee Swarm) may stay stuck before it hops (0 = off). Edit in the config file.
+	forceHop = 2,           -- seconds after a hop attempt before it is forced again with a new server (0 = off). Edit in the config file.
 	dontHop = false,
 	checkTime = 5,          -- seconds to look for a target after joining before hopping (1-60, set it with the slider)
 	seenMins = 5,           -- don't rejoin a server for this many minutes
@@ -120,8 +127,8 @@ local cfg = {
 	bgSnow = true,          -- very faint snow behind the window (edit the config file to turn it off)
 
 	-- secs = seconds Roblox + Bee Swarm have been open this session, alive = unix time of the last heartbeat
-	session = { secs = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, hops = 0 },
-	stats = { vics = 0, sprouts = 0, windy = 0, mondo = 0, hops = 0 },
+	session = { secs = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0 },
+	stats = { vics = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0 },
 }
 
 local function loadCfg()
@@ -191,6 +198,81 @@ task.spawn(function()
 		if shuttingDown then break end
 		n = n + 1
 		if n % 5 == 0 then saveCfg() else sessionTick() end
+	end
+end)
+
+-- LOADING-SCREEN WATCHDOG
+-- Starts before the game has loaded (the rest of the script waits for game.Loaded, so it can't help here).
+-- While Start is on and the game is not ready yet it hops when
+--   * Roblox shows an error on the loading screen (disconnected, teleport failed, ...) or the Bee Swarm loading screen
+--     shows an error-looking text, for 2s in a row, or
+--   * the loading screen stays stuck longer than cfg.loadStuck seconds.
+-- It stops by itself once the world is loaded (the normal error recovery below takes over from there).
+task.spawn(function()
+	local GS = game:GetService("GuiService")
+	local BSS_PLACE = 1537690962
+	local t0, errSince = os.clock(), nil
+
+	local function loadingError()
+		local ok, m = pcall(function() return GS:GetErrorMessage() end)
+		if ok and type(m) == "string" and m ~= "" then return m end
+		local ok2, up = pcall(function()
+			local ov = game:GetService("CoreGui").RobloxPromptGui.promptOverlay
+			for _, c in ipairs(ov:GetChildren()) do
+				if c.Name == "ErrorPrompt" and c:IsA("GuiObject") and c.Visible then
+					for _, d in ipairs(c:GetDescendants()) do
+						if d:IsA("TextLabel") and d.Visible and d.Name ~= "ErrorTitle" and #string.gsub(tostring(d.Text), "%s", "") > 3 then
+							return d.Text
+						end
+					end
+				end
+			end
+		end)
+		if ok2 and up then return up end
+		-- Bee Swarm's own loading screen showing an error (name / text based guess)
+		local ok3, b = pcall(function()
+			local pg = lp:FindFirstChildOfClass("PlayerGui")
+			if not pg then return nil end
+			for _, g in ipairs(pg:GetChildren()) do
+				if g:IsA("ScreenGui") and g.Enabled and string.find(string.lower(g.Name), "load") then
+					for _, d in ipairs(g:GetDescendants()) do
+						if d:IsA("TextLabel") and d.Visible then
+							local tx = string.lower(d.Text)
+							if string.find(tx, "error") or string.find(tx, "failed") or string.find(tx, "disconnect") or string.find(tx, "could not") then
+								return d.Text
+							end
+						end
+					end
+				end
+			end
+		end)
+		if ok3 and b then return b end
+		return nil
+	end
+
+	while not shuttingDown do
+		task.wait(1)
+		local ready = game:IsLoaded() and workspace:FindFirstChild("Monsters") and workspace:FindFirstChild("FlowerZones")
+			and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+		if ready then return end
+		if not cfg.enabled then
+			t0, errSince = os.clock(), nil
+		else
+			if loadingError() then errSince = errSince or os.clock() else errSince = nil end
+			local stuckFor = tonumber(cfg.loadStuck) or 20
+			local isStuck = stuckFor > 0 and os.clock() - t0 > stuckFor
+			if (errSince and os.clock() - errSince >= 2) or isStuck then
+				errSince, t0 = nil, os.clock()
+				pcall(TeleportService.TeleportCancel, TeleportService)
+				task.wait(0.2)
+				-- heading for an alt's server: retry that one, otherwise any server
+				if cfg.followJob ~= "" and os.time() - (tonumber(cfg.followAt) or 0) < 180 then
+					pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, cfg.followJob, lp)
+				else
+					pcall(TeleportService.Teleport, TeleportService, BSS_PLACE, lp)
+				end
+			end
+		end
 	end
 end)
 
@@ -377,7 +459,7 @@ local BOSS, PLT = {}, {}
 do
 	function BOSS.minute() return os.date("!*t", os.time()).min end
 	function BOSS.window() return BOSS.minute() < 15 end
-	function BOSS.onlyMondo() return cfg.hopMondo and not (cfg.hopVic or cfg.hopWindy or cfg.hopSprouts) end
+	function BOSS.onlyMondo() return cfg.hopMondo and not (cfg.hopVic or cfg.hopWindy or cfg.hopSprouts or cfg.hopBosses) end
 	function BOSS.untilText()
 		local t = os.date("!*t", os.time())
 		if t.min < 15 then return "open, " .. (14 - t.min) .. "m " .. (60 - t.sec) .. "s left" end
@@ -398,6 +480,141 @@ do
 			end
 		end
 		return nil
+	end
+
+	------------------------------------------------------------------
+	-- Coconut Crab / Tunnel Bear / King Beetle
+	-- A server counts while the boss is ALIVE, or while the game's own spawn timer says it can be spawned.
+	-- The script stays until the boss is gone and the timer is back on cooldown, waits bossWait seconds (loot), then hops.
+	-- Spawning and killing is left to your own script.
+	------------------------------------------------------------------
+	BOSS.LIST = {
+		{ key = "coco",   cfgKey = "hopCoco",   label = "Coconut Crab", words = { "coconut crab", "coco crab" },  spawnWords = { "coconut", "coco crab" } },
+		{ key = "tunnel", cfgKey = "hopTunnel", label = "Tunnel Bear",  words = { "tunnel bear" },                spawnWords = { "tunnel bear" } },
+		{ key = "king",   cfgKey = "hopKing",   label = "King Beetle",  words = { "king beetle" },                spawnWords = { "king beetle" } },
+	}
+	local spCache, spAt, spFallbackAt = {}, {}, {}
+
+	local function hasWord(name, words)
+		local n = string.lower(name)
+		for _, w in ipairs(words) do if string.find(n, w, 1, true) then return true end end
+		return false
+	end
+
+	-- the spawner of a boss (cached), looked up in workspace.MonsterSpawners first
+	function BOSS.spawner(b)
+		local c = spCache[b.key]
+		if c and c.Parent then return c end
+		local now = os.clock()
+		if spAt[b.key] and now - spAt[b.key] < 10 then return nil end
+		spAt[b.key] = now
+		local root = workspace:FindFirstChild("MonsterSpawners")
+		if root then
+			for _, ch in ipairs(root:GetChildren()) do
+				if hasWord(ch.Name, b.spawnWords) then spCache[b.key] = ch return ch end
+			end
+		end
+		-- fallback: anything in the workspace with that name that carries a text label (slow, so only once a minute)
+		if not spFallbackAt[b.key] or now - spFallbackAt[b.key] > 60 then
+			spFallbackAt[b.key] = now
+			for _, d in ipairs(workspace:GetDescendants()) do
+				if (d:IsA("Model") or d:IsA("BasePart")) and hasWord(d.Name, b.spawnWords) and d:FindFirstChildWhichIsA("TextLabel", true) then
+					spCache[b.key] = d
+					return d
+				end
+			end
+		end
+		return nil
+	end
+
+	local function parseTime(s)
+		local h, m, sec = string.match(s, "(%d+):(%d+):(%d+)")
+		if h then return tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(sec) end
+		m, sec = string.match(s, "(%d+):(%d+)")
+		if m then return tonumber(m) * 60 + tonumber(sec) end
+		local total, found = 0, false
+		local mult = { d = 86400, h = 3600, m = 60, s = 1 }
+		for n, u in string.gmatch(string.lower(s), "(%d+)%s*([dhms])") do
+			found = true
+			total = total + tonumber(n) * mult[u]
+		end
+		if found then return total end
+		return nil
+	end
+
+	-- returns seconds left (or nil), state "ready" | "cooldown" | "unknown", the text that was read
+	function BOSS.timer(b)
+		local inst = BOSS.spawner(b)
+		if not inst then return nil, "unknown", nil end
+		local anyLabel = false
+		local seenText
+		for _, d in ipairs(inst:GetDescendants()) do
+			if d:IsA("TextLabel") then
+				anyLabel = true
+				local vis = d.Visible
+				local g = d:FindFirstAncestorWhichIsA("LayerCollector")
+				if g and g.Enabled == false then vis = false end
+				local txt = tostring(d.Text)
+				if vis and string.gsub(txt, "%s", "") ~= "" then
+					local secs = parseTime(txt)
+					if secs then return secs, "cooldown", txt end
+					seenText = seenText or txt
+				end
+			end
+		end
+		if not anyLabel then return nil, "unknown", nil end
+		return nil, "ready", seenText
+	end
+
+	function BOSS.alive(b)
+		local monsters = workspace:FindFirstChild("Monsters")
+		if not monsters then return nil end
+		for _, m in ipairs(monsters:GetChildren()) do
+			if hasWord(m.Name, b.words) then return m end
+		end
+		return nil
+	end
+
+	local function fmtLeft(s)
+		s = math.max(0, math.floor(s))
+		local h, m, sec = math.floor(s / 3600), math.floor(s % 3600 / 60), s % 60
+		if h > 0 then return h .. "h " .. m .. "m " .. sec .. "s" end
+		if m > 0 then return m .. "m " .. sec .. "s" end
+		return sec .. "s"
+	end
+
+	-- text for the Bosses tab
+	function BOSS.statusText(b)
+		if not cfg[b.cfgKey] then return "Off" end
+		if BOSS.alive(b) then return "Alive" end
+		local secs, state = BOSS.timer(b)
+		if state == "ready" then return "Can spawn now" end
+		if state == "cooldown" then return "Can spawn in " .. fmtLeft(secs) end
+		return "Timer not found"
+	end
+
+	-- the target for the per-server logic: first enabled boss that is alive or can be spawned
+	function BOSS.findBoss()
+		if not cfg.hopBosses then return nil end
+		for _, b in ipairs(BOSS.LIST) do
+			if cfg[b.cfgKey] then
+				if BOSS.alive(b) then return { name = b.label, alive = true } end
+				local _, state = BOSS.timer(b)
+				if state == "ready" then return { name = b.label, alive = false } end
+			end
+		end
+		return nil
+	end
+
+	function BOSS.report()
+		local lines = {}
+		for _, b in ipairs(BOSS.LIST) do
+			local inst = BOSS.spawner(b)
+			local secs, state, txt = BOSS.timer(b)
+			lines[#lines + 1] = b.label .. ": " .. (inst and inst.Name or "spawner not found") .. " | " .. state
+				.. (txt and (" '" .. string.sub(txt, 1, 24) .. "'") or "") .. (BOSS.alive(b) and " | ALIVE" or "")
+		end
+		return table.concat(lines, "\n")
 	end
 end
 
@@ -1444,6 +1661,15 @@ local function hop()
 							t0 = os.clock()
 						end
 					end
+					local force = tonumber(cfg.forceHop) or 2
+					if force > 0 and e >= force then
+						-- the hop was attempted but we are still in this server: cancel and force another attempt
+						pcall(TeleportService.TeleportCancel, TeleportService)
+						if s.fromAlt then nextServer, nextServerAt = s, os.clock() end -- an alt's server is retried, not replaced
+						setStatus("Hop took over " .. force .. "s, forcing it")
+						task.wait(0.1)
+						break
+					end
 					if tpBusy then
 						if e >= 60 then break end
 					elseif e >= 15 then
@@ -1564,6 +1790,7 @@ local function scan()
 	end
 	if cfg.hopSprouts then r.spr = sproutActive() end
 	if cfg.hopMondo and BOSS.window() then r.mondo = BOSS.find() end
+	if cfg.hopBosses then r.boss = BOSS.findBoss() end
 	return r
 end
 
@@ -1608,7 +1835,7 @@ local function startRun()
 		if followed then checkSecs = math.max(checkSecs, 3) setStatus("In the alt's server, looking for the sprout") end
 		local deadline = os.clock() + checkSecs
 		local badSeen = 0
-		while alive() and not (r.vic or r.windy or r.spr or r.mondo) and os.clock() < deadline do
+		while alive() and not (r.vic or r.windy or r.spr or r.mondo or r.boss) and os.clock() < deadline do
 			-- main: nothing here and an alt has a sprout waiting -> go now, don't wait out the check time
 			if cfg.roleMain and not followed and RLY.hasFind() then
 				setStatus("Alt found a sprout, going there")
@@ -1633,7 +1860,7 @@ local function startRun()
 			r = scan()
 		end
 		if not alive() then return end
-		if not (r.vic or r.windy or r.spr or r.mondo) then
+		if not (r.vic or r.windy or r.spr or r.mondo or r.boss) then
 			setStatus("Nothing here, hopping")
 			hop()
 			return
@@ -1641,8 +1868,8 @@ local function startRun()
 
 		-- 2) stay until EVERYTHING is gone, then wait (vic 3s / sprout 20s / windy 20s, the longest one that applies)
 		local stayStart = os.clock()
-		local saw = { vic = false, windy = false, spr = false, mondo = false }
-		local was = { vic = false, windy = false, spr = false, mondo = false }
+		local saw = { vic = false, windy = false, spr = false, mondo = false, boss = false }
+		local was = { vic = false, windy = false, spr = false, mondo = false, boss = false }
 		local goneAt = {}
 		local lastWindyLvl = 0
 		local reported, reportedAt = false, 0 -- alt role: sprout of this server already sent to the main
@@ -1705,6 +1932,13 @@ local function startRun()
 				end
 			end
 
+			if r.boss and not saw.boss then
+				saw.boss = true
+				cfg.session.bosses = (cfg.session.bosses or 0) + 1
+				cfg.stats.bosses = (cfg.stats.bosses or 0) + 1
+				saveCfg()
+				sendHook(r.boss.name .. (r.boss.alive and " found" or " can be spawned"), "Boss server", 0xF2994A)
+			end
 			if r.mondo and not saw.mondo then
 				saw.mondo = true
 				cfg.session.mondo = cfg.session.mondo + 1
@@ -1713,7 +1947,7 @@ local function startRun()
 				sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
 			end
 
-			for _, key in ipairs({ "vic", "windy", "spr", "mondo" }) do
+			for _, key in ipairs({ "vic", "windy", "spr", "mondo", "boss" }) do
 				if r[key] then
 					goneAt[key] = nil
 				elseif was[key] then
@@ -1722,7 +1956,7 @@ local function startRun()
 				was[key] = r[key] ~= nil and r[key] ~= false
 			end
 
-			if r.vic or r.windy or r.spr or r.mondo then
+			if r.vic or r.windy or r.spr or r.mondo or r.boss then
 				local parts = {}
 				if r.vic then
 					parts[#parts + 1] = (r.vic.gifted and "Gifted " or "") .. "Vic Lvl " .. tostring(r.vic.lvl) .. " @ " .. tostring(r.vic.field)
@@ -1730,6 +1964,7 @@ local function startRun()
 				if r.windy then parts[#parts + 1] = "Windy Lvl " .. tostring(r.windy.lvl) end
 				if r.spr then parts[#parts + 1] = "Sprout (" .. tostring(r.spr) .. ")" end
 				if r.mondo then parts[#parts + 1] = "Mondo Chick @ " .. tostring(r.mondo.field) end
+				if r.boss then parts[#parts + 1] = r.boss.name .. (r.boss.alive and " (alive)" or " (can spawn)") end
 				setStatus("Staying: " .. table.concat(parts, " + "))
 				if now - stayStart > cfg.maxStay then
 					setStatus("Max stay reached, hopping")
@@ -1739,7 +1974,7 @@ local function startRun()
 			elseif cfg.dontHop then
 				setStatus("Targets gone (hop disabled)")
 			else
-				local lastGone = math.max(goneAt.vic or 0, goneAt.windy or 0, goneAt.spr or 0, goneAt.mondo or 0)
+				local lastGone = math.max(goneAt.vic or 0, goneAt.windy or 0, goneAt.spr or 0, goneAt.mondo or 0, goneAt.boss or 0)
 				local wait = 0
 				if saw.vic then wait = math.max(wait, cfg.vicDelay) end
 				-- Windy levels up every kill: below max level wait for the next one to spawn, at/above max just loot and leave
@@ -1749,6 +1984,7 @@ local function startRun()
 				end
 				if saw.spr then wait = math.max(wait, cfg.lootWait) end
 				if saw.mondo then wait = math.max(wait, cfg.mondoWait) end
+				if saw.boss then wait = math.max(wait, cfg.bossWait) end
 				local remain = (lastGone + wait) - now
 				if remain <= 0 then
 					setStatus("Done, hopping")
@@ -1757,7 +1993,7 @@ local function startRun()
 				end
 				if windyBelowMax and not saw.spr then
 					setStatus("Windy Lvl " .. lastWindyLvl .. " killed, waiting for next level: " .. math.ceil(remain) .. "s")
-				elseif saw.spr or saw.windy or saw.mondo then
+				elseif saw.spr or saw.windy or saw.mondo or saw.boss then
 					setStatus("Loot wait: " .. math.ceil(remain) .. "s")
 				else
 					setStatus("Anti-kick wait: " .. math.ceil(remain) .. "s")
@@ -1769,7 +2005,7 @@ local function startRun()
 end
 
 local function resetSession()
-	cfg.session = { secs = 0, alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, hops = 0 }
+	cfg.session = { secs = 0, alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0 }
 	rewards.earned = {}
 	saveCfg()
 	saveRewards()
@@ -3324,6 +3560,9 @@ addStat(cBossStats, "Mondo Chick window", function()
 	if not cfg.hopMondo then return "Off" end
 	return BOSS.untilText()
 end)
+for _, b in ipairs(BOSS.LIST) do
+	addStat(cBossStats, b.label, function() return BOSS.statusText(b) end)
+end
 addStat(cBossStats, "Mondo seen (session)", function() return fmt(cfg.session.mondo) end)
 addStat(cBossStats, "Mondo seen (all time)", function() return fmt(cfg.stats.mondo) end)
 local cBossSet = card(pBoss)
@@ -3339,6 +3578,18 @@ local btb = addButton(cBossSet, "Test Mondo detection", function()
 	end)
 end)
 btb.Size = UDim2.new(1, 0, 0, 32)
+local cBoss2 = card(pBoss)
+addToggle(cBoss2, "Hop for Coco / Tunnel / King", "hopBosses")
+addToggle(cBoss2, "Coconut Crab", "hopCoco")
+addToggle(cBoss2, "Tunnel Bear", "hopTunnel")
+addToggle(cBoss2, "King Beetle", "hopKing")
+addStepper(cBoss2, "Loot wait (s)", "bossWait", 0, 120, 1)
+addNote(cBoss2, "Stays in a server while the boss is alive or the game's timer says you can spawn it. Once it is dead and on cooldown it waits the loot time and hops. FrostHop only hops: spawning and killing is left to your own script.", 74)
+local boss2Result = addNote(cBoss2, "Press the button to see what timer each boss shows.", 80)
+local b2tb = addButton(cBoss2, "Test boss timers", function()
+	boss2Result.Text = BOSS.report()
+end)
+b2tb.Size = UDim2.new(1, 0, 0, 32)
 footer(pBoss)
 end
 
