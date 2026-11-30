@@ -1,34 +1,34 @@
 local SCRIPT_URL = ""
-local UI_NAME = "\070\114\111\115\116\072\111\112"
-local VERSION = "\118\049\046\050"
+local UI_NAME = "FrostHop"
+local VERSION = "v1.2"
 local genv = (getgenv and getgenv()) or _G
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown then
 pcall(genv.__FROSTHOP.shutdown)
 end
 if genv.__BSSHOPPER then
-warn("\091\070\114\111\115\116\072\111\112\093\032\116\104\101\032\111\108\100\032\066\083\083\032\072\111\112\112\101\114\032\098\117\105\108\100\032\105\115\032\115\116\105\108\108\032\114\117\110\110\105\110\103\059\032\105\116\032\105\115\032\078\079\084\032\115\104\117\116\032\100\111\119\110\032\098\121\032\070\114\111\115\116\072\111\112\046\032\084\119\111\032\104\111\112\112\101\114\115\032\119\105\108\108\032\102\105\103\104\116\032\111\118\101\114\032\116\101\108\101\112\111\114\116\115\046")
+warn("[FrostHop] the old BSS Hopper build is still running; it is NOT shut down by FrostHop. Two hoppers will fight over teleports.")
 end
 if game.PlaceId ~= 0 and game.PlaceId ~= 1537690962 then return end
-local Players = game:GetService("\080\108\097\121\101\114\115")
-local TeleportService = game:GetService("\084\101\108\101\112\111\114\116\083\101\114\118\105\099\101")
-local HttpService = game:GetService("\072\116\116\112\083\101\114\118\105\099\101")
-local UserInputService = game:GetService("\085\115\101\114\073\110\112\117\116\083\101\114\118\105\099\101")
-local TweenService = game:GetService("\084\119\101\101\110\083\101\114\118\105\099\101")
-local ReplicatedStorage = game:GetService("\082\101\112\108\105\099\097\116\101\100\083\116\111\114\097\103\101")
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local lp = Players.LocalPlayer
 while not lp do task.wait() lp = Players.LocalPlayer end
 local httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request) or (http and http.request)
 local queueTp = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
 local canFile = (writefile and readfile and isfile and isfolder and makefolder) and true or false
-local FOLDER = "\070\114\111\115\116\072\111\112"
-local OLD_FOLDER = "\066\083\083\072\111\112\112\101\114"
+local FOLDER = "FrostHop"
+local OLD_FOLDER = "BSSHopper"
 if canFile and not isfolder(FOLDER) then pcall(makefolder, FOLDER) end
-local CFG_FILE = FOLDER .. "\047\099\111\110\102\105\103\095" .. lp.UserId .. "\046\106\115\111\110"
-local SEEN_FILE = FOLDER .. "\047\115\101\101\110\095" .. lp.UserId .. "\046\106\115\111\110"
-local REW_FILE = FOLDER .. "\047\114\101\119\097\114\100\115\095" .. lp.UserId .. "\046\106\115\111\110"
-local OLD_CFG_FILE = OLD_FOLDER .. "\047\099\111\110\102\105\103\095" .. lp.UserId .. "\046\106\115\111\110"
-local OLD_SEEN_FILE = OLD_FOLDER .. "\047\115\101\101\110\095" .. lp.UserId .. "\046\106\115\111\110"
-local OLD_REW_FILE = OLD_FOLDER .. "\047\114\101\119\097\114\100\115\095" .. lp.UserId .. "\046\106\115\111\110"
+local CFG_FILE = FOLDER .. "/config_" .. lp.UserId .. ".json"
+local SEEN_FILE = FOLDER .. "/seen_" .. lp.UserId .. ".json"
+local REW_FILE = FOLDER .. "/rewards_" .. lp.UserId .. ".json"
+local OLD_CFG_FILE = OLD_FOLDER .. "/config_" .. lp.UserId .. ".json"
+local OLD_SEEN_FILE = OLD_FOLDER .. "/seen_" .. lp.UserId .. ".json"
+local OLD_REW_FILE = OLD_FOLDER .. "/rewards_" .. lp.UserId .. ".json"
 local function readPath(new, old)
 if not canFile then return nil end
 if isfile(new) then return new end
@@ -37,7 +37,7 @@ return nil
 end
 local cfg = {
 enabled = false,
-tab = "\077\097\105\110",
+tab = "Main",
 collapsed = false,
 win = { x = -1, y = -1 },
 sq = { x = -1, y = -1 },
@@ -49,7 +49,7 @@ skipOldVic = true,
 vicDelay = 3,
 hopSprouts = true,
 lootWait = 20,
-sproutPattern = "\115\112\114\111\117\116",
+sproutPattern = "sprout",
 skipSticker = true,
 skipBasicSprouts = false,
 spBasic = true,
@@ -91,7 +91,7 @@ maxPlayers = 6,
 maxPing = 0,
 maxStay = 900,
 hook = "",
-hideKey = "\082\105\103\104\116\083\104\105\102\116",
+hideKey = "RightShift",
 bgSnow = true,
 fpsHideBees = true,
 fpsDestroyTextures = false,
@@ -107,17 +107,17 @@ local function loadCfg()
 local path = readPath(CFG_FILE, OLD_CFG_FILE)
 if not path then return end
 local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
-if not (ok and type(data) == "\116\097\098\108\101") then return end
+if not (ok and type(data) == "table") then return end
 for k, v in pairs(data) do
 if cfg[k] ~= nil and type(cfg[k]) == type(v) then
-if k == "\097\108\116\078\097\109\101\115" then
+if k == "altNames" then
 local list = {}
 for i = 1, 6 do
-if type(v[i]) ~= "\115\116\114\105\110\103" then break end
+if type(v[i]) ~= "string" then break end
 list[#list + 1] = string.sub(v[i], 1, 24)
 end
 if #list > 0 then cfg.altNames = list end
-elseif type(v) == "\116\097\098\108\101" then
+elseif type(v) == "table" then
 for sk, sv in pairs(v) do
 if type(cfg[k][sk]) == type(sv) then cfg[k][sk] = sv end
 end
@@ -158,18 +158,18 @@ if n % 5 == 0 then saveCfg() else sessionTick() end
 end
 end)
 task.spawn(function()
-local GS = game:GetService("\071\117\105\083\101\114\118\105\099\101")
+local GS = game:GetService("GuiService")
 local BSS_PLACE = 1537690962
 local t0, errSince = os.clock(), nil
 local function loadingError()
 local ok, m = pcall(function() return GS:GetErrorMessage() end)
-if ok and type(m) == "\115\116\114\105\110\103" and m ~= "" then return m end
+if ok and type(m) == "string" and m ~= "" then return m end
 local ok2, up = pcall(function()
-local ov = game:GetService("\067\111\114\101\071\117\105").RobloxPromptGui.promptOverlay
+local ov = game:GetService("CoreGui").RobloxPromptGui.promptOverlay
 for _, c in ipairs(ov:GetChildren()) do
-if c.Name == "\069\114\114\111\114\080\114\111\109\112\116" and c:IsA("\071\117\105\079\098\106\101\099\116") and c.Visible then
+if c.Name == "ErrorPrompt" and c:IsA("GuiObject") and c.Visible then
 for _, d in ipairs(c:GetDescendants()) do
-if d:IsA("\084\101\120\116\076\097\098\101\108") and d.Visible and d.Name ~= "\069\114\114\111\114\084\105\116\108\101" and #string.gsub(tostring(d.Text), "\037\115", "") > 3 then
+if d:IsA("TextLabel") and d.Visible and d.Name ~= "ErrorTitle" and #string.gsub(tostring(d.Text), "%s", "") > 3 then
 return d.Text
 end
 end
@@ -178,14 +178,14 @@ end
 end)
 if ok2 and up then return up end
 local ok3, b = pcall(function()
-local pg = lp:FindFirstChildOfClass("\080\108\097\121\101\114\071\117\105")
+local pg = lp:FindFirstChildOfClass("PlayerGui")
 if not pg then return nil end
 for _, g in ipairs(pg:GetChildren()) do
-if g:IsA("\083\099\114\101\101\110\071\117\105") and g.Enabled and string.find(string.lower(g.Name), "\108\111\097\100") then
+if g:IsA("ScreenGui") and g.Enabled and string.find(string.lower(g.Name), "load") then
 for _, d in ipairs(g:GetDescendants()) do
-if d:IsA("\084\101\120\116\076\097\098\101\108") and d.Visible then
+if d:IsA("TextLabel") and d.Visible then
 local tx = string.lower(d.Text)
-if string.find(tx, "\101\114\114\111\114") or string.find(tx, "\102\097\105\108\101\100") or string.find(tx, "\100\105\115\099\111\110\110\101\099\116") or string.find(tx, "\099\111\117\108\100\032\110\111\116") then
+if string.find(tx, "error") or string.find(tx, "failed") or string.find(tx, "disconnect") or string.find(tx, "could not") then
 return d.Text
 end
 end
@@ -198,8 +198,8 @@ return nil
 end
 while not shuttingDown do
 task.wait(1)
-local ready = game:IsLoaded() and workspace:FindFirstChild("\077\111\110\115\116\101\114\115") and workspace:FindFirstChild("\070\108\111\119\101\114\090\111\110\101\115")
-and lp.Character and lp.Character:FindFirstChild("\072\117\109\097\110\111\105\100\082\111\111\116\080\097\114\116")
+local ready = game:IsLoaded() and workspace:FindFirstChild("Monsters") and workspace:FindFirstChild("FlowerZones")
+and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
 if ready then return end
 if not cfg.enabled then
 t0, errSince = os.clock(), nil
@@ -237,7 +237,7 @@ end
 local seenPath = readPath(SEEN_FILE, OLD_SEEN_FILE)
 if seenPath then
 local ok, data = pcall(function() return HttpService:JSONDecode(readfile(seenPath)) end)
-if ok and type(data) == "\116\097\098\108\101" then seen = data end
+if ok and type(data) == "table" then seen = data end
 end
 local function markSeen(id) seen[id] = os.time() saveSeen() end
 local function isSeen(id)
@@ -245,7 +245,7 @@ local t = seen[id]
 return t ~= nil and (os.time() - t) < (cfg.seenMins * 60)
 end
 markSeen(game.JobId)
-local statusText = "\083\116\111\112\112\101\100"
+local statusText = "Stopped"
 local statusLabels = {}
 local function setStatus(t)
 statusText = t
@@ -256,27 +256,27 @@ if cfg.hook == "" or not httpRequest then return end
 task.spawn(function()
 pcall(httpRequest, {
 Url = cfg.hook,
-Method = "\080\079\083\084",
-Headers = { ["\067\111\110\116\101\110\116\045\084\121\112\101"] = "\097\112\112\108\105\099\097\116\105\111\110\047\106\115\111\110" },
+Method = "POST",
+Headers = { ["Content-Type"] = "application/json" },
 Body = HttpService:JSONEncode({ embeds = { {
 title = title,
 description = desc,
 color = color,
 fields = {
-{ name = "\080\108\097\121\101\114\115", value = tostring(#Players:GetPlayers()) .. "\047\054", inline = true },
-{ name = "\074\111\105\110", value = "\114\111\098\108\111\120\058\047\047\101\120\112\101\114\105\101\110\099\101\115\047\115\116\097\114\116\063\112\108\097\099\101\073\100\061" .. game.PlaceId .. "\038\103\097\109\101\073\110\115\116\097\110\099\101\073\100\061" .. game.JobId },
+{ name = "Players", value = tostring(#Players:GetPlayers()) .. "/6", inline = true },
+{ name = "Join", value = "roblox://experiences/start?placeId=" .. game.PlaceId .. "&gameInstanceId=" .. game.JobId },
 },
-timestamp = os.date("\033\037\089\045\037\109\045\037\100\084\037\072\058\037\077\058\037\083\090"),
+timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 } } }),
 })
 end)
 end
 local function nearestField(pos)
-local fz = workspace:FindFirstChild("\070\108\111\119\101\114\090\111\110\101\115")
-if not fz then return "\063" end
+local fz = workspace:FindFirstChild("FlowerZones")
+if not fz then return "?" end
 local best, bestDist
 for _, p in ipairs(fz:GetChildren()) do
-if p:IsA("\066\097\115\101\080\097\114\116") then
+if p:IsA("BasePart") then
 local rel = p.CFrame:PointToObjectSpace(pos)
 local dx = math.max(math.abs(rel.X) - p.Size.X / 2, 0)
 local dz = math.max(math.abs(rel.Z) - p.Size.Z / 2, 0)
@@ -287,56 +287,56 @@ best = p
 end
 end
 end
-return best and best.Name or "\063"
+return best and best.Name or "?"
 end
 local function monsterLevel(m)
-local lv = m:FindFirstChild("\076\101\118\101\108")
-return (lv and tonumber(lv.Value)) or tonumber(string.match(m.Name, "\037\100\043")) or 0
+local lv = m:FindFirstChild("Level")
+return (lv and tonumber(lv.Value)) or tonumber(string.match(m.Name, "%d+")) or 0
 end
 local function monsterField(m)
-local hrp = m:FindFirstChild("\072\117\109\097\110\111\105\100\082\111\111\116\080\097\114\116")
+local hrp = m:FindFirstChild("HumanoidRootPart")
 if hrp then
 local ok, name = pcall(nearestField, hrp.Position)
 if ok then return name end
 end
-return "\063"
+return "?"
 end
 local function levelInfo(m)
-local lv = m:FindFirstChild("\076\101\118\101\108")
-if lv and tonumber(lv.Value) then return tonumber(lv.Value), "\076\101\118\101\108\032\118\097\108\117\101" end
-local d = tonumber(string.match(m.Name, "\037\100\043"))
-if d then return d, "\102\114\111\109\032\110\097\109\101" end
-return 0, "\078\079\032\076\069\086\069\076\032\070\079\085\078\068"
+local lv = m:FindFirstChild("Level")
+if lv and tonumber(lv.Value) then return tonumber(lv.Value), "Level value" end
+local d = tonumber(string.match(m.Name, "%d+"))
+if d then return d, "from name" end
+return 0, "NO LEVEL FOUND"
 end
 local function monsterAge(m)
-local age = m:GetAttribute("\065\103\101")
-if type(age) == "\110\117\109\098\101\114" and age > 0 then return os.time() - age end
+local age = m:GetAttribute("Age")
+if type(age) == "number" and age > 0 then return os.time() - age end
 return nil
 end
 local function vicCheck(m)
-local gifted = string.find(m.Name, "\071\105\102\116\101\100") ~= nil
+local gifted = string.find(m.Name, "Gifted") ~= nil
 local lvl, src = levelInfo(m)
 local age = monsterAge(m)
 local info = { lvl = lvl, src = src, gifted = gifted, field = monsterField(m), age = age,
-certain = (src ~= "\078\079\032\076\069\086\069\076\032\070\079\085\078\068") or gifted or cfg.onlyGifted }
+certain = (src ~= "NO LEVEL FOUND") or gifted or cfg.onlyGifted }
 if cfg.onlyGifted then
-if not gifted then return false, "\111\110\108\121\045\103\105\102\116\101\100\032\105\115\032\111\110", info end
+if not gifted then return false, "only-gifted is on", info end
 elseif not gifted then
 if lvl < cfg.minLvl or lvl > cfg.maxLvl then
-return false, "\108\101\118\101\108\032" .. lvl .. "\032\105\115\032\111\117\116\115\105\100\101\032" .. cfg.minLvl .. "\045" .. cfg.maxLvl, info
+return false, "level " .. lvl .. " is outside " .. cfg.minLvl .. "-" .. cfg.maxLvl, info
 end
 end
 if cfg.skipOldVic and age and age >= 270 then
-return false, "\116\111\111\032\111\108\100\032\040" .. age .. "\115\041", info
+return false, "too old (" .. age .. "s)", info
 end
-return true, "\111\107", info
+return true, "ok", info
 end
 local function findVic()
-local monsters = workspace:FindFirstChild("\077\111\110\115\116\101\114\115")
+local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
 local bad
 for _, m in ipairs(monsters:GetChildren()) do
-if string.find(m.Name, "\086\105\099\105\111\117\115\032\066\101\101") then
+if string.find(m.Name, "Vicious Bee") then
 local ok, why, info = vicCheck(m)
 info.ok, info.why = ok, why
 if ok then return info end
@@ -348,18 +348,18 @@ end
 local function windyCheck(m)
 local lvl, src = levelInfo(m)
 local info = { lvl = lvl, src = src, gifted = false, field = monsterField(m), age = monsterAge(m),
-certain = (src ~= "\078\079\032\076\069\086\069\076\032\070\079\085\078\068") }
+certain = (src ~= "NO LEVEL FOUND") }
 if lvl < cfg.windyMin or lvl > cfg.windyMax then
-return false, "\108\101\118\101\108\032" .. lvl .. "\032\105\115\032\111\117\116\115\105\100\101\032" .. cfg.windyMin .. "\045" .. cfg.windyMax, info
+return false, "level " .. lvl .. " is outside " .. cfg.windyMin .. "-" .. cfg.windyMax, info
 end
-return true, "\111\107", info
+return true, "ok", info
 end
 local function findWindy()
-local monsters = workspace:FindFirstChild("\077\111\110\115\116\101\114\115")
+local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
 local bad
 for _, m in ipairs(monsters:GetChildren()) do
-if string.find(string.lower(m.Name), "\119\105\110\100\121", 1, true) then
+if string.find(string.lower(m.Name), "windy", 1, true) then
 local ok, why, info = windyCheck(m)
 info.ok, info.why = ok, why
 if ok then return info end
@@ -370,23 +370,23 @@ return bad
 end
 local BOSS, PLT = {}, {}
 do
-function BOSS.minute() return os.date("\033\042\116", os.time()).min end
+function BOSS.minute() return os.date("!*t", os.time()).min end
 function BOSS.window() return BOSS.minute() < 15 end
 function BOSS.onlyMondo() return cfg.hopMondo and not (cfg.hopVic or cfg.hopWindy or cfg.hopSprouts or cfg.hopBosses) end
 function BOSS.untilText()
-local t = os.date("\033\042\116", os.time())
-if t.min < 15 then return "\111\112\101\110\044\032" .. (14 - t.min) .. "\109\032" .. (60 - t.sec) .. "\115\032\108\101\102\116" end
-return "\111\112\101\110\115\032\105\110\032" .. (59 - t.min) .. "\109\032" .. (60 - t.sec) .. "\115"
+local t = os.date("!*t", os.time())
+if t.min < 15 then return "open, " .. (14 - t.min) .. "m " .. (60 - t.sec) .. "s left" end
+return "opens in " .. (59 - t.min) .. "m " .. (60 - t.sec) .. "s"
 end
 function BOSS.check(m)
 local lvl, src = levelInfo(m)
-return true, "\111\107", { lvl = lvl, src = src, gifted = false, field = monsterField(m), age = monsterAge(m), certain = true }
+return true, "ok", { lvl = lvl, src = src, gifted = false, field = monsterField(m), age = monsterAge(m), certain = true }
 end
 function BOSS.find()
-local monsters = workspace:FindFirstChild("\077\111\110\115\116\101\114\115")
+local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
 for _, m in ipairs(monsters:GetChildren()) do
-if string.find(string.lower(m.Name), "\109\111\110\100\111", 1, true) then
+if string.find(string.lower(m.Name), "mondo", 1, true) then
 local _, _, info = BOSS.check(m)
 info.ok = true
 return info
@@ -395,12 +395,12 @@ end
 return nil
 end
 BOSS.LIST = {
-{ key = "\099\111\099\111", cfgKey = "\104\111\112\067\111\099\111", label = "\067\111\099\111\110\117\116\032\067\114\097\098", words = { "\099\111\099\111\110\117\116\032\099\114\097\098", "\099\111\099\111\032\099\114\097\098" }, spawnWords = { "\099\111\099\111\110\117\116", "\099\111\099\111\032\099\114\097\098" } },
-{ key = "\116\117\110\110\101\108", cfgKey = "\104\111\112\084\117\110\110\101\108", label = "\084\117\110\110\101\108\032\066\101\097\114", words = { "\116\117\110\110\101\108\032\098\101\097\114" }, spawnWords = { "\116\117\110\110\101\108\032\098\101\097\114" }, looseWords = { "\116\117\110\110\101\108" } },
-{ key = "\107\105\110\103", cfgKey = "\104\111\112\075\105\110\103", label = "\075\105\110\103\032\066\101\101\116\108\101", words = { "\107\105\110\103\032\098\101\101\116\108\101" }, spawnWords = { "\107\105\110\103\032\098\101\101\116\108\101" } },
+{ key = "coco", cfgKey = "hopCoco", label = "Coconut Crab", words = { "coconut crab", "coco crab" }, spawnWords = { "coconut", "coco crab" } },
+{ key = "tunnel", cfgKey = "hopTunnel", label = "Tunnel Bear", words = { "tunnel bear" }, spawnWords = { "tunnel bear" }, looseWords = { "tunnel" } },
+{ key = "king", cfgKey = "hopKing", label = "King Beetle", words = { "king beetle" }, spawnWords = { "king beetle" } },
 }
 local spCache, spAt, spFallbackAt = {}, {}, {}
-local function squash(s) return (string.gsub(string.lower(tostring(s)), "\091\037\115\095\037\045\093", "")) end
+local function squash(s) return (string.gsub(string.lower(tostring(s)), "[%s_%-]", "")) end
 local function hasWord(name, words)
 local n = squash(name)
 for _, w in ipairs(words) do if string.find(n, squash(w), 1, true) then return true end end
@@ -412,7 +412,7 @@ if c and c.Parent then return c end
 local now = os.clock()
 if spAt[b.key] and now - spAt[b.key] < 10 then return nil end
 spAt[b.key] = now
-local root = workspace:FindFirstChild("\077\111\110\115\116\101\114\083\112\097\119\110\101\114\115")
+local root = workspace:FindFirstChild("MonsterSpawners")
 if root then
 for _, ch in ipairs(root:GetChildren()) do
 if hasWord(ch.Name, b.spawnWords) then spCache[b.key] = ch return ch end
@@ -426,7 +426,7 @@ end
 if not spFallbackAt[b.key] or now - spFallbackAt[b.key] > 60 then
 spFallbackAt[b.key] = now
 for _, d in ipairs(workspace:GetDescendants()) do
-if (d:IsA("\077\111\100\101\108") or d:IsA("\066\097\115\101\080\097\114\116")) and hasWord(d.Name, b.spawnWords) and d:FindFirstChildWhichIsA("\084\101\120\116\076\097\098\101\108", true) then
+if (d:IsA("Model") or d:IsA("BasePart")) and hasWord(d.Name, b.spawnWords) and d:FindFirstChildWhichIsA("TextLabel", true) then
 spCache[b.key] = d
 return d
 end
@@ -445,9 +445,9 @@ return out
 end
 altAt[b.key] = now
 local out = {}
-local monsters = workspace:FindFirstChild("\077\111\110\115\116\101\114\115")
+local monsters = workspace:FindFirstChild("Monsters")
 for _, d in ipairs(workspace:GetDescendants()) do
-if d:IsA("\084\101\120\116\076\097\098\101\108") and not (monsters and d:IsDescendantOf(monsters)) then
+if d:IsA("TextLabel") and not (monsters and d:IsDescendantOf(monsters)) then
 local p = d.Parent
 while p and p ~= workspace do
 if hasWord(p.Name, b.spawnWords) then out[#out + 1] = d break end
@@ -459,13 +459,13 @@ altCache[b.key] = out
 return out
 end
 local function parseTime(s)
-local h, m, sec = string.match(s, "\040\037\100\043\041\058\040\037\100\043\041\058\040\037\100\043\041")
+local h, m, sec = string.match(s, "(%d+):(%d+):(%d+)")
 if h then return tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(sec) end
-m, sec = string.match(s, "\040\037\100\043\041\058\040\037\100\043\041")
+m, sec = string.match(s, "(%d+):(%d+)")
 if m then return tonumber(m) * 60 + tonumber(sec) end
 local total, found = 0, false
 local mult = { d = 86400, h = 3600, m = 60, s = 1 }
-for n, u in string.gmatch(string.lower(s), "\040\037\100\043\041\037\115\042\040\091\100\104\109\115\093\041") do
+for n, u in string.gmatch(string.lower(s), "(%d+)%s*([dhms])") do
 found = true
 total = total + tonumber(n) * mult[u]
 end
@@ -477,32 +477,32 @@ local inst = BOSS.spawner(b)
 local pool = {}
 if inst then
 for _, d in ipairs(inst:GetDescendants()) do
-if d:IsA("\084\101\120\116\076\097\098\101\108") then pool[#pool + 1] = d end
+if d:IsA("TextLabel") then pool[#pool + 1] = d end
 end
 end
 if #pool == 0 then pool = BOSS.altLabels(b) end
-if #pool == 0 then return nil, "\117\110\107\110\111\119\110", nil end
+if #pool == 0 then return nil, "unknown", nil end
 local anyLabel = false
 local seenText
 for _, d in ipairs(pool) do
 do
 anyLabel = true
 local vis = d.Visible
-local g = d:FindFirstAncestorWhichIsA("\076\097\121\101\114\067\111\108\108\101\099\116\111\114")
+local g = d:FindFirstAncestorWhichIsA("LayerCollector")
 if g and g.Enabled == false then vis = false end
 local txt = tostring(d.Text)
-if vis and string.gsub(txt, "\037\115", "") ~= "" then
+if vis and string.gsub(txt, "%s", "") ~= "" then
 local secs = parseTime(txt)
-if secs then return secs, "\099\111\111\108\100\111\119\110", txt end
+if secs then return secs, "cooldown", txt end
 seenText = seenText or txt
 end
 end
 end
-if not anyLabel then return nil, "\117\110\107\110\111\119\110", nil end
-return nil, "\114\101\097\100\121", seenText
+if not anyLabel then return nil, "unknown", nil end
+return nil, "ready", seenText
 end
 function BOSS.alive(b)
-local monsters = workspace:FindFirstChild("\077\111\110\115\116\101\114\115")
+local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
 for _, m in ipairs(monsters:GetChildren()) do
 if hasWord(m.Name, b.words) then return m end
@@ -512,17 +512,17 @@ end
 local function fmtLeft(s)
 s = math.max(0, math.floor(s))
 local h, m, sec = math.floor(s / 3600), math.floor(s % 3600 / 60), s % 60
-if h > 0 then return h .. "\104\032" .. m .. "\109\032" .. sec .. "\115" end
-if m > 0 then return m .. "\109\032" .. sec .. "\115" end
-return sec .. "\115"
+if h > 0 then return h .. "h " .. m .. "m " .. sec .. "s" end
+if m > 0 then return m .. "m " .. sec .. "s" end
+return sec .. "s"
 end
 function BOSS.statusText(b)
-if not cfg[b.cfgKey] then return "\079\102\102" end
-if BOSS.alive(b) then return "\065\108\105\118\101" end
+if not cfg[b.cfgKey] then return "Off" end
+if BOSS.alive(b) then return "Alive" end
 local secs, state = BOSS.timer(b)
-if state == "\114\101\097\100\121" then return "\067\097\110\032\115\112\097\119\110\032\110\111\119" end
-if state == "\099\111\111\108\100\111\119\110" then return "\067\097\110\032\115\112\097\119\110\032\105\110\032" .. fmtLeft(secs) end
-return "\084\105\109\101\114\032\110\111\116\032\102\111\117\110\100"
+if state == "ready" then return "Can spawn now" end
+if state == "cooldown" then return "Can spawn in " .. fmtLeft(secs) end
+return "Timer not found"
 end
 function BOSS.findBoss()
 if not cfg.hopBosses then return nil end
@@ -530,7 +530,7 @@ for _, b in ipairs(BOSS.LIST) do
 if cfg[b.cfgKey] then
 if BOSS.alive(b) then return { name = b.label, alive = true } end
 local _, state = BOSS.timer(b)
-if state == "\114\101\097\100\121" then return { name = b.label, alive = false } end
+if state == "ready" then return { name = b.label, alive = false } end
 end
 end
 return nil
@@ -540,32 +540,32 @@ local lines = {}
 for _, b in ipairs(BOSS.LIST) do
 local inst = BOSS.spawner(b)
 local secs, state, txt = BOSS.timer(b)
-lines[#lines + 1] = b.label .. "\058\032" .. (inst and inst.Name or "\115\112\097\119\110\101\114\032\110\111\116\032\102\111\117\110\100") .. "\032\124\032" .. state
-.. ((state == "\117\110\107\110\111\119\110" and inst) and "\032\040\110\111\032\116\101\120\116\032\108\097\098\101\108\032\102\111\117\110\100\041" or "")
-.. (txt and ("\032\039" .. string.sub(txt, 1, 24) .. "\039") or "") .. (BOSS.alive(b) and "\032\124\032\065\076\073\086\069" or "")
+lines[#lines + 1] = b.label .. ": " .. (inst and inst.Name or "spawner not found") .. " | " .. state
+.. ((state == "unknown" and inst) and " (no text label found)" or "")
+.. (txt and (" '" .. string.sub(txt, 1, 24) .. "'") or "") .. (BOSS.alive(b) and " | ALIVE" or "")
 end
-return table.concat(lines, "\010")
+return table.concat(lines, "\n")
 end
 end
 do
 local READY_WAIT = 20
 local PICKUP_WAIT = 8
-local GROW_WORDS = { "\103\114\111\119\116\104", "\112\101\114\099\101\110\116", "\112\114\111\103\114\101\115\115", "\103\114\111\119\110" }
+local GROW_WORDS = { "growth", "percent", "progress", "grown" }
 local function hasWord(name)
 local n = string.lower(name)
 for _, w in ipairs(GROW_WORDS) do if string.find(n, w, 1, true) then return true end end
 return false
 end
 local function isMine(v)
-if typeof(v) == "\073\110\115\116\097\110\099\101" then return v == lp end
-if type(v) == "\110\117\109\098\101\114" then return v == lp.UserId end
-if type(v) == "\115\116\114\105\110\103" then
+if typeof(v) == "Instance" then return v == lp end
+if type(v) == "number" then return v == lp.UserId end
+if type(v) == "string" then
 local x = string.lower(v)
 return x == string.lower(lp.Name) or x == string.lower(lp.DisplayName) or x == tostring(lp.UserId)
 end
 return false
 end
-local OWNER_KEYS = { "\079\119\110\101\114", "\079\119\110\101\114\073\100", "\079\119\110\101\114\085\115\101\114\073\100", "\079\119\110\101\114\078\097\109\101", "\080\108\097\121\101\114", "\080\108\097\099\101\114", "\085\115\101\114\073\100", "\080\108\097\121\101\114\078\097\109\101" }
+local OWNER_KEYS = { "Owner", "OwnerId", "OwnerUserId", "OwnerName", "Player", "Placer", "UserId", "PlayerName" }
 local function ownerOf(m, root)
 local sawOwner = false
 local node = m
@@ -574,13 +574,13 @@ for _, key in ipairs(OWNER_KEYS) do
 local a = node:GetAttribute(key)
 if a ~= nil then sawOwner = true; if isMine(a) then return true end end
 local c = node:FindFirstChild(key)
-if c and c:IsA("\086\097\108\117\101\066\097\115\101") then sawOwner = true; if isMine(c.Value) then return true end end
+if c and c:IsA("ValueBase") then sawOwner = true; if isMine(c.Value) then return true end end
 end
 if node.Name == lp.Name or node.Name == tostring(lp.UserId) then return true end
 node = node.Parent
 end
 for _, d in ipairs(m:GetDescendants()) do
-if table.find(OWNER_KEYS, d.Name) and d:IsA("\086\097\108\117\101\066\097\115\101") then
+if table.find(OWNER_KEYS, d.Name) and d:IsA("ValueBase") then
 sawOwner = true
 if isMine(d.Value) then return true end
 end
@@ -590,20 +590,20 @@ end
 local function growthOf(m)
 local best
 local function take(v, percentName)
-if type(v) ~= "\110\117\109\098\101\114" then return end
+if type(v) ~= "number" then return end
 if not percentName and v >= 0 and v <= 1 then v = v * 100 end
 if v >= 0 and v <= 100 and (not best or v > best) then best = v end
 end
 for k, v in pairs(m:GetAttributes()) do
-if hasWord(k) then take(v, string.find(string.lower(k), "\112\101\114\099\101\110\116", 1, true) ~= nil) end
-if type(v) == "\098\111\111\108\101\097\110" and v and (k == "\082\101\097\100\121" or k == "\072\097\114\118\101\115\116\097\098\108\101" or k == "\070\117\108\108\121\071\114\111\119\110") then take(100, true) end
+if hasWord(k) then take(v, string.find(string.lower(k), "percent", 1, true) ~= nil) end
+if type(v) == "boolean" and v and (k == "Ready" or k == "Harvestable" or k == "FullyGrown") then take(100, true) end
 end
 for _, d in ipairs(m:GetDescendants()) do
-if d:IsA("\078\117\109\098\101\114\086\097\108\117\101") or d:IsA("\073\110\116\086\097\108\117\101") then
-if hasWord(d.Name) then take(d.Value, string.find(string.lower(d.Name), "\112\101\114\099\101\110\116", 1, true) ~= nil) end
-elseif d:IsA("\066\111\111\108\086\097\108\117\101") and d.Value and (d.Name == "\082\101\097\100\121" or d.Name == "\072\097\114\118\101\115\116\097\098\108\101" or d.Name == "\070\117\108\108\121\071\114\111\119\110") then take(100, true)
-elseif d:IsA("\084\101\120\116\076\097\098\101\108") then
-local n = string.match(d.Text, "\040\037\100\043\037\046\063\037\100\042\041\037\115\042\037\037")
+if d:IsA("NumberValue") or d:IsA("IntValue") then
+if hasWord(d.Name) then take(d.Value, string.find(string.lower(d.Name), "percent", 1, true) ~= nil) end
+elseif d:IsA("BoolValue") and d.Value and (d.Name == "Ready" or d.Name == "Harvestable" or d.Name == "FullyGrown") then take(100, true)
+elseif d:IsA("TextLabel") then
+local n = string.match(d.Text, "(%d+%.?%d*)%s*%%")
 if n then take(tonumber(n), true) end
 end
 end
@@ -611,13 +611,13 @@ return best
 end
 function PLT.read()
 local out = { placed = 0, ready = 0, other = 0, unknown = 0, list = {}, root = false }
-local root = workspace:FindFirstChild("\080\108\097\110\116\101\114\115")
+local root = workspace:FindFirstChild("Planters")
 if not root then return out end
 out.root = true
 local seen = {}
 local function visit(node)
 for _, child in ipairs(node:GetChildren()) do
-if child:IsA("\077\111\100\101\108") then
+if child:IsA("Model") then
 if not seen[child] then
 seen[child] = true
 local mine = ownerOf(child, root)
@@ -628,9 +628,9 @@ out.list[#out.list + 1] = { child.Name, g, mine == nil }
 if g and g >= 99.99 then out.ready = out.ready + 1 end
 elseif mine == false then out.other = out.other + 1 end
 end
-elseif child:IsA("\070\111\108\100\101\114") then
+elseif child:IsA("Folder") then
 visit(child)
-elseif child:IsA("\066\097\115\101\080\097\114\116") and not child:FindFirstAncestorWhichIsA("\077\111\100\101\108") then
+elseif child:IsA("BasePart") and not child:FindFirstAncestorWhichIsA("Model") then
 if not seen[child] then
 seen[child] = true
 local mine = ownerOf(child, root)
@@ -649,15 +649,15 @@ return out
 end
 function PLT.summary()
 local r = PLT.read()
-if not r.root then return "\110\111\032\112\108\097\110\116\101\114\032\102\111\108\100\101\114" end
-return r.placed .. "\032\121\111\117\114\115\032\112\108\097\099\101\100\044\032" .. r.ready .. "\032\114\101\097\100\121"
+if not r.root then return "no planter folder" end
+return r.placed .. " yours placed, " .. r.ready .. " ready"
 end
 function PLT.report()
 local r = PLT.read()
-local lines = { r.root and string.format("\121\111\117\114\115\047\097\115\115\117\109\101\100\032\121\111\117\114\115\058\032\037\100\032\124\032\114\101\097\100\121\032\040\049\048\048\037\037\041\058\032\037\100\032\124\032\111\116\104\101\114\115\058\032\037\100", r.placed, r.ready, r.other) or "\119\111\114\107\115\112\097\099\101\046\080\108\097\110\116\101\114\115\032\078\079\084\032\070\079\085\078\068" }
-for _, e in ipairs(r.list) do lines[#lines + 1] = e[1] .. (e[3] and "\032\091\111\119\110\101\114\032\117\110\107\110\111\119\110\059\032\116\114\101\097\116\101\100\032\097\115\032\121\111\117\114\115\093" or "") .. "\032\124\032\103\114\111\119\116\104\032" .. (e[2] and (string.format("\037\046\049\102", e[2]) .. "\037") or "\078\079\084\032\070\079\085\078\068") end
-local report = table.concat(lines, "\010")
-print("\091\070\114\111\115\116\072\111\112\093\032\112\108\097\110\116\101\114\032\099\104\101\099\107\058\010" .. report)
+local lines = { r.root and string.format("yours/assumed yours: %d | ready (100%%): %d | others: %d", r.placed, r.ready, r.other) or "workspace.Planters NOT FOUND" }
+for _, e in ipairs(r.list) do lines[#lines + 1] = e[1] .. (e[3] and " [owner unknown; treated as yours]" or "") .. " | growth " .. (e[2] and (string.format("%.1f", e[2]) .. "%") or "NOT FOUND") end
+local report = table.concat(lines, "\n")
+print("[FrostHop] planter check:\n" .. report)
 return report
 end
 function PLT.gate(alive)
@@ -667,18 +667,18 @@ if ready == 0 then return true end
 for sec = READY_WAIT, 1, -1 do
 if not alive() or not cfg.planterGuard then return alive() end
 if PLT.read().ready == 0 then break end
-setStatus("\080\108\097\110\116\101\114\032\114\101\097\100\121\058\032\119\097\105\116\105\110\103\032" .. sec .. "\115\032\098\101\102\111\114\101\032\099\104\101\099\107\105\110\103\032\112\105\099\107\117\112")
+setStatus("Planter ready: waiting " .. sec .. "s before checking pickup")
 task.wait(1)
 end
 while alive() and cfg.planterGuard and PLT.read().ready > 0 do
-setStatus("\082\101\097\100\121\032\112\108\097\110\116\101\114\032\115\116\105\108\108\032\112\108\097\099\101\100\059\032\119\097\105\116\105\110\103\032\102\111\114\032\112\105\099\107\117\112")
+setStatus("Ready planter still placed; waiting for pickup")
 task.wait(1)
 end
 if not alive() or not cfg.planterGuard then return alive() end
 for sec = PICKUP_WAIT, 1, -1 do
 if not alive() or not cfg.planterGuard then return alive() end
 if PLT.read().ready > 0 then break end
-setStatus("\080\108\097\110\116\101\114\032\112\105\099\107\101\100\032\117\112\058\032\104\111\112\112\105\110\103\032\105\110\032" .. sec .. "\115")
+setStatus("Planter picked up: hopping in " .. sec .. "s")
 task.wait(1)
 end
 end
@@ -687,9 +687,9 @@ end
 end
 local function monsterReport(word, checkFn)
 local lines, counted = {}, 0
-local monsters = workspace:FindFirstChild("\077\111\110\115\116\101\114\115")
+local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then
-lines[1] = "\119\111\114\107\115\112\097\099\101\046\077\111\110\115\116\101\114\115\032\078\079\084\032\070\079\085\078\068"
+lines[1] = "workspace.Monsters NOT FOUND"
 else
 local kids = monsters:GetChildren()
 local hit = 0
@@ -698,54 +698,54 @@ if string.find(string.lower(m.Name), word, 1, true) then
 hit = hit + 1
 local ok, why, info = checkFn(m)
 if ok then counted = counted + 1 end
-lines[#lines + 1] = string.format("\037\115\032\124\032\076\118\108\032\037\115\032\040\037\115\041\037\115\032\124\032\102\105\101\108\100\032\037\115\037\115\032\124\032\037\115",
-m.Name, info.lvl, info.src, info.gifted and "\032\124\032\071\105\102\116\101\100" or "", info.field,
-info.age and ("\032\124\032\097\103\101\032" .. info.age .. "\115") or "",
-ok and "\067\079\085\078\084\069\068" or ("\073\071\078\079\082\069\068\058\032" .. why))
+lines[#lines + 1] = string.format("%s | Lvl %s (%s)%s | field %s%s | %s",
+m.Name, info.lvl, info.src, info.gifted and " | Gifted" or "", info.field,
+info.age and (" | age " .. info.age .. "s") or "",
+ok and "COUNTED" or ("IGNORED: " .. why))
 end
 end
 if hit == 0 then
 local names = {}
 for i = 1, math.min(#kids, 10) do names[#names + 1] = kids[i].Name end
-lines[#lines + 1] = "\110\111\110\101\032\105\110\032\077\111\110\115\116\101\114\115\046\032\077\111\110\115\116\101\114\115\032\104\111\108\100\115\032" .. #kids .. "\032\116\104\105\110\103\115" ..
-(#names > 0 and ("\058\032" .. table.concat(names, "\044\032")) or "")
+lines[#lines + 1] = "none in Monsters. Monsters holds " .. #kids .. " things" ..
+(#names > 0 and (": " .. table.concat(names, ", ")) or "")
 end
 end
 local extra, n = 0, 0
 for _, d in ipairs(workspace:GetDescendants()) do
 n = n + 1
 if n % 4000 == 0 then task.wait() end
-if d:IsA("\077\111\100\101\108") and string.find(string.lower(d.Name), word, 1, true)
+if d:IsA("Model") and string.find(string.lower(d.Name), word, 1, true)
 and not (monsters and d:IsDescendantOf(monsters)) then
 extra = extra + 1
-if extra <= 4 then lines[#lines + 1] = "\111\117\116\115\105\100\101\032\077\111\110\115\116\101\114\115\058\032" .. d:GetFullName() end
+if extra <= 4 then lines[#lines + 1] = "outside Monsters: " .. d:GetFullName() end
 end
 end
-local text = table.concat(lines, "\010")
-print("\091\070\114\111\115\116\072\111\112\093\032" .. word .. "\032\099\104\101\099\107\058\010" .. text)
+local text = table.concat(lines, "\n")
+print("[FrostHop] " .. word .. " check:\n" .. text)
 return counted, text
 end
 local sproutSet = {}
 local patLower = string.lower(cfg.sproutPattern)
-local BLOCK = { "\115\112\097\119\110", "\115\117\109\109\111\110", "\100\101\098\117\103", "\103\101\110\101\114\097\116\111\114", "\100\105\115\112\101\110\115\101\114", "\109\097\099\104\105\110\101", "\116\101\109\112\108\097\116\101", "\101\109\105\116\116\101\114", "\115\116\097\116\117\101" }
+local BLOCK = { "spawn", "summon", "debug", "generator", "dispenser", "machine", "template", "emitter", "statue" }
 local KINDS = {
-[""] = { "\066\097\115\105\099", "\115\112\066\097\115\105\099" },
-rare = { "\082\097\114\101", "\115\112\082\097\114\101" },
-epic = { "\069\112\105\099", "\115\112\069\112\105\099" },
-legendary = { "\076\101\103\101\110\100\097\114\121", "\115\112\076\101\103\101\110\100\097\114\121" },
-gummy = { "\071\117\109\109\121", "\115\112\071\117\109\109\121" },
-moon = { "\077\111\111\110", "\115\112\077\111\111\110" },
-supreme = { "\083\117\112\114\101\109\101", "\115\112\083\117\112\114\101\109\101" },
+[""] = { "Basic", "spBasic" },
+rare = { "Rare", "spRare" },
+epic = { "Epic", "spEpic" },
+legendary = { "Legendary", "spLegendary" },
+gummy = { "Gummy", "spGummy" },
+moon = { "Moon", "spMoon" },
+supreme = { "Supreme", "spSupreme" },
 }
 local function sproutKind(name)
 local n = string.lower(name)
 for _, w in ipairs(BLOCK) do
 if string.find(n, w, 1, true) then return nil end
 end
-if cfg.skipSticker and string.find(n, "\115\116\105\099\107\101\114", 1, true) then return nil end
-n = string.gsub(n, "\091\037\115\037\100\095\037\045\037\040\037\041\093\043\036", "")
+if cfg.skipSticker and string.find(n, "sticker", 1, true) then return nil end
+n = string.gsub(n, "[%s%d_%-%(%)]+$", "")
 if patLower == "" or string.sub(n, -#patLower) ~= patLower then return nil end
-local prefix = string.gsub(string.sub(n, 1, #n - #patLower), "\091\094\037\097\093", "")
+local prefix = string.gsub(string.sub(n, 1, #n - #patLower), "[^%a]", "")
 local k = KINDS[prefix]
 if k then return k[1], k[2] end
 return nil
@@ -757,7 +757,7 @@ end
 local function nameEndsWithPattern(name)
 if patLower == "" then return false end
 local n = string.lower(name)
-n = string.gsub(n, "\091\037\115\037\100\095\037\045\037\040\037\041\093\043\036", "")
+n = string.gsub(n, "[%s%d_%-%(%)]+$", "")
 return #n >= #patLower and string.sub(n, -#patLower) == patLower
 end
 local function insideBlocked(d)
@@ -775,7 +775,7 @@ local function sproutValid(d)
 return nameEndsWithPattern(d.Name) and sproutNameOk(d.Name) and not insideBlocked(d)
 end
 local function isSproutClass(d)
-return d:IsA("\077\111\100\101\108") or d:IsA("\066\097\115\101\080\097\114\116")
+return d:IsA("Model") or d:IsA("BasePart")
 end
 local function considerSprout(d)
 if patLower ~= "" and isSproutClass(d) then
@@ -795,7 +795,7 @@ if n % 4000 == 0 then task.wait() end
 end
 end
 local function sproutFolderChildren()
-local f = workspace:FindFirstChild("\083\112\114\111\117\116\115")
+local f = workspace:FindFirstChild("Sprouts")
 return f and f:GetChildren() or {}
 end
 local function sproutActive()
@@ -838,21 +838,21 @@ end
 local rewPath = readPath(REW_FILE, OLD_REW_FILE)
 if rewPath then
 local ok, data = pcall(function() return HttpService:JSONDecode(readfile(rewPath)) end)
-if ok and type(data) == "\116\097\098\108\101" then
+if ok and type(data) == "table" then
 rewards.init = data.init == true
-if type(data.last) == "\116\097\098\108\101" then rewards.last = data.last end
-if type(data.earned) == "\116\097\098\108\101" then rewards.earned = data.earned end
+if type(data.last) == "table" then rewards.last = data.last end
+if type(data.earned) == "table" then rewards.earned = data.earned end
 end
 end
 local statMod
 local function readInventory()
 local ok, eggs = pcall(function()
 if not statMod then
-statMod = require(ReplicatedStorage:WaitForChild("\067\108\105\101\110\116\083\116\097\116\067\097\099\104\101", 2))
+statMod = require(ReplicatedStorage:WaitForChild("ClientStatCache", 2))
 end
 return statMod:Get().Eggs
 end)
-if ok and type(eggs) == "\116\097\098\108\101" then return eggs end
+if ok and type(eggs) == "table" then return eggs end
 return nil
 end
 local lastRewSave = 0
@@ -861,7 +861,7 @@ local eggs = readInventory()
 if not eggs then return end
 local changed = false
 for k, v in pairs(eggs) do
-if type(k) == "\115\116\114\105\110\103" and type(v) == "\110\117\109\098\101\114" then
+if type(k) == "string" and type(v) == "number" then
 local before = rewards.last[k]
 if before == nil and rewards.init then before = 0 end
 if before ~= nil and v > before and cfg.enabled then
@@ -889,19 +889,19 @@ lastRewSave = os.clock()
 saveRewards()
 end
 end
-local function norm(k) return string.lower((string.gsub(k, "\091\094\037\119\093", ""))) end
+local function norm(k) return string.lower((string.gsub(k, "[^%w]", ""))) end
 local REWARD_ROWS = {
-{ "\084\105\099\107\101\116\115", { "\116\105\099\107\101\116", "\116\105\099\107\101\116\115" } },
-{ "\066\108\117\101\032\101\120\116\114\097\099\116\115", { "\098\108\117\101\101\120\116\114\097\099\116", "\098\108\117\101\101\120\116\114\097\099\116\115" } },
-{ "\082\101\100\032\101\120\116\114\097\099\116\115", { "\114\101\100\101\120\116\114\097\099\116", "\114\101\100\101\120\116\114\097\099\116\115" } },
-{ "\066\108\117\101\098\101\114\114\105\101\115", { "\098\108\117\101\098\101\114\114\121", "\098\108\117\101\098\101\114\114\105\101\115" } },
-{ "\080\105\110\101\097\112\112\108\101", { "\112\105\110\101\097\112\112\108\101", "\112\105\110\101\097\112\112\108\101\115" } },
-{ "\083\116\114\097\119\098\101\114\114\105\101\115", { "\115\116\114\097\119\098\101\114\114\121", "\115\116\114\097\119\098\101\114\114\105\101\115" } },
-{ "\083\117\110\102\108\111\119\101\114\115", { "\115\117\110\102\108\111\119\101\114", "\115\117\110\102\108\111\119\101\114\115", "\115\117\110\102\108\111\119\101\114\115\101\101\100", "\115\117\110\102\108\111\119\101\114\115\101\101\100\115" } },
-{ "\077\097\103\105\099\032\098\101\097\110\115", { "\109\097\103\105\099\098\101\097\110", "\109\097\103\105\099\098\101\097\110\115" } },
-{ "\071\108\105\116\116\101\114", { "\103\108\105\116\116\101\114" } },
-{ "\071\108\117\101", { "\103\108\117\101" } },
-{ "\083\116\105\110\103\101\114\115", { "\115\116\105\110\103\101\114", "\115\116\105\110\103\101\114\115" } },
+{ "Tickets", { "ticket", "tickets" } },
+{ "Blue extracts", { "blueextract", "blueextracts" } },
+{ "Red extracts", { "redextract", "redextracts" } },
+{ "Blueberries", { "blueberry", "blueberries" } },
+{ "Pineapple", { "pineapple", "pineapples" } },
+{ "Strawberries", { "strawberry", "strawberries" } },
+{ "Sunflowers", { "sunflower", "sunflowers", "sunflowerseed", "sunflowerseeds" } },
+{ "Magic beans", { "magicbean", "magicbeans" } },
+{ "Glitter", { "glitter" } },
+{ "Glue", { "glue" } },
+{ "Stingers", { "stinger", "stingers" } },
 }
 local fixedSets, fixedAll = {}, {}
 for i, r in ipairs(REWARD_ROWS) do
@@ -936,18 +936,18 @@ end
 end)
 local function httpGet(url)
 if httpRequest then
-local ok, res = pcall(httpRequest, { Url = url, Method = "\071\069\084" })
-if ok and type(res) == "\116\097\098\108\101" then return res.Body, res.StatusCode end
+local ok, res = pcall(httpRequest, { Url = url, Method = "GET" })
+if ok and type(res) == "table" then return res.Body, res.StatusCode end
 return nil, nil
 end
 local ok, res = pcall(function() return game:HttpGet(url) end)
 if ok then return res, 200 end
 return nil, nil
 end
-local SH_SERVERS = FOLDER .. "\047\115\104\097\114\101\100\095\115\101\114\118\101\114\115\046\106\115\111\110"
-local SH_LOCK = FOLDER .. "\047\115\104\097\114\101\100\095\108\111\099\107\046\116\120\116"
-local SH_BACK = FOLDER .. "\047\115\104\097\114\101\100\095\098\097\099\107\111\102\102\046\106\115\111\110"
-local SH_CLAIM = FOLDER .. "\047\099\095"
+local SH_SERVERS = FOLDER .. "/shared_servers.json"
+local SH_LOCK = FOLDER .. "/shared_lock.txt"
+local SH_BACK = FOLDER .. "/shared_backoff.json"
+local SH_CLAIM = FOLDER .. "/c_"
 local CACHE_TTL = 90
 local CACHE_MAX = 900
 local MAX_PAGES = 3
@@ -956,24 +956,24 @@ local memCache
 local function shRead(path)
 if not canFile then return nil end
 local ok, r = pcall(readfile, path)
-if ok and type(r) == "\115\116\114\105\110\103" and r ~= "" then return r end
+if ok and type(r) == "string" and r ~= "" then return r end
 end
 local function shWrite(path, v)
 if not canFile then return end
-pcall(writefile, path, type(v) == "\115\116\114\105\110\103" and v or HttpService:JSONEncode(v))
+pcall(writefile, path, type(v) == "string" and v or HttpService:JSONEncode(v))
 end
 local function shJson(path)
 local raw = shRead(path)
 if not raw then return nil end
 local ok, d = pcall(function() return HttpService:JSONDecode(raw) end)
-if ok and type(d) == "\116\097\098\108\101" then return d end
+if ok and type(d) == "table" then return d end
 end
 local function claimTTL() return math.max((tonumber(cfg.seenMins) or 5) * 60, 300) end
-local function claimPath(id) return SH_CLAIM .. id .. "\046\116\120\116" end
+local function claimPath(id) return SH_CLAIM .. id .. ".txt" end
 local function isClaimedByOther(id)
 local raw = shRead(claimPath(id))
 if not raw then return false end
-local uid, ts = string.match(raw, "\094\040\037\100\043\041\058\040\037\100\043\041\036")
+local uid, ts = string.match(raw, "^(%d+):(%d+)$")
 if not ts then return false end
 if os.time() - tonumber(ts) > claimTTL() then return false end
 return uid ~= MY_ID
@@ -981,18 +981,18 @@ end
 local function tryClaim(id)
 if not canFile then return true end
 if isClaimedByOther(id) then return false end
-shWrite(claimPath(id), MY_ID .. "\058" .. os.time())
+shWrite(claimPath(id), MY_ID .. ":" .. os.time())
 task.wait(0.3 + math.random() * 0.4)
-local uid = string.match(shRead(claimPath(id)) or "", "\094\040\037\100\043\041\058")
+local uid = string.match(shRead(claimPath(id)) or "", "^(%d+):")
 return uid == MY_ID
 end
-if game.JobId ~= "" then shWrite(claimPath(game.JobId), MY_ID .. "\058" .. os.time()) end
+if game.JobId ~= "" then shWrite(claimPath(game.JobId), MY_ID .. ":" .. os.time()) end
 local function pruneClaims()
 if not (canFile and listfiles) then return end
 pcall(function()
 for _, f in ipairs(listfiles(FOLDER)) do
-if string.find(f, "\047\099\095", 1, true) or string.find(f, "\092\099\095", 1, true) then
-local ts = string.match(readfile(f) or "", "\058\040\037\100\043\041\036")
+if string.find(f, "/c_", 1, true) or string.find(f, "\\c_", 1, true) then
+local ts = string.match(readfile(f) or "", ":(%d+)$")
 if not ts or os.time() - tonumber(ts) > claimTTL() + 60 then pcall(delfile, f) end
 end
 end
@@ -1000,14 +1000,14 @@ end)
 end
 local proxyUntil, firstFetchDone = 0, false
 local function getPage(path)
-local hosts = { "\103\097\109\101\115\046\114\111\098\108\111\120\046\099\111\109", "\103\097\109\101\115\046\114\111\112\114\111\120\121\046\099\111\109" }
+local hosts = { "games.roblox.com", "games.roproxy.com" }
 if os.time() < proxyUntil then hosts = { hosts[2], hosts[1] } end
 local limited = false
 for _, host in ipairs(hosts) do
-local body, code = httpGet("\104\116\116\112\115\058\047\047" .. host .. path)
+local body, code = httpGet("https://" .. host .. path)
 if code == 429 then
 limited = true
-if host == "\103\097\109\101\115\046\114\111\098\108\111\120\046\099\111\109" then proxyUntil = os.time() + 180 end
+if host == "games.roblox.com" then proxyUntil = os.time() + 180 end
 elseif body and code == 200 then
 return body, 200
 end
@@ -1027,39 +1027,39 @@ end
 local stale = haveAny and cached.s or (memCache and memCache.s) or nil
 local bo = shJson(SH_BACK) or { u = 0, l = 0 }
 if (bo.u or 0) > nowt then
-setStatus("\082\097\116\101\032\108\105\109\105\116\101\100\044\032\117\115\105\110\103\032\099\097\099\104\101\100\032\115\101\114\118\101\114\115")
+setStatus("Rate limited, using cached servers")
 return stale
 end
 local lk = shRead(SH_LOCK) or ""
-local lu, lt = string.match(lk, "\094\040\037\100\043\041\058\040\037\100\043\041\036")
+local lu, lt = string.match(lk, "^(%d+):(%d+)$")
 if lt and nowt - tonumber(lt) < 25 and lu ~= MY_ID then
 task.wait(1.5 + math.random() * 2.5)
 local c2 = shJson(SH_SERVERS)
 return (c2 and c2.s and #c2.s > 0 and c2.s) or stale
 end
 task.wait(math.random() * 0.6)
-shWrite(SH_LOCK, MY_ID .. "\058" .. os.time())
+shWrite(SH_LOCK, MY_ID .. ":" .. os.time())
 task.wait(0.4)
-if string.match(shRead(SH_LOCK) or "", "\094\040\037\100\043\041\058") ~= MY_ID then
+if string.match(shRead(SH_LOCK) or "", "^(%d+):") ~= MY_ID then
 task.wait(1.5 + math.random() * 2.5)
 local c3 = shJson(SH_SERVERS)
 return (c3 and c3.s and #c3.s > 0 and c3.s) or stale
 end
-setStatus("\082\101\102\114\101\115\104\105\110\103\032\115\101\114\118\101\114\032\108\105\115\116\046\046\046")
+setStatus("Refreshing server list...")
 local list, have = {}, {}
 local good = 0
 local limited = false
 local function crawl(order, maxPages, want)
 local cursor
 for _ = 1, maxPages do
-local path = "\047\118\049\047\103\097\109\101\115\047" .. game.PlaceId
-.. "\047\115\101\114\118\101\114\115\047\080\117\098\108\105\099\063\115\111\114\116\079\114\100\101\114\061" .. order .. "\038\108\105\109\105\116\061\049\048\048\038\101\120\099\108\117\100\101\070\117\108\108\071\097\109\101\115\061\116\114\117\101"
-if cursor then path = path .. "\038\099\117\114\115\111\114\061" .. cursor end
+local path = "/v1/games/" .. game.PlaceId
+.. "/servers/Public?sortOrder=" .. order .. "&limit=100&excludeFullGames=true"
+if cursor then path = path .. "&cursor=" .. cursor end
 local body, code = getPage(path)
 if code == 429 then limited = true return end
 if not body then return end
 local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
-if not (ok and type(data) == "\116\097\098\108\101" and type(data.data) == "\116\097\098\108\101") then return end
+if not (ok and type(data) == "table" and type(data.data) == "table") then return end
 for _, s in ipairs(data.data) do
 if s.id and not have[s.id] then
 have[s.id] = true
@@ -1074,14 +1074,14 @@ if not cursor or good >= want then return end
 task.wait(1 + math.random())
 end
 end
-crawl("\068\101\115\099", MAX_PAGES, 80)
-if not limited and good < 40 then crawl("\065\115\099", 2, 80) end
-shWrite(SH_LOCK, "\048\058\048")
+crawl("Desc", MAX_PAGES, 80)
+if not limited and good < 40 then crawl("Asc", 2, 80) end
+shWrite(SH_LOCK, "0:0")
 if limited then
 local lvl = math.min((bo.l or 0) + 1, 4)
 local wait = math.min(45, 10 * 2 ^ (lvl - 1)) + math.random(0, 5)
 shWrite(SH_BACK, { u = os.time() + wait, l = lvl })
-setStatus("\082\097\116\101\032\108\105\109\105\116\101\100\044\032\117\115\105\110\103\032\099\097\099\104\101\100\032\115\101\114\118\101\114\115\032\102\111\114\032" .. math.floor(wait) .. "\115")
+setStatus("Rate limited, using cached servers for " .. math.floor(wait) .. "s")
 elseif (bo.l or 0) > 0 then
 shWrite(SH_BACK, { u = 0, l = math.max(0, bo.l - 1) })
 end
@@ -1123,7 +1123,7 @@ if SLOT.info then N, rank = SLOT.info() end
 if N > 1 then
 local mine = {}
 for _, e in ipairs(pool) do
-local h = tonumber(string.sub((string.gsub(e.s.id, "\037\045", "")), -7), 16) or 0
+local h = tonumber(string.sub((string.gsub(e.s.id, "%-", "")), -7), 16) or 0
 if h % N == rank then mine[#mine + 1] = e end
 end
 if #mine > 0 then pool = mine end
@@ -1146,32 +1146,32 @@ end)
 end
 local RLY = {
 states = {}, pending = {}, handled = {}, mainJob = nil, mainTs = 0, myFind = nil, ALT_MAX = 6, WAIT_MAIN = 150,
-KIND = { sprout = "\115\112\114\111\117\116", vic = "\086\105\099\105\111\117\115\032\066\101\101", windy = "\087\105\110\100\121\032\066\101\101" },
-net = { ok = false, text = "\073\100\108\101", lastOk = 0, via = "" }, kick = false,
-DEFAULT_URL = "\104\116\116\112\115\058\047\047\110\116\102\121\046\115\104",
+KIND = { sprout = "sprout", vic = "Vicious Bee", windy = "Windy Bee" },
+net = { ok = false, text = "Idle", lastOk = 0, via = "" }, kick = false,
+DEFAULT_URL = "https://ntfy.sh",
 }
 do
-local ONLINE_FOR, FIND_TTL = 300, 180
-local KEY_ALPHA = "\065\066\067\068\069\070\071\072\074\075\076\077\078\080\081\082\083\084\085\086\087\088\089\090\050\051\052\053\054\055\056\057"
-local function trim(s) return (string.gsub(tostring(s or ""), "\094\037\115\042\040\046\045\041\037\115\042\036", "\037\049")) end
+local ONLINE_FOR, FIND_TTL = 300, 120
+local KEY_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+local function trim(s) return (string.gsub(tostring(s or ""), "^%s*(.-)%s*$", "%1")) end
 RLY.trim = trim
 function RLY.nameOk(n)
 if #n < 3 or #n > 20 then return false end
-if string.find(n, "\091\094\037\119\095\093") then return false end
-if string.sub(n, 1, 1) == "\095" or string.sub(n, -1) == "\095" then return false end
-local _, us = string.gsub(n, "\095", "")
+if string.find(n, "[^%w_]") then return false end
+if string.sub(n, 1, 1) == "_" or string.sub(n, -1) == "_" then return false end
+local _, us = string.gsub(n, "_", "")
 return us <= 1
 end
 function RLY.checkOne(t, others)
 t = trim(t)
-if t == "" then return "\101\109\112\116\121" end
-if not RLY.nameOk(t) then return "\105\110\118\097\108\105\100" end
+if t == "" then return "empty" end
+if not RLY.nameOk(t) then return "invalid" end
 local low = string.lower(t)
-if low == string.lower(lp.Name) then return "\115\101\108\102" end
+if low == string.lower(lp.Name) then return "self" end
 for _, o in ipairs(others) do
-if string.lower(trim(o)) == low then return "\100\117\112" end
+if string.lower(trim(o)) == low then return "dup" end
 end
-return "\111\107"
+return "ok"
 end
 function RLY.validate(list)
 local out, seenN = {}, {}
@@ -1179,11 +1179,11 @@ for i, n in ipairs(list) do
 local t = trim(n)
 local low = string.lower(t)
 local r
-if t == "" then r = "\101\109\112\116\121"
-elseif not RLY.nameOk(t) then r = "\105\110\118\097\108\105\100"
-elseif low == string.lower(lp.Name) then r = "\115\101\108\102"
-elseif seenN[low] then r = "\100\117\112"
-else r = "\111\107"; seenN[low] = true end
+if t == "" then r = "empty"
+elseif not RLY.nameOk(t) then r = "invalid"
+elseif low == string.lower(lp.Name) then r = "self"
+elseif seenN[low] then r = "dup"
+else r = "ok"; seenN[low] = true end
 out[i] = r
 end
 return out
@@ -1191,16 +1191,16 @@ end
 function RLY.alts()
 local list, val = {}, RLY.validate(cfg.altNames)
 for i, n in ipairs(cfg.altNames) do
-if val[i] == "\111\107" then list[#list + 1] = { name = trim(n), key = string.lower(trim(n)) } end
+if val[i] == "ok" then list[#list + 1] = { name = trim(n), key = string.lower(trim(n)) } end
 end
 return list
 end
 RLY.rng = Random.new()
 function RLY.keyOk(k)
-return type(k) == "\115\116\114\105\110\103" and #k >= 6 and #k <= 32 and not string.find(k, "\091\094\065\045\090\048\045\057\093")
+return type(k) == "string" and #k >= 6 and #k <= 32 and not string.find(k, "[^A-Z0-9]")
 end
 function RLY.cleanKey(t)
-return string.upper((string.gsub(tostring(t or ""), "\091\094\037\119\093", "")))
+return string.upper((string.gsub(tostring(t or ""), "[^%w]", "")))
 end
 function RLY.randomKey()
 local t = {}
@@ -1223,14 +1223,14 @@ function RLY.base()
 local u = trim(cfg.relayUrl)
 if u == "" then u = trim(RLY.DEFAULT_URL) end
 if u == "" then return nil end
-if not string.find(u, "\094\037\097\091\037\119\043\046\045\093\042\058\047\047") then u = "\104\116\116\112\115\058\047\047" .. u end
-u = string.gsub(u, "\094\091\072\104\093\091\084\116\093\091\084\116\093\091\080\112\093\058\047\047", "\104\116\116\112\115\058\047\047")
-u = string.gsub(u, "\091\047\037\115\093\043\036", "")
-u = string.gsub(u, "\047\118\049\047\115\121\110\099\036", "")
+if not string.find(u, "^%a[%w+.-]*://") then u = "https://" .. u end
+u = string.gsub(u, "^[Hh][Tt][Tt][Pp]://", "https://")
+u = string.gsub(u, "[/%s]+$", "")
+u = string.gsub(u, "/v1/sync$", "")
 if #u < 12 then return nil end
 return u
 end
-function RLY.mainOk() return RLY.checkOne(cfg.mainName, {}) == "\111\107" end
+function RLY.mainOk() return RLY.checkOne(cfg.mainName, {}) == "ok" end
 function RLY.ready()
 if RLY.room() == nil or RLY.base() == nil then return false end
 if cfg.roleAlt then return RLY.mainOk() end
@@ -1238,12 +1238,12 @@ return true
 end
 function RLY.mainSeen() return os.time() - RLY.mainTs <= ONLINE_FOR end
 function RLY.netText()
-if not (cfg.roleMain or cfg.roleAlt) then return "\079\102\102" end
+if not (cfg.roleMain or cfg.roleAlt) then return "Off" end
 return RLY.net.text
 end
 function RLY.report(kind, detail)
 RLY.myFind = {
-id = tostring(lp.UserId) .. "\045" .. tostring(os.time()) .. "\045" .. tostring(math.random(1000, 9999)),
+id = tostring(lp.UserId) .. "-" .. tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999)),
 kind = kind, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = string.sub(tostring(detail or ""), 1, 60),
 }
 RLY.urgent = true
@@ -1273,7 +1273,7 @@ if not best then return nil end
 for id, f in pairs(RLY.pending) do
 if f.job == best.job then RLY.handled[id] = true; RLY.pending[id] = nil end
 end
-return { id = best.job, playing = "\063", fromAlt = best.from, kind = best.kind }
+return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind }
 end
 function RLY.hasFind()
 local now = os.time()
@@ -1288,49 +1288,67 @@ for _, st in pairs(RLY.states) do if st.online then n = n + 1 end end
 return n
 end
 local function urlEncode(s)
-return (string.gsub(s, "\091\094\037\119\037\045\095\037\046\126\093", function(c) return string.format("\037\037\037\048\050\088", string.byte(c)) end))
+return (string.gsub(s, "[^%w%-_%.~]", function(c) return string.format("%%%02X", string.byte(c)) end))
 end
 local function findRequest()
 local f = request or http_request
 if not f and syn and syn.request then f = syn.request end
 if not f and fluxus and fluxus.request then f = fluxus.request end
 if not f and http and http.request then f = http.request end
-if type(f) ~= "\102\117\110\099\116\105\111\110" then return nil end
+if type(f) ~= "function" then return nil end
 return f
 end
 local function viaRequest(fn, method, url, body)
 local opts = { Url = url, Method = method }
 if body then
 opts.Body = body
-opts.Headers = { ["\067\111\110\116\101\110\116\045\084\121\112\101"] = "\116\101\120\116\047\112\108\097\105\110" }
+opts.Headers = { ["Content-Type"] = "text/plain" }
 end
 local ok, res = pcall(fn, opts)
-if not ok or type(res) ~= "\116\097\098\108\101" then return 0, nil end
+if not ok or type(res) ~= "table" then return 0, nil end
 local code = tonumber(res.StatusCode) or tonumber(res.Status) or tonumber(res.status_code) or (res.Success and 200) or 0
 return code, res.Body or res.body
 end
 local function httpGet(url)
 local fn = findRequest()
 if fn then
-local code, body = viaRequest(fn, "\071\069\084", url)
+local code, body = viaRequest(fn, "GET", url)
 if code ~= 0 then return code, body end
 end
 local ok, res = pcall(function() return game:HttpGet(url) end)
 if not ok then ok, res = pcall(function() return game:HttpGetAsync(url) end) end
-if ok and type(res) == "\115\116\114\105\110\103" then return 200, res end
-local ok2, r2 = pcall(function() return HttpService:RequestAsync({ Url = url, Method = "\071\069\084" }) end)
-if ok2 and type(r2) == "\116\097\098\108\101" then return tonumber(r2.StatusCode) or 0, r2.Body end
+if ok and type(res) == "string" then return 200, res end
+local ok2, r2 = pcall(function() return HttpService:RequestAsync({ Url = url, Method = "GET" }) end)
+if ok2 and type(r2) == "table" then return tonumber(r2.StatusCode) or 0, r2.Body end
 return 0, nil
 end
 local function httpPublish(base, topic, text)
+-- Try ntfy's normal POST publish first. Some executor request wrappers or
+-- relay proxies reject POST while allowing the documented GET publish route.
+local postCode, postBody = 0, nil
 local fn = findRequest()
 if fn then
-local code, body = viaRequest(fn, "\080\079\083\084", base .. "\047" .. topic, text)
-if code ~= 0 and code ~= 405 then return code, body end
+    postCode, postBody = viaRequest(fn, "POST", base .. "/" .. topic, text)
+    if postCode >= 200 and postCode < 300 then
+        return postCode, postBody
+    end
+    -- Do not turn rate limits into extra requests.
+    if postCode == 429 then
+        return postCode, postBody
+    end
 end
-return httpGet(base .. "\047" .. topic .. "\047\112\117\098\108\105\115\104\063\109\101\115\115\097\103\101\061" .. urlEncode(text))
+
+-- Fallback for unsupported/rejected POST requests (not just HTTP 405).
+local getCode, getBody = httpGet(base .. "/" .. topic .. "/publish?message=" .. urlEncode(text))
+if getCode >= 200 and getCode < 300 then
+    return getCode, getBody
 end
-local HB, POLL_MAIN, POLL_ALT = 30, 3, 8
+
+-- Preserve the most useful failure status for the UI/logging.
+if getCode ~= 0 then return getCode, getBody end
+return postCode, postBody
+end
+local HB, POLL_MAIN, POLL_ALT = 120, 4, 90
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 local function srvNow()
 if S.srvRef == 0 then return nil end
@@ -1356,11 +1374,11 @@ for i, n in ipairs(names) do if n == me then rank = i - 1 break end end
 return #names, rank
 end
 local function stateName()
-if cfg.roleMain then return cfg.enabled and "\114\117\110\110\105\110\103" or "\105\100\108\101" end
-return cfg.enabled and (RLY.myFind and "\102\111\117\110\100" or "\115\101\097\114\099\104\105\110\103") or "\105\100\108\101"
+if cfg.roleMain then return cfg.enabled and "running" or "idle" end
+return cfg.enabled and (RLY.myFind and "found" or "searching") or "idle"
 end
 local function payload()
-local d = { v = 1, n = lp.Name, u = lp.UserId, r = cfg.roleMain and "\109\097\105\110" or "\097\108\116", j = game.JobId, p = game.PlaceId, s = stateName() }
+local d = { v = 1, n = lp.Name, u = lp.UserId, r = cfg.roleMain and "main" or "alt", j = game.JobId, p = game.PlaceId, s = stateName() }
 if cfg.roleAlt then
 d.to = string.lower(trim(cfg.mainName))
 local f = RLY.myFind
@@ -1369,27 +1387,27 @@ end
 return d
 end
 local function ingest(ev)
-if type(ev) ~= "\116\097\098\108\101" or type(ev.id) ~= "\115\116\114\105\110\103" then return end
+if type(ev) ~= "table" or type(ev.id) ~= "string" then return end
 S.last = ev.id
-if ev.event ~= "\109\101\115\115\097\103\101" or type(ev.message) ~= "\115\116\114\105\110\103" then return end
+if ev.event ~= "message" or type(ev.message) ~= "string" then return end
 local t = tonumber(ev.time) or 0
 seeTime(t)
 local ok, m = pcall(function() return HttpService:JSONDecode(ev.message) end)
-if not (ok and type(m) == "\116\097\098\108\101" and m.v == 1 and type(m.n) == "\115\116\114\105\110\103" and RLY.nameOk(m.n)) then return end
+if not (ok and type(m) == "table" and m.v == 1 and type(m.n) == "string" and RLY.nameOk(m.n)) then return end
 local low = string.lower(m.n)
-if low == string.lower(lp.Name) or (m.r ~= "\109\097\105\110" and m.r ~= "\097\108\116") then return end
+if low == string.lower(lp.Name) or (m.r ~= "main" and m.r ~= "alt") then return end
 local prev = S.members[low]
 if not prev or t >= prev.t then
 S.members[low] = {
-name = m.n, role = m.r, to = type(m.to) == "\115\116\114\105\110\103" and m.to or "",
-job = type(m.j) == "\115\116\114\105\110\103" and m.j or "", state = tostring(m.s or ""), t = t,
+name = m.n, role = m.r, to = type(m.to) == "string" and m.to or "",
+job = type(m.j) == "string" and m.j or "", state = tostring(m.s or ""), t = t,
 }
 end
 local f = m.f
-if m.r == "\097\108\116" and type(f) == "\116\097\098\108\101" and type(f.id) == "\115\116\114\105\110\103" and #f.id <= 64 and type(f.job) == "\115\116\114\105\110\103"
+if m.r == "alt" and type(f) == "table" and type(f.id) == "string" and #f.id <= 64 and type(f.job) == "string"
 and #f.job <= 64 and not S.finds[f.id] then
-S.finds[f.id] = { id = f.id, kind = tostring(f.kind or "\115\112\114\111\117\116"), job = f.job, place = tonumber(f.place) or 0,
-from = m.n, to = type(m.to) == "\115\116\114\105\110\103" and m.to or "", t = t }
+S.finds[f.id] = { id = f.id, kind = tostring(f.kind or "sprout"), job = f.job, place = tonumber(f.place) or 0,
+from = m.n, to = type(m.to) == "string" and m.to or "", t = t }
 end
 end
 local function apply()
@@ -1401,19 +1419,19 @@ if sn - f.t > FIND_TTL + 60 then S.finds[id] = nil end
 end
 if cfg.roleAlt then
 local m = S.members[string.lower(trim(cfg.mainName))]
-if m and m.role == "\109\097\105\110" and m.job ~= "" then
+if m and m.role == "main" and m.job ~= "" then
 RLY.mainJob = m.job
 RLY.mainTs = now - math.max(0, sn - m.t)
 end
 elseif cfg.roleMain then
 local states = {}
 for _, a in ipairs(RLY.alts()) do
-local st = { online = false, text = "\079\102\102\108\105\110\101" }
+local st = { online = false, text = "Offline" }
 local m = S.members[a.key]
-if m and m.role == "\097\108\116" and m.to == myLow then
+if m and m.role == "alt" and m.to == myLow then
 if sn - m.t <= ONLINE_FOR then
 st.online = true
-st.text = m.state == "\105\100\108\101" and "\079\110\108\105\110\101\044\032\105\100\108\101" or "\079\110\108\105\110\101"
+st.text = m.state == "idle" and "Online, idle" or "Online"
 end
 end
 states[a.key] = st
@@ -1422,7 +1440,7 @@ for id, f in pairs(S.finds) do
 local age = sn - f.t
 local a = string.lower(f.from)
 if RLY.KIND[f.kind] and f.to == myLow and states[a] and age <= FIND_TTL then
-states[a].text = "\070\111\117\110\100\032" .. RLY.KIND[f.kind]
+states[a].text = "Found " .. RLY.KIND[f.kind]
 if not RLY.handled[id] and not RLY.pending[id] and f.place == game.PlaceId then
 RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind }
 end
@@ -1432,10 +1450,10 @@ RLY.states = states
 end
 end
 local function result(code)
-if code == 0 then RLY.net.text = "\082\101\108\097\121\032\117\110\114\101\097\099\104\097\098\108\101" return "\102\097\105\108" end
-if code == 429 then RLY.net.text = "\082\101\108\097\121\032\098\117\115\121" return "\108\105\109\105\116\101\100" end
-if code < 200 or code >= 300 then RLY.net.text = "\082\101\108\097\121\032\101\114\114\111\114\032" .. tostring(code) return "\102\097\105\108" end
-return "\111\107"
+if code == 0 then RLY.net.text = "Relay unreachable" return "fail" end
+if code == 429 then RLY.net.text = "Relay busy" return "limited" end
+if code < 200 or code >= 300 then RLY.net.text = "Relay error " .. tostring(code) return "fail" end
+return "ok"
 end
 local wsConn = nil
 task.spawn(function()
@@ -1443,8 +1461,8 @@ while not shuttingDown do
 if cfg.roleMain and not wsConn and RLY.room() and RLY.base() then
 local WS = WebSocket and WebSocket.connect
 if WS then
-local wsBase = string.gsub(RLY.base(), "\094\104\116\116\112\115\058\047\047", "\119\115\115\058\047\047")
-local ok, c = pcall(WS, wsBase .. "\047\102\114\111\115\116\104\111\112\045" .. RLY.room() .. "\047\119\115\063\115\105\110\099\101\061\051\109")
+local wsBase = string.gsub(RLY.base(), "^https://", "wss://")
+local ok, c = pcall(WS, wsBase .. "/frosthop-" .. RLY.room() .. "/ws?since=3m")
 if ok and c then
 wsConn = c
 pcall(function()
@@ -1463,40 +1481,40 @@ if wsConn then pcall(function() wsConn:Close() end) end
 end)
 local hbBusy = false
 local function readNow(base, topic)
-local url = base .. "\047" .. topic .. "\047\106\115\111\110\063\112\111\108\108\061\049\038\115\105\110\099\101\061" .. (S.last or "\051\109")
+local url = base .. "/" .. topic .. "/json?poll=1&since=" .. (S.last or "3m")
 local code, body = httpGet(url)
 if code >= 400 and code < 500 and code ~= 429 and S.last then S.last = nil end
 local r = result(code)
-if r ~= "\111\107" then return r end
-if type(body) == "\115\116\114\105\110\103" then
-for line in string.gmatch(body, "\091\094\013\010\093\043") do
+if r ~= "ok" then return r end
+if type(body) == "string" then
+for line in string.gmatch(body, "[^\r\n]+") do
 local okD, ev = pcall(function() return HttpService:JSONDecode(line) end)
 if okD then ingest(ev) end
 end
 end
 apply()
-return "\111\107"
+return "ok"
 end
 local function publishNow(base, topic)
 local f = RLY.myFind
 local okJ, json = pcall(function() return HttpService:JSONEncode(payload()) end)
-if not okJ then return "\102\097\105\108" end
+if not okJ then return "fail" end
 local r = result(httpPublish(base, topic, json))
-if r == "\111\107" and f then RLY.sentFind = f.id end
+if r == "ok" and f then RLY.sentFind = f.id end
 return r
 end
 function RLY.sync()
 local base, room = RLY.base(), RLY.room()
-if not base then RLY.net.ok = false RLY.net.text = "\078\111\032\114\101\108\097\121\032\085\082\076" return "\105\100\108\101" end
-if not room then RLY.net.ok = false RLY.net.text = "\078\111\032\114\111\111\109\032\107\101\121" return "\105\100\108\101" end
-if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "\083\101\116\032\109\097\105\110\032\117\115\101\114\110\097\109\101" return "\105\100\108\101" end
-local topic = "\102\114\111\115\116\104\111\112\045" .. room
+if not base then RLY.net.ok = false RLY.net.text = "No relay URL" return "idle" end
+if not room then RLY.net.ok = false RLY.net.text = "No room key" return "idle" end
+if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "Set main username" return "idle" end
+local topic = "frosthop-" .. room
 local clk = os.clock()
 if cfg.roleMain then
 if clk - S.lastPoll >= (wsConn and 10 or POLL_MAIN) * S.pace then
 S.lastPoll = clk
 local r = readNow(base, topic)
-if r ~= "\111\107" then RLY.net.ok = false return r end
+if r ~= "ok" then RLY.net.ok = false return r end
 else
 apply()
 end
@@ -1513,24 +1531,24 @@ else
 if RLY.kick or clk - S.lastHb >= HB * S.pace then
 RLY.kick = false
 local r = publishNow(base, topic)
-if r ~= "\111\107" then RLY.kick = (RLY.myFind ~= nil) RLY.net.ok = false return r end
+if r ~= "ok" then RLY.kick = (RLY.myFind ~= nil) RLY.net.ok = false return r end
 S.lastHb = clk
 S.lastPoll = -1e9
 end
 if clk - S.lastPoll >= POLL_ALT * S.pace then
 S.lastPoll = clk
 local r = readNow(base, topic)
-if r ~= "\111\107" then RLY.net.ok = false return r end
+if r ~= "ok" then RLY.net.ok = false return r end
 else
 apply()
 end
 end
 RLY.net.ok = true
-RLY.net.text = (cfg.roleMain and wsConn) and "\067\111\110\110\101\099\116\101\100\032\040\108\105\118\101\041" or "\067\111\110\110\101\099\116\101\100"
+RLY.net.text = (cfg.roleMain and wsConn) and "Connected (live)" or "Connected"
 RLY.net.lastOk = os.time()
-return "\111\107"
+return "ok"
 end
-function RLY.lcPath(low) return FOLDER .. "\047\108\099\095" .. (RLY.room() or "\120") .. "\095" .. low .. "\046\106\115\111\110" end
+function RLY.lcPath(low) return FOLDER .. "/lc_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
 function RLY.lcWrite()
 if not canFile or not RLY.ready() then return end
 local okJ, json = pcall(function() return HttpService:JSONEncode({ ts = os.time(), d = payload() }) end)
@@ -1539,7 +1557,7 @@ end
 function RLY.lcMainFresh()
 if not (canFile and cfg.roleAlt) then return false end
 local d = shJson(RLY.lcPath(string.lower(trim(cfg.mainName))))
-return d and type(d.ts) == "\110\117\109\098\101\114" and os.time() - d.ts <= 15 or false
+return d and type(d.ts) == "number" and os.time() - d.ts <= 15 or false
 end
 function RLY.lcRead()
 if not canFile or not RLY.ready() then return end
@@ -1553,12 +1571,12 @@ end
 local now = os.time()
 for _, low in ipairs(names) do
 local d = shJson(RLY.lcPath(low))
-if d and type(d.ts) == "\110\117\109\098\101\114" and type(d.d) == "\116\097\098\108\101" and now - d.ts <= 60 then
+if d and type(d.ts) == "number" and type(d.d) == "table" and now - d.ts <= 60 then
 if not srvNow() then S.srvRef, S.srvAt = now, now end
 local okM, msg = pcall(function() return HttpService:JSONEncode(d.d) end)
 if okM then
 local keep = S.last
-pcall(ingest, { id = "\108\111\099\097\108", event = "\109\101\115\115\097\103\101", message = msg, time = srvNow() - (now - d.ts) })
+pcall(ingest, { id = "local", event = "message", message = msg, time = srvNow() - (now - d.ts) })
 S.last = keep
 end
 end
@@ -1593,19 +1611,19 @@ local delay = cfg.roleMain and 0.1 or 1
 if cfg.roleMain or cfg.roleAlt then
 RLY.urgent = false
 local okC, res = pcall(RLY.sync)
-if not okC then res = "\102\097\105\108" end
-if res == "\111\107" or res == "\105\100\108\101" then
+if not okC then res = "fail" end
+if res == "ok" or res == "idle" then
 fails = 0
 S.okRuns = S.okRuns + 1
 if S.okRuns >= (cfg.roleMain and 150 or 30) and S.pace > 1 then S.pace = math.max(1, S.pace - 0.25) S.okRuns = 0 end
 else
 fails = fails + 1
 S.okRuns = 0
-if res == "\108\105\109\105\116\101\100" then S.pace = math.min(4, S.pace + 0.5) end
+if res == "limited" then S.pace = math.min(4, S.pace + 0.5) end
 delay = math.min(cfg.roleMain and 5 or 30, 2 ^ math.min(fails, 5)) + RLY.rng:NextNumber()
-RLY.net.text = RLY.net.text .. "\044\032\114\101\116\114\121\032\105\110\032" .. math.floor(delay) .. "\115"
+RLY.net.text = RLY.net.text .. ", retry in " .. math.floor(delay) .. "s"
 if os.time() - RLY.net.lastOk > ONLINE_FOR then RLY.states = {} end
-if cfg.roleAlt and res ~= "\108\105\109\105\116\101\100" and RLY.myFind and RLY.sentFind ~= RLY.myFind.id then delay = math.min(delay, 2) end
+if cfg.roleAlt and res ~= "limited" and RLY.myFind and RLY.sentFind ~= RLY.myFind.id then delay = math.min(delay, 2) end
 end
 end
 task.wait(0.1)
@@ -1639,18 +1657,18 @@ nextServer = nil
 if s and os.clock() - nextServerAt > 90 then s = nil end
 end
 if not s then
-setStatus("\070\105\110\100\105\110\103\032\097\032\115\101\114\118\101\114\046\046\046")
+setStatus("Finding a server...")
 s = pickServer()
-if not s and hopping and (tonumber(cfg.maxPing) or 0) <= 0 then s = { random = true, playing = "\097\110\121" } end
+if not s and hopping and (tonumber(cfg.maxPing) or 0) <= 0 then s = { random = true, playing = "any" } end
 end
 if s and hopping then
 if s.id then markSeen(s.id) end
 if s.fromAlt then
-setStatus("\074\111\105\110\105\110\103\032" .. tostring(s.fromAlt) .. "\039\115\032" .. tostring(RLY.KIND[s.kind] or "\102\105\110\100"))
+setStatus("Joining " .. tostring(s.fromAlt) .. "'s " .. tostring(RLY.KIND[s.kind] or "find"))
 cfg.followJob, cfg.followAt = s.id, os.time()
 saveCfg()
 else
-setStatus("\072\111\112\112\105\110\103\032\040" .. tostring(s.playing) .. "\032\112\108\097\121\101\114\115" .. (s.ping and ("\044\032" .. math.floor(s.ping) .. "\109\115") or "") .. "\041")
+setStatus("Hopping (" .. tostring(s.playing) .. " players" .. (s.ping and (", " .. math.floor(s.ping) .. "ms") or "") .. ")")
 end
 tpFailed = false
 tpBusy = false
@@ -1668,7 +1686,7 @@ s = f
 markSeen(s.id)
 cfg.followJob, cfg.followAt = s.id, os.time()
 saveCfg()
-setStatus("\074\111\105\110\105\110\103\032" .. tostring(s.fromAlt) .. "\039\115\032" .. tostring(RLY.KIND[s.kind] or "\102\105\110\100"))
+setStatus("Joining " .. tostring(s.fromAlt) .. "'s " .. tostring(RLY.KIND[s.kind] or "find"))
 tpFailed = false
 if not tpTo(s) then tpFailed = true end
 t0 = os.clock()
@@ -1678,7 +1696,7 @@ local force = tonumber(cfg.forceHop) or 2
 if force > 0 and e >= force then
 pcall(TeleportService.TeleportCancel, TeleportService)
 if s.fromAlt then nextServer, nextServerAt = s, os.clock() end
-setStatus("\072\111\112\032\116\111\111\107\032\111\118\101\114\032" .. force .. "\115\044\032\102\111\114\099\105\110\103\032\105\116")
+setStatus("Hop took over " .. force .. "s, forcing it")
 task.wait(0.1)
 break
 end
@@ -1690,30 +1708,18 @@ end
 task.wait(0.25)
 end
 elseif hopping then
-setStatus("\078\111\032\115\101\114\118\101\114\032\117\110\100\101\114\032" .. tostring(cfg.maxPing) .. "\109\115\032\121\101\116\044\032\114\101\102\114\101\115\104\105\110\103\046\046\046")
+setStatus("No server under " .. tostring(cfg.maxPing) .. "ms yet, refreshing...")
 task.wait(4)
 end
 end
 end)
 end
--- Main-side relay watcher: consume alt requests even when normal hopping is idle.
-task.spawn(function()
-    while not shuttingDown do
-        if cfg.roleMain and cfg.enabled and not hopping then
-            local ok, found = pcall(RLY.hasFind)
-            if ok and found then
-                pcall(hop)
-            end
-        end
-        task.wait(0.25)
-    end
-end)
 local runId = 0
 local function stopRun()
 runId = runId + 1
 hopping = false
 end
-local GuiService = game:GetService("\071\117\105\083\101\114\118\105\099\101")
+local GuiService = game:GetService("GuiService")
 local recovering = false
 local function recover(why)
 if recovering or shuttingDown or not cfg.enabled then return end
@@ -1721,8 +1727,8 @@ recovering = true
 tpBusy = false
 hopping = false
 runId = runId + 1
-local msg = string.sub(tostring(why or "\101\114\114\111\114"), 1, 40)
-setStatus("\067\111\110\110\101\099\116\105\111\110\032\112\114\111\098\108\101\109\032\040" .. msg .. "\041\044\032\114\101\106\111\105\110\105\110\103")
+local msg = string.sub(tostring(why or "error"), 1, 40)
+setStatus("Connection problem (" .. msg .. "), rejoining")
 saveCfg()
 saveRewards()
 task.spawn(function()
@@ -1737,10 +1743,10 @@ if ok then srv = res end
 end
 if srv then
 markSeen(srv.id)
-setStatus("\082\101\106\111\105\110\105\110\103\032\040\116\114\121\032" .. n .. "\041")
+setStatus("Rejoining (try " .. n .. ")")
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
 else
-setStatus("\082\101\106\111\105\110\105\110\103\032\097\110\121\032\115\101\114\118\101\114\032\040\116\114\121\032" .. n .. "\041")
+setStatus("Rejoining any server (try " .. n .. ")")
 pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
 end
 task.wait(n < 4 and 8 or 15)
@@ -1749,14 +1755,14 @@ end)
 end
 local function errorText()
 local ok, m = pcall(function() return GuiService:GetErrorMessage() end)
-if ok and type(m) == "\115\116\114\105\110\103" and m ~= "" then return m end
+if ok and type(m) == "string" and m ~= "" then return m end
 local ok2, up = pcall(function()
-local ov = game:GetService("\067\111\114\101\071\117\105").RobloxPromptGui.promptOverlay
+local ov = game:GetService("CoreGui").RobloxPromptGui.promptOverlay
 for _, c in ipairs(ov:GetChildren()) do
-if c.Name == "\069\114\114\111\114\080\114\111\109\112\116" and c:IsA("\071\117\105\079\098\106\101\099\116") and c.Visible and c.AbsoluteSize.X > 0 then
+if c.Name == "ErrorPrompt" and c:IsA("GuiObject") and c.Visible and c.AbsoluteSize.X > 0 then
 for _, d in ipairs(c:GetDescendants()) do
-if d:IsA("\084\101\120\116\076\097\098\101\108") and d.Visible and d.Name ~= "\069\114\114\111\114\084\105\116\108\101" then
-local txt = string.gsub(tostring(d.Text), "\037\115", "")
+if d:IsA("TextLabel") and d.Visible and d.Name ~= "ErrorTitle" then
+local txt = string.gsub(tostring(d.Text), "%s", "")
 if #txt > 3 then return d.Text end
 end
 end
@@ -1807,21 +1813,21 @@ runId = runId + 1
 local my = runId
 local function alive() return my == runId and cfg.enabled end
 task.spawn(function()
-setStatus("\076\111\097\100\105\110\103\032\115\101\114\118\101\114\046\046\046")
+setStatus("Loading server...")
 prefetch()
-workspace:WaitForChild("\077\111\110\115\116\101\114\115", 10)
+workspace:WaitForChild("Monsters", 10)
 do
 local t0 = os.clock()
 while alive() and os.clock() - t0 < 8 do
 local char = lp.Character
-local hrp = char and char:FindFirstChild("\072\117\109\097\110\111\105\100\082\111\111\116\080\097\114\116")
-if workspace:FindFirstChild("\077\111\110\115\116\101\114\115") and workspace:FindFirstChild("\070\108\111\119\101\114\090\111\110\101\115") and hrp then break end
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+if workspace:FindFirstChild("Monsters") and workspace:FindFirstChild("FlowerZones") and hrp then break end
 task.wait(0.2)
 end
 end
 if not alive() then return end
 while alive() and BOSS.onlyMondo() and not BOSS.window() do
-setStatus("\087\097\105\116\105\110\103\032\102\111\114\032\116\104\101\032\077\111\110\100\111\032\119\105\110\100\111\119\032\040" .. BOSS.untilText() .. "\041")
+setStatus("Waiting for the Mondo window (" .. BOSS.untilText() .. ")")
 task.wait(1)
 end
 if not alive() then return end
@@ -1832,12 +1838,12 @@ local r = scan()
 local followed = cfg.followJob ~= "" and cfg.followJob == game.JobId and os.time() - (tonumber(cfg.followAt) or 0) < 180
 if cfg.followJob ~= "" then cfg.followJob, cfg.followAt = "", 0 saveCfg() end
 local checkSecs = math.max(1, tonumber(cfg.checkTime) or 5)
-if followed then checkSecs = math.max(checkSecs, 5) setStatus("\073\110\032\116\104\101\032\097\108\116\039\115\032\115\101\114\118\101\114\044\032\108\111\111\107\105\110\103\032\102\111\114\032\116\104\101\032\102\105\110\100") end
+if followed then checkSecs = math.max(checkSecs, 5) setStatus("In the alt's server, looking for the find") end
 local deadline = os.clock() + checkSecs
 local badSeen = 0
 while alive() and not (r.vic or r.windy or r.spr or r.mondo or r.boss) and os.clock() < deadline do
 if cfg.roleMain and not followed and RLY.hasFind() then
-setStatus("\065\108\116\032\102\111\117\110\100\032\115\111\109\101\116\104\105\110\103\044\032\103\111\105\110\103\032\116\104\101\114\101")
+setStatus("Alt found something, going there")
 hop()
 return
 end
@@ -1846,20 +1852,20 @@ or (r.windyAny and not r.windyAny.ok and r.windyAny.certain and r.windyAny)
 if bad then
 badSeen = badSeen + 1
 if badSeen >= 2 then
-setStatus((r.vicAny and not r.vicAny.ok and "\086\105\099" or "\087\105\110\100\121") .. "\032\076\118\108\032" .. tostring(bad.lvl) .. "\032\100\111\101\115\110\039\116\032\102\105\116\032\040" .. tostring(bad.why) .. "\041\044\032\104\111\112\112\105\110\103")
+setStatus((r.vicAny and not r.vicAny.ok and "Vic" or "Windy") .. " Lvl " .. tostring(bad.lvl) .. " doesn't fit (" .. tostring(bad.why) .. "), hopping")
 hop()
 return
 end
 else
 badSeen = 0
 end
-setStatus("\067\104\101\099\107\105\110\103\032\115\101\114\118\101\114\032\040" .. math.ceil(deadline - os.clock()) .. "\115\041")
+setStatus("Checking server (" .. math.ceil(deadline - os.clock()) .. "s)")
 task.wait(cfg.roleMain and 0.2 or 0.5)
 r = scan()
 end
 if not alive() then return end
 if not (r.vic or r.windy or r.spr or r.mondo or r.boss) then
-setStatus("\078\111\116\104\105\110\103\032\104\101\114\101\044\032\104\111\112\112\105\110\103")
+setStatus("Nothing here, hopping")
 hop()
 return
 end
@@ -1871,7 +1877,7 @@ local lastWindyLvl = 0
 local reported, reportedAt = false, 0
 while alive() do
 if cfg.roleMain and RLY.hasFind() then
-setStatus("\065\108\116\032\102\111\117\110\100\032\115\111\109\101\116\104\105\110\103\044\032\103\111\105\110\103\032\116\104\101\114\101")
+setStatus("Alt found something, going there")
 hop()
 return
 end
@@ -1884,48 +1890,48 @@ cfg.session.vics = cfg.session.vics + 1
 cfg.stats.vics = cfg.stats.vics + 1
 if r.vic.gifted then cfg.session.gifted = cfg.session.gifted + 1 end
 saveCfg()
-sendHook((r.vic.gifted and "\071\105\102\116\101\100\032" or "") .. "\086\105\099\105\111\117\115\032\066\101\101\032\102\111\117\110\100",
-"\076\101\118\101\108\032" .. tostring(r.vic.lvl) .. "\032\097\116\032" .. tostring(r.vic.field), 0xE04848)
+sendHook((r.vic.gifted and "Gifted " or "") .. "Vicious Bee found",
+"Level " .. tostring(r.vic.lvl) .. " at " .. tostring(r.vic.field), 0xE04848)
 end
 if r.windy and not saw.windy then
 saw.windy = true
 cfg.session.windy = cfg.session.windy + 1
 cfg.stats.windy = cfg.stats.windy + 1
 saveCfg()
-sendHook("\087\105\110\100\121\032\066\101\101\032\102\111\117\110\100", "\076\101\118\101\108\032" .. tostring(r.windy.lvl) .. "\032\097\116\032" .. tostring(r.windy.field), 0x5CA8FF)
+sendHook("Windy Bee found", "Level " .. tostring(r.windy.lvl) .. " at " .. tostring(r.windy.field), 0x5CA8FF)
 end
 if r.spr and not saw.spr then
 saw.spr = true
 cfg.session.sprouts = cfg.session.sprouts + 1
 cfg.stats.sprouts = cfg.stats.sprouts + 1
 saveCfg()
-sendHook("\083\112\114\111\117\116\032\102\111\117\110\100", "\065\032\115\112\114\111\117\116\032\105\115\032\097\099\116\105\118\101\032\105\110\032\116\104\105\115\032\115\101\114\118\101\114", 0x50C878)
+sendHook("Sprout found", "A sprout is active in this server", 0x50C878)
 end
 if cfg.roleAlt and RLY.ready() then
 local tgt, tdet
-if r.vic then tgt, tdet = "\118\105\099", "\076\118\108\032" .. tostring(r.vic.lvl) .. "\032" .. tostring(r.vic.field or "")
-elseif r.windy then tgt, tdet = "\119\105\110\100\121", "\076\118\108\032" .. tostring(r.windy.lvl) .. "\032" .. tostring(r.windy.field or "")
-elseif r.spr then tgt, tdet = "\115\112\114\111\117\116", r.spr end
+if r.vic then tgt, tdet = "vic", "Lvl " .. tostring(r.vic.lvl) .. " " .. tostring(r.vic.field or "")
+elseif r.windy then tgt, tdet = "windy", "Lvl " .. tostring(r.windy.lvl) .. " " .. tostring(r.windy.field or "")
+elseif r.spr then tgt, tdet = "sprout", r.spr end
 if tgt and not reported then
 reported, reportedAt = true, now
 RLY.report(tgt, tdet)
 if cfg.altKeepHopping then
-setStatus("\083\101\110\100\105\110\103\032" .. RLY.KIND[tgt] .. "\032\116\111\032\116\104\101\032\109\097\105\110\046\046\046")
+setStatus("Sending " .. RLY.KIND[tgt] .. " to the main...")
 local tw = os.clock()
 while alive() and RLY.myFind and RLY.sentFind ~= RLY.myFind.id and os.clock() - tw < 15 do task.wait(0.1) end
 if not alive() then return end
 local delivered = RLY.myFind and RLY.sentFind == RLY.myFind.id
-setStatus(RLY.KIND[tgt] .. (delivered and "\032\115\101\110\116\032\116\111\032\116\104\101\032\109\097\105\110\044\032\104\111\112\112\105\110\103\032\111\110" or "\032\099\111\117\108\100\032\110\111\116\032\098\101\032\115\101\110\116\044\032\104\111\112\112\105\110\103\032\111\110"))
+setStatus(RLY.KIND[tgt] .. (delivered and " sent to the main, hopping on" or " could not be sent, hopping on"))
 hop()
 return
 end
 elseif tgt and reported and not cfg.altKeepHopping then
 if RLY.mainHere() then
-setStatus("\077\097\105\110\032\097\114\114\105\118\101\100\044\032\104\111\112\112\105\110\103")
+setStatus("Main arrived, hopping")
 hop()
 return
 elseif now - reportedAt > RLY.WAIT_MAIN then
-setStatus("\077\097\105\110\032\100\105\100\032\110\111\116\032\099\111\109\101\044\032\104\111\112\112\105\110\103")
+setStatus("Main did not come, hopping")
 hop()
 return
 end
@@ -1939,16 +1945,16 @@ saw.boss = true
 cfg.session.bosses = (cfg.session.bosses or 0) + 1
 cfg.stats.bosses = (cfg.stats.bosses or 0) + 1
 saveCfg()
-sendHook(r.boss.name .. (r.boss.alive and "\032\102\111\117\110\100" or "\032\099\097\110\032\098\101\032\115\112\097\119\110\101\100"), "\066\111\115\115\032\115\101\114\118\101\114", 0xF2994A)
+sendHook(r.boss.name .. (r.boss.alive and " found" or " can be spawned"), "Boss server", 0xF2994A)
 end
 if r.mondo and not saw.mondo then
 saw.mondo = true
 cfg.session.mondo = cfg.session.mondo + 1
 cfg.stats.mondo = cfg.stats.mondo + 1
 saveCfg()
-sendHook("\077\111\110\100\111\032\067\104\105\099\107\032\102\111\117\110\100", "\077\111\110\100\111\032\067\104\105\099\107\032\097\116\032" .. tostring(r.mondo.field), 0xF2C94C)
+sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
 end
-for _, key in ipairs({ "\118\105\099", "\119\105\110\100\121", "\115\112\114", "\109\111\110\100\111", "\098\111\115\115" }) do
+for _, key in ipairs({ "vic", "windy", "spr", "mondo", "boss" }) do
 if r[key] then
 goneAt[key] = nil
 elseif was[key] then
@@ -1959,20 +1965,20 @@ end
 if r.vic or r.windy or r.spr or r.mondo or r.boss then
 local parts = {}
 if r.vic then
-parts[#parts + 1] = (r.vic.gifted and "\071\105\102\116\101\100\032" or "") .. "\086\105\099\032\076\118\108\032" .. tostring(r.vic.lvl) .. "\032\064\032" .. tostring(r.vic.field)
+parts[#parts + 1] = (r.vic.gifted and "Gifted " or "") .. "Vic Lvl " .. tostring(r.vic.lvl) .. " @ " .. tostring(r.vic.field)
 end
-if r.windy then parts[#parts + 1] = "\087\105\110\100\121\032\076\118\108\032" .. tostring(r.windy.lvl) end
-if r.spr then parts[#parts + 1] = "\083\112\114\111\117\116\032\040" .. tostring(r.spr) .. "\041" end
-if r.mondo then parts[#parts + 1] = "\077\111\110\100\111\032\067\104\105\099\107\032\064\032" .. tostring(r.mondo.field) end
-if r.boss then parts[#parts + 1] = r.boss.name .. (r.boss.alive and "\032\040\097\108\105\118\101\041" or "\032\040\099\097\110\032\115\112\097\119\110\041") end
-setStatus("\083\116\097\121\105\110\103\058\032" .. table.concat(parts, "\032\043\032"))
+if r.windy then parts[#parts + 1] = "Windy Lvl " .. tostring(r.windy.lvl) end
+if r.spr then parts[#parts + 1] = "Sprout (" .. tostring(r.spr) .. ")" end
+if r.mondo then parts[#parts + 1] = "Mondo Chick @ " .. tostring(r.mondo.field) end
+if r.boss then parts[#parts + 1] = r.boss.name .. (r.boss.alive and " (alive)" or " (can spawn)") end
+setStatus("Staying: " .. table.concat(parts, " + "))
 if now - stayStart > cfg.maxStay then
-setStatus("\077\097\120\032\115\116\097\121\032\114\101\097\099\104\101\100\044\032\104\111\112\112\105\110\103")
+setStatus("Max stay reached, hopping")
 hop()
 return
 end
 elseif cfg.dontHop then
-setStatus("\084\097\114\103\101\116\115\032\103\111\110\101\032\040\104\111\112\032\100\105\115\097\098\108\101\100\041")
+setStatus("Targets gone (hop disabled)")
 else
 local lastGone = math.max(goneAt.vic or 0, goneAt.windy or 0, goneAt.spr or 0, goneAt.mondo or 0, goneAt.boss or 0)
 local wait = 0
@@ -1986,16 +1992,16 @@ if saw.mondo then wait = math.max(wait, cfg.mondoWait) end
 if saw.boss then wait = math.max(wait, cfg.bossWait) end
 local remain = (lastGone + wait) - now
 if remain <= 0 then
-setStatus("\068\111\110\101\044\032\104\111\112\112\105\110\103")
+setStatus("Done, hopping")
 hop()
 return
 end
 if windyBelowMax and not saw.spr then
-setStatus("\087\105\110\100\121\032\076\118\108\032" .. lastWindyLvl .. "\032\107\105\108\108\101\100\044\032\119\097\105\116\105\110\103\032\102\111\114\032\110\101\120\116\032\108\101\118\101\108\058\032" .. math.ceil(remain) .. "\115")
+setStatus("Windy Lvl " .. lastWindyLvl .. " killed, waiting for next level: " .. math.ceil(remain) .. "s")
 elseif saw.spr or saw.windy or saw.mondo or saw.boss then
-setStatus("\076\111\111\116\032\119\097\105\116\058\032" .. math.ceil(remain) .. "\115")
+setStatus("Loot wait: " .. math.ceil(remain) .. "s")
 else
-setStatus("\065\110\116\105\045\107\105\099\107\032\119\097\105\116\058\032" .. math.ceil(remain) .. "\115")
+setStatus("Anti-kick wait: " .. math.ceil(remain) .. "s")
 end
 end
 task.wait(0.25)
@@ -2017,27 +2023,27 @@ if v then
 startRun()
 else
 stopRun()
-setStatus("\083\116\111\112\112\101\100")
+setStatus("Stopped")
 end
 end
 local C
 do
 local function hex(h)
-h = (string.gsub(h, "\035", ""))
+h = (string.gsub(h, "#", ""))
 return Color3.fromRGB(tonumber(string.sub(h, 1, 2), 16), tonumber(string.sub(h, 3, 4), 16), tonumber(string.sub(h, 5, 6), 16))
 end
 C = {
-bg = hex("\035\048\056\048\068\049\056"),
-side = hex("\035\048\066\049\050\050\048"),
-card = hex("\035\049\049\049\068\050\068"),
-sel = hex("\035\049\065\051\052\053\050"),
-line = hex("\035\050\066\052\057\054\056"),
-acc = hex("\035\054\057\068\057\070\070"),
-text = hex("\035\069\053\070\056\070\070"),
-dim = hex("\035\057\049\065\053\067\050"),
-faint = hex("\035\053\067\055\050\057\049"),
-deep = hex("\035\048\065\049\052\050\052"),
-ice = hex("\035\066\068\069\066\070\070"),
+bg = hex("#080D18"),
+side = hex("#0B1220"),
+card = hex("#111D2D"),
+sel = hex("#1A3452"),
+line = hex("#2B4968"),
+acc = hex("#69D9FF"),
+text = hex("#E5F8FF"),
+dim = hex("#91A5C2"),
+faint = hex("#5C7291"),
+deep = hex("#0A1424"),
+ice = hex("#BDEBFF"),
 }
 C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
 end
@@ -2051,7 +2057,7 @@ t:Play()
 return t
 end
 local function hoverFx(b, base, st)
-local function cur() return type(base) == "\102\117\110\099\116\105\111\110" and base() or base end
+local function cur() return type(base) == "function" and base() or base end
 b.MouseEnter:Connect(function()
 local c = cur()
 local target = (c.R + c.G + c.B > 1.5) and C.text or C.acc
@@ -2064,7 +2070,7 @@ if st then tween(st, { Color = C.line }) end
 end)
 end
 local function pressFx(b)
-local sc = Instance.new("\085\073\083\099\097\108\101")
+local sc = Instance.new("UIScale")
 sc.Parent = b
 b.MouseButton1Down:Connect(function() tween(sc, { Scale = 0.96 }) end)
 b.MouseButton1Up:Connect(function() tween(sc, { Scale = 1 }) end)
@@ -2077,31 +2083,31 @@ if parent then o.Parent = parent end
 return o
 end
 local function round(o, r)
-new("\085\073\067\111\114\110\101\114", { CornerRadius = type(r) == "\110\117\109\098\101\114" and UDim.new(0, r) or r }, o)
+new("UICorner", { CornerRadius = type(r) == "number" and UDim.new(0, r) or r }, o)
 end
 local function stroke(o, color, thick, transp)
-return new("\085\073\083\116\114\111\107\101", {
+return new("UIStroke", {
 Color = color, Thickness = thick or 1, Transparency = transp or 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 }, o)
 end
 local function pad(o, t, r, b, l)
-new("\085\073\080\097\100\100\105\110\103", {
+new("UIPadding", {
 PaddingTop = UDim.new(0, t), PaddingRight = UDim.new(0, r),
 PaddingBottom = UDim.new(0, b), PaddingLeft = UDim.new(0, l),
 }, o)
 end
 local function listLayout(o, gap)
-return new("\085\073\076\105\115\116\076\097\121\111\117\116", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 0) }, o)
+return new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 0) }, o)
 end
 local function glow(parent, radius, thick, transp, color)
-local g = new("\070\114\097\109\101", {
-Name = "\071\108\111\119", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = parent.ZIndex,
+local g = new("Frame", {
+Name = "Glow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = parent.ZIndex,
 }, parent)
 round(g, radius)
 local s = stroke(g, color or C.acc, thick, transp)
 return g, s
 end
-local orders = setmetatable({}, { __mode = "\107" })
+local orders = setmetatable({}, { __mode = "k" })
 local function nextOrder(p)
 orders[p] = (orders[p] or 0) + 1
 return orders[p]
@@ -2112,19 +2118,19 @@ BackgroundTransparency = 1, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSi
 TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
 }
 for k, v in pairs(props) do d[k] = v end
-return new("\084\101\120\116\076\097\098\101\108", d, parent)
+return new("TextLabel", d, parent)
 end
 local function fmt(n)
 n = math.floor(tonumber(n) or 0)
-local s = tostring(n):reverse():gsub("\040\037\100\037\100\037\100\041", "\037\049\044"):reverse()
-return (string.gsub(s, "\094\044", ""))
+local s = tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+return (string.gsub(s, "^,", ""))
 end
 local function fmtTime(sec)
 sec = math.floor(sec)
 local h, m, s = math.floor(sec / 3600), math.floor(sec % 3600 / 60), sec % 60
-if h > 0 then return string.format("\037\100\104\032\037\100\109\032\037\100\115", h, m, s) end
-if m > 0 then return string.format("\037\100\109\032\037\100\115", m, s) end
-return s .. "\115"
+if h > 0 then return string.format("%dh %dm %ds", h, m, s) end
+if m > 0 then return string.format("%dm %ds", m, s) end
+return s .. "s"
 end
 local live = {}
 local function buildCrystal(root, S, lite, z)
@@ -2132,7 +2138,7 @@ z = z or 1
 local parts = {}
 local c = S / 2
 local function part(w, h, x, y, rot, color, tr, zi, circle)
-local f = Instance.new("\070\114\097\109\101")
+local f = Instance.new("Frame")
 f.AnchorPoint = Vector2.new(0.5, 0.5)
 f.Position = UDim2.fromOffset(x, y)
 f.Size = UDim2.fromOffset(w, h)
@@ -2142,7 +2148,7 @@ f.BackgroundTransparency = tr
 f.BorderSizePixel = 0
 f.ZIndex = zi
 if circle then
-local u = Instance.new("\085\073\067\111\114\110\101\114")
+local u = Instance.new("UICorner")
 u.CornerRadius = UDim.new(1, 0)
 u.Parent = f
 end
@@ -2173,14 +2179,14 @@ local function makeLogoBox(parent, size, props, class)
 props.Size = UDim2.fromOffset(size, size)
 props.BackgroundColor3 = C.sel
 props.BorderSizePixel = 0
-local box = new(class or "\070\114\097\109\101", props, parent)
+local box = new(class or "Frame", props, parent)
 local r = math.floor(size * 0.3)
 round(box, r)
 stroke(box, C.acc, 1, 0.45)
 glow(box, r, 5, 0.87)
 local inner = math.floor(size * 0.72)
-local crystalRoot = new("\070\114\097\109\101", {
-Name = "\070\114\111\115\116\072\111\112\067\114\121\115\116\097\108",
+local crystalRoot = new("Frame", {
+Name = "FrostHopCrystal",
 AnchorPoint = Vector2.new(0.5, 0.5),
 Position = UDim2.fromScale(0.5, 0.5),
 Size = UDim2.fromOffset(inner, inner),
@@ -2195,15 +2201,15 @@ local W, H, SIDE, HEAD = 540, 360, 150, 66
 local guiParent
 pcall(function() guiParent = (gethui and gethui()) end)
 if not guiParent then
-local ok, cg = pcall(function() return game:GetService("\067\111\114\101\071\117\105") end)
-guiParent = ok and cg or lp:WaitForChild("\080\108\097\121\101\114\071\117\105")
+local ok, cg = pcall(function() return game:GetService("CoreGui") end)
+guiParent = ok and cg or lp:WaitForChild("PlayerGui")
 end
 pcall(function()
-local stale = guiParent:FindFirstChild("\070\114\111\115\116\072\111\112\095\085\073\095\120\055\113")
+local stale = guiParent:FindFirstChild("FrostHop_UI_x7q")
 if stale then stale:Destroy() end
 end)
-local gui = new("\083\099\114\101\101\110\071\117\105", {
-Name = "\070\114\111\115\116\072\111\112\095\085\073\095\120\055\113", ResetOnSpawn = false, DisplayOrder = 999, IgnoreGuiInset = false,
+local gui = new("ScreenGui", {
+Name = "FrostHop_UI_x7q", ResetOnSpawn = false, DisplayOrder = 999, IgnoreGuiInset = false,
 ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, guiParent)
 local function viewport()
@@ -2212,15 +2218,15 @@ if s.X > 0 and s.Y > 0 then return s end
 local cam = workspace.CurrentCamera
 return cam and cam.ViewportSize or Vector2.new(800, 400)
 end
-local main = new("\070\114\097\109\101", {
+local main = new("Frame", {
 Size = UDim2.new(0, W, 0, H), Position = UDim2.fromOffset(0, 0),
 BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = true,
 }, gui)
 round(main, 20)
 local mainStroke = stroke(main, C.line, 1, 0)
-local uiScale = new("\085\073\083\099\097\108\101", {}, main)
+local uiScale = new("UIScale", {}, main)
 do
-local shimmer = new("\085\073\071\114\097\100\105\101\110\116", {
+local shimmer = new("UIGradient", {
 Color = ColorSequence.new({
 ColorSequenceKeypoint.new(0, C.line),
 ColorSequenceKeypoint.new(0.5, C.acc:Lerp(C.line, 0.2)),
@@ -2231,15 +2237,15 @@ Rotation = 30, Offset = Vector2.new(-1, 0),
 TweenService:Create(shimmer, TweenInfo.new(5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, 1),
 { Offset = Vector2.new(1, 0) }):Play()
 end
-local snow = new("\070\114\097\109\101", {
-Name = "\083\110\111\119", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
+local snow = new("Frame", {
+Name = "Snow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
 }, main)
 if cfg.bgSnow then
 for _ = 1, 9 do
 local sz = math.random(2, 4)
 local x = math.random(5, 95) / 100
 local dur = 9 + math.random() * 8
-local f = new("\070\114\097\109\101", {
+local f = new("Frame", {
 Size = UDim2.fromOffset(sz, sz), Position = UDim2.new(x, 0, 0, -6), Rotation = 45, BackgroundColor3 = C.ice,
 BackgroundTransparency = 0.86 + math.random() * 0.08, BorderSizePixel = 0, ZIndex = 0,
 }, snow)
@@ -2258,13 +2264,13 @@ local x = math.clamp(f.Position.X.Offset, 0, math.max(0, vp.X - w * s))
 local y = math.clamp(f.Position.Y.Offset, 0, math.max(0, vp.Y - h * s))
 f.Position = UDim2.fromOffset(x, y)
 end
-local veil = new("\070\114\097\109\101", {
-Name = "\086\101\105\108", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.bg, BackgroundTransparency = 1, BorderSizePixel = 0,
+local veil = new("Frame", {
+Name = "Veil", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.bg, BackgroundTransparency = 1, BorderSizePixel = 0,
 ZIndex = 50, Visible = false,
 }, main)
 do
-local fx = new("\070\114\097\109\101", {
-Name = "\070\114\111\115\116\070\088", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+local fx = new("Frame", {
+Name = "FrostFX", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
 ClipsDescendants = true, ZIndex = 60, Active = false,
 }, main)
 local P_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -2274,10 +2280,10 @@ local canvasOk = true
 local function newParticleRoot(size)
 local root
 if canvasOk then
-local ok, inst = pcall(Instance.new, "\067\097\110\118\097\115\071\114\111\117\112")
+local ok, inst = pcall(Instance.new, "CanvasGroup")
 if ok and inst then root = inst else canvasOk = false end
 end
-root = root or Instance.new("\070\114\097\109\101")
+root = root or Instance.new("Frame")
 root.BackgroundTransparency = 1
 root.BorderSizePixel = 0
 root.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2303,7 +2309,7 @@ local props = {
 Position = UDim2.fromOffset(px + math.cos(ang) * dist, py + math.sin(ang) * dist),
 Rotation = rot0 + math.random(-160, 160),
 }
-if root:IsA("\067\097\110\118\097\115\071\114\111\117\112") then
+if root:IsA("CanvasGroup") then
 props.GroupTransparency = 1
 else
 for _, p in ipairs(parts) do
@@ -2338,8 +2344,8 @@ end)
 end
 local square = makeLogoBox(gui, 46, {
 Position = UDim2.fromOffset(16, 120), Text = "", AutoButtonColor = false, Visible = false, ZIndex = 2,
-}, "\084\101\120\116\066\117\116\116\111\110")
-local sqScale = new("\085\073\083\099\097\108\101", {}, square)
+}, "TextButton")
+local sqScale = new("UIScale", {}, square)
 local function placeInitial()
 fitScale()
 local vp = viewport()
@@ -2354,7 +2360,7 @@ square.Position = UDim2.fromOffset(sx, sy)
 clampFrame(square, 46, 46, 1)
 end
 placeInitial()
-conns[#conns + 1] = gui:GetPropertyChangedSignal("\065\098\115\111\108\117\116\101\083\105\122\101"):Connect(function()
+conns[#conns + 1] = gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 fitScale()
 clampFrame(main, W, H, uiScale.Scale)
 clampFrame(square, 46, 46, 1)
@@ -2405,8 +2411,8 @@ local ww, wh = W * sc, H * sc
 local ex, ey = square.Position.X.Offset + 23, square.Position.Y.Offset + 23
 local FL = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 pcall(function()
-local layer = new("\070\114\097\109\101", {
-Name = "\070\114\111\115\116\070\108\097\107\101\115", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+local layer = new("Frame", {
+Name = "FrostFlakes", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
 ZIndex = 100, Active = false,
 }, gui)
 local canvas = true
@@ -2414,10 +2420,10 @@ for _ = 1, 14 do
 local size = math.random(8, 13)
 local root
 if canvas then
-local okC, inst = pcall(Instance.new, "\067\097\110\118\097\115\071\114\111\117\112")
+local okC, inst = pcall(Instance.new, "CanvasGroup")
 if okC and inst then root = inst else canvas = false end
 end
-root = root or Instance.new("\070\114\097\109\101")
+root = root or Instance.new("Frame")
 root.BackgroundTransparency = 1
 root.BorderSizePixel = 0
 root.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2430,7 +2436,7 @@ local props = {
 Position = UDim2.fromOffset(ex + (math.random() - 0.5) * 10, ey + (math.random() - 0.5) * 10),
 Rotation = root.Rotation + math.random(-200, 200),
 }
-if root:IsA("\067\097\110\118\097\115\071\114\111\117\112") then
+if root:IsA("CanvasGroup") then
 props.GroupTransparency = 1
 else
 for _, p in ipairs(parts) do tween(p, { BackgroundTransparency = 1 }, FL) end
@@ -2469,15 +2475,15 @@ if not cfg.collapsed then veil.Visible = false end
 end)
 end
 end
-local sidebar = new("\070\114\097\109\101", { Size = UDim2.new(0, SIDE, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, main)
+local sidebar = new("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, main)
 round(sidebar, 20)
-new("\070\114\097\109\101", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
-new("\070\114\097\109\101", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
+new("Frame", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
+new("Frame", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
 makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
 local displayName = (lp.DisplayName and lp.DisplayName ~= "") and lp.DisplayName or lp.Name
 lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
 lbl(sidebar, { Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
-local sideList = new("\083\099\114\111\108\108\105\110\103\070\114\097\109\101", {
+local sideList = new("ScrollingFrame", {
 Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72), BackgroundTransparency = 1, BorderSizePixel = 0,
 ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
 ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 3,
@@ -2491,17 +2497,17 @@ TextColor3 = C.faint, LayoutOrder = nextOrder(sideList), TextYAlignment = Enum.T
 })
 pad(l, 0, 0, 3, 6)
 end
-local header = new("\070\114\097\109\101", {
+local header = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, 0), Size = UDim2.new(1, -SIDE, 0, HEAD), BackgroundTransparency = 1,
 }, main)
-local pageTitle = lbl(header, { Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "\077\097\105\110", Font = Enum.Font.GothamBold, TextSize = 21 })
+local pageTitle = lbl(header, { Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "Main", Font = Enum.Font.GothamBold, TextSize = 21 })
 local pageSub = lbl(header, { Position = UDim2.new(0, 18, 0, 38), Size = UDim2.new(1, -170, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
-local body = new("\070\114\097\109\101", {
+local body = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, HEAD), Size = UDim2.new(1, -SIDE, 1, -HEAD), BackgroundTransparency = 1, ClipsDescendants = true,
 }, main)
 do
 local function headerButton(text, size, x, fontSize)
-local b = new("\084\101\120\116\066\117\116\116\111\110", {
+local b = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0, 32), Size = UDim2.new(0, 26, 0, 26),
 BackgroundTransparency = 1, Text = text, Font = Enum.Font.GothamMedium, TextSize = fontSize, TextColor3 = C.dim, AutoButtonColor = false,
 }, header)
@@ -2509,9 +2515,9 @@ b.MouseEnter:Connect(function() tween(b, { TextColor3 = C.acc }) end)
 b.MouseLeave:Connect(function() tween(b, { TextColor3 = C.dim }) end)
 return b
 end
-local btnClose = headerButton("\195\151", 26, -10, 26)
-local btnDrag = headerButton("\226\128\148", 26, -40, 15)
-local pill = new("\070\114\097\109\101", {
+local btnClose = headerButton("Ã", 26, -10, 26)
+local btnDrag = headerButton("â", 26, -40, 15)
+local pill = new("Frame", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -72, 0, 32), Size = UDim2.new(0, 64, 0, 24),
 BackgroundColor3 = C.pill, BorderSizePixel = 0,
 }, header)
@@ -2520,7 +2526,7 @@ stroke(pill, C.line, 1, 0.3)
 lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local dotsHandle = lbl(main, {
 AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
-Text = "\226\128\162\032\226\128\162\032\226\128\162", TextSize = 10, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, Active = true,
+Text = "â¢ â¢ â¢", TextSize = 10, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, Active = true,
 })
 local function savePos()
 cfg.win.x = main.Position.X.Offset
@@ -2546,31 +2552,31 @@ do
 local ICON_IMG = { Main = 98755624629571, Vichop = 83626408925438, Sprouts = 100091687832508, Windy = 114551690399915,
 Bosses = 127843403295538, Planters = 72934574245145 }
 local ICON_DRAW = {
-Settings = { { "\099", 12, 12, 6 }, { "\099", 12, 12, 2.4 },
-{ "\108", 18, 12, 21, 12 }, { "\108", 16.2, 16.2, 18.4, 18.4 }, { "\108", 12, 18, 12, 21 }, { "\108", 7.8, 16.2, 5.6, 18.4 },
-{ "\108", 6, 12, 3, 12 }, { "\108", 7.8, 7.8, 5.6, 5.6 }, { "\108", 12, 6, 12, 3 }, { "\108", 16.2, 7.8, 18.4, 5.6 } },
-Main = { { "\108", 4, 11, 12, 5 }, { "\108", 12, 5, 20, 11 }, { "\108", 5, 10, 5, 20 }, { "\108", 19, 10, 19, 20 },
-{ "\108", 5, 20, 19, 20 }, { "\108", 10, 20, 10, 15 }, { "\108", 14, 20, 14, 15 }, { "\108", 10, 15, 14, 15 } },
-Vichop = { { "\108", 12, 3, 15, 13 }, { "\108", 15, 13, 12, 21 }, { "\108", 12, 21, 9, 13 }, { "\108", 9, 13, 12, 3 } },
-Sprouts = { { "\108", 12, 21, 12, 11 }, { "\111", 7.6, 8.2, 9.5, 5.2, 35 }, { "\111", 16.4, 6.6, 9.5, 5.2, -35 } },
-Windy = { { "\108", 3, 8, 13, 8 }, { "\108", 3, 12, 17, 12 }, { "\108", 3, 16, 10, 16 }, { "\099", 15.5, 6, 2.3 }, { "\099", 19, 14.2, 2.3 } },
-Bosses = { { "\108", 4, 18, 4, 8 }, { "\108", 4, 8, 9, 13 }, { "\108", 9, 13, 12, 6 }, { "\108", 12, 6, 15, 13 }, { "\108", 15, 13, 20, 8 },
-{ "\108", 20, 8, 20, 18 }, { "\108", 4, 18, 20, 18 } },
-Planters = { { "\108", 6, 12, 18, 12 }, { "\108", 6, 12, 8, 20 }, { "\108", 18, 12, 16, 20 }, { "\108", 8, 20, 16, 20 },
-{ "\108", 12, 12, 12, 7 }, { "\099", 12, 5, 2.6 } },
+Settings = { { "c", 12, 12, 6 }, { "c", 12, 12, 2.4 },
+{ "l", 18, 12, 21, 12 }, { "l", 16.2, 16.2, 18.4, 18.4 }, { "l", 12, 18, 12, 21 }, { "l", 7.8, 16.2, 5.6, 18.4 },
+{ "l", 6, 12, 3, 12 }, { "l", 7.8, 7.8, 5.6, 5.6 }, { "l", 12, 6, 12, 3 }, { "l", 16.2, 7.8, 18.4, 5.6 } },
+Main = { { "l", 4, 11, 12, 5 }, { "l", 12, 5, 20, 11 }, { "l", 5, 10, 5, 20 }, { "l", 19, 10, 19, 20 },
+{ "l", 5, 20, 19, 20 }, { "l", 10, 20, 10, 15 }, { "l", 14, 20, 14, 15 }, { "l", 10, 15, 14, 15 } },
+Vichop = { { "l", 12, 3, 15, 13 }, { "l", 15, 13, 12, 21 }, { "l", 12, 21, 9, 13 }, { "l", 9, 13, 12, 3 } },
+Sprouts = { { "l", 12, 21, 12, 11 }, { "o", 7.6, 8.2, 9.5, 5.2, 35 }, { "o", 16.4, 6.6, 9.5, 5.2, -35 } },
+Windy = { { "l", 3, 8, 13, 8 }, { "l", 3, 12, 17, 12 }, { "l", 3, 16, 10, 16 }, { "c", 15.5, 6, 2.3 }, { "c", 19, 14.2, 2.3 } },
+Bosses = { { "l", 4, 18, 4, 8 }, { "l", 4, 8, 9, 13 }, { "l", 9, 13, 12, 6 }, { "l", 12, 6, 15, 13 }, { "l", 15, 13, 20, 8 },
+{ "l", 20, 8, 20, 18 }, { "l", 4, 18, 20, 18 } },
+Planters = { { "l", 6, 12, 18, 12 }, { "l", 6, 12, 8, 20 }, { "l", 18, 12, 16, 20 }, { "l", 8, 20, 16, 20 },
+{ "l", 12, 12, 12, 7 }, { "c", 12, 5, 2.6 } },
 }
 local function drawIcon(parent, key, color)
-local box = new("\070\114\097\109\101", {
-Name = "\068\114\097\119\110\073\099\111\110", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
+local box = new("Frame", {
+Name = "DrawnIcon", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
 Size = UDim2.fromOffset(20, 20), ZIndex = 4,
 }, parent)
 local parts = {}
 local k = 20 / 24
 for _, t in ipairs(ICON_DRAW[key] or {}) do
-if t[1] == "\108" then
+if t[1] == "l" then
 local x1, y1, x2, y2 = t[2] * k, t[3] * k, t[4] * k, t[5] * k
 local dx, dy = x2 - x1, y2 - y1
-local f = new("\070\114\097\109\101", {
+local f = new("Frame", {
 AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2),
 Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1.6, 1.6), Rotation = math.deg(math.atan2(dy, dx)),
 BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 4,
@@ -2579,17 +2585,17 @@ round(f, UDim.new(1, 0))
 parts[#parts + 1] = { frame = f }
 else
 local w, h, rot
-if t[1] == "\099" then
+if t[1] == "c" then
 w, h, rot = t[4] * 2 * k, t[4] * 2 * k, 0
 else
 w, h, rot = t[4] * k, t[5] * k, t[6]
 end
-local f = new("\070\114\097\109\101", {
+local f = new("Frame", {
 AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(t[2] * k, t[3] * k), Size = UDim2.fromOffset(w, h),
 Rotation = rot, BackgroundTransparency = 1, ZIndex = 4,
 }, box)
 round(f, UDim.new(1, 0))
-parts[#parts + 1] = { stroke = new("\085\073\083\116\114\111\107\101", { Color = color, Thickness = 1.6 }, f) }
+parts[#parts + 1] = { stroke = new("UIStroke", { Color = color, Thickness = 1.6 }, f) }
 end
 end
 return parts
@@ -2600,8 +2606,8 @@ for _, p in ipairs(t.parts or {}) do
 if p.stroke then tween(p.stroke, { Color = color }) else tween(p.frame, { BackgroundColor3 = color }) end
 end
 end
-local hl = new("\070\114\097\109\101", {
-Name = "\084\097\098\072\105\103\104\108\105\103\104\116", BackgroundColor3 = C.sel, BorderSizePixel = 0, ZIndex = 2, Visible = false,
+local hl = new("Frame", {
+Name = "TabHighlight", BackgroundColor3 = C.sel, BorderSizePixel = 0, ZIndex = 2, Visible = false,
 Size = UDim2.fromOffset(100, 36),
 }, sidebar)
 round(hl, 12)
@@ -2643,8 +2649,8 @@ if p2 then return apply(p2, s2) end
 end
 end)
 end
-sideList:GetPropertyChangedSignal("\067\097\110\118\097\115\080\111\115\105\116\105\111\110"):Connect(function() HL.move(HL.target, false) end)
-main:GetPropertyChangedSignal("\086\105\115\105\098\108\101"):Connect(function()
+sideList:GetPropertyChangedSignal("CanvasPosition"):Connect(function() HL.move(HL.target, false) end)
+main:GetPropertyChangedSignal("Visible"):Connect(function()
 if main.Visible and HL.target then task.defer(HL.move, HL.target, false) end
 end)
 selectTab = function(name)
@@ -2663,7 +2669,7 @@ if show and currentTab ~= name then
 pages[n].Position = UDim2.new(0, 0, 0, 10)
 w.Visible = true
 tween(pages[n], { Position = UDim2.new(0, 0, 0, 0) }, TI_SLOW)
-if w:IsA("\067\097\110\118\097\115\071\114\111\117\112") then
+if w:IsA("CanvasGroup") then
 w.GroupTransparency = 1
 tween(w, { GroupTransparency = 0 }, TI_SLOW)
 end
@@ -2681,19 +2687,19 @@ end
 end
 addTab = function(name, iconKey, subtitle)
 pageInfo[name] = subtitle
-local b = new("\084\101\120\116\066\117\116\116\111\110", {
+local b = new("TextButton", {
 Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0,
 LayoutOrder = nextOrder(sideList), ZIndex = 3,
 }, sideList)
 pressFx(b)
-local selBg = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.sel, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3 }, b)
+local selBg = new("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.sel, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3 }, b)
 round(selBg, 12)
 local selStroke = stroke(selBg, C.acc, 1, 1)
 local _, glowStroke = glow(selBg, 12, 5, 1)
 local t = { btn = b, selBg = selBg, selStroke = selStroke, glowStroke = glowStroke, on = false, key = iconKey }
-local img = new("\073\109\097\103\101\076\097\098\101\108", {
+local img = new("ImageLabel", {
 BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
-Size = UDim2.fromOffset(18, 18), Image = "\114\098\120\097\115\115\101\116\105\100\058\047\047" .. tostring(ICON_IMG[iconKey] or 0), ImageColor3 = C.dim,
+Size = UDim2.fromOffset(18, 18), Image = "rbxassetid://" .. tostring(ICON_IMG[iconKey] or 0), ImageColor3 = C.dim,
 ScaleType = Enum.ScaleType.Fit, ZIndex = 4,
 }, b)
 t.img = img
@@ -2713,7 +2719,7 @@ b.MouseLeave:Connect(function()
 if not t.on then tween(selBg, { BackgroundTransparency = 1 }) end
 end)
 local wrap
-local okGroup, grp = pcall(Instance.new, "\067\097\110\118\097\115\071\114\111\117\112")
+local okGroup, grp = pcall(Instance.new, "CanvasGroup")
 if okGroup and grp then
 wrap = grp
 wrap.BackgroundTransparency = 1
@@ -2722,9 +2728,9 @@ wrap.Size = UDim2.new(1, 0, 1, 0)
 wrap.Visible = false
 wrap.Parent = body
 else
-wrap = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, body)
+wrap = new("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, body)
 end
-local page = new("\083\099\114\111\108\108\105\110\103\070\114\097\109\101", {
+local page = new("ScrollingFrame", {
 Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
 ScrollBarImageColor3 = C.line, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
 }, wrap)
@@ -2737,7 +2743,7 @@ return page
 end
 end
 local function card(page, title)
-local f = new("\070\114\097\109\101", {
+local f = new("Frame", {
 Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
 BorderSizePixel = 0, LayoutOrder = nextOrder(page),
 }, page)
@@ -2751,7 +2757,7 @@ end
 return f
 end
 local function row(c, h)
-return new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 0, h or 38), BackgroundTransparency = 1, LayoutOrder = nextOrder(c) }, c)
+return new("Frame", { Size = UDim2.new(1, 0, 0, h or 38), BackgroundTransparency = 1, LayoutOrder = nextOrder(c) }, c)
 end
 local function rowLabel(r, t)
 return lbl(r, { Size = UDim2.new(1, -110, 1, 0), Text = t, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
@@ -2759,14 +2765,14 @@ end
 local function addToggle(c, text, key, onChange)
 local r = row(c)
 rowLabel(r, text)
-local sw = new("\084\101\120\116\066\117\116\116\111\110", {
+local sw = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 46, 0, 24),
 Text = "", AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = C.deep,
 }, r)
 round(sw, 12)
 local sst = stroke(sw, C.line, 1, 0)
 pressFx(sw)
-local knob = new("\070\114\097\109\101", {
+local knob = new("Frame", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.new(0, 18, 0, 18),
 BackgroundColor3 = C.dim, BorderSizePixel = 0,
 }, sw)
@@ -2799,7 +2805,7 @@ local function addStepper(c, text, key, lo, hi, step)
 local r = row(c)
 rowLabel(r, text)
 local function mk(txt, x)
-local b = new("\084\101\120\116\066\117\116\116\111\110", {
+local b = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0.5, 0), Size = UDim2.new(0, 34, 0, 28),
 BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = txt, Font = Enum.Font.GothamBold, TextSize = 16,
 TextColor3 = C.text, AutoButtonColor = false,
@@ -2810,12 +2816,12 @@ hoverFx(b, C.btn, st)
 pressFx(b)
 return b
 end
-local plus = mk("\043", 0)
+local plus = mk("+", 0)
 local val = lbl(r, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.new(0, 40, 0, 28),
 Text = tostring(cfg[key]), Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Center,
 })
-local minus = mk("\045", -78)
+local minus = mk("-", -78)
 local function bump(d)
 cfg[key] = math.clamp((cfg[key] or 0) + d * (step or 1), lo, hi)
 val.Text = tostring(cfg[key])
@@ -2835,25 +2841,25 @@ local val = lbl(r, {
 AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.new(0, 70, 0, 22),
 Text = tostring(cfg[key]) .. suffix, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.acc,
 })
-local hit = new("\084\101\120\116\066\117\116\116\111\110", {
+local hit = new("TextButton", {
 Position = UDim2.new(0, 0, 0, 28), Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
 }, r)
-local track = new("\070\114\097\109\101", {
+local track = new("Frame", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, HANDLE / 2, 0.5, 0), Size = UDim2.new(1, -HANDLE, 0, TRACK_H),
 BackgroundColor3 = C.deep, BorderSizePixel = 0, ZIndex = 2,
 }, hit)
 round(track, UDim.new(0.5, 0))
 stroke(track, C.line, 1, 0.1)
 glow(track, UDim.new(0.5, 0), 4, 0.9)
-local fill = new("\070\114\097\109\101", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.acc, BorderSizePixel = 0, ZIndex = 3 }, track)
+local fill = new("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.acc, BorderSizePixel = 0, ZIndex = 3 }, track)
 round(fill, UDim.new(0.5, 0))
-new("\085\073\071\114\097\100\105\101\110\116", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc) }, fill)
+new("UIGradient", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc) }, fill)
 glow(fill, UDim.new(0.5, 0), 3, 0.78)
-local knob = new("\070\114\097\109\101", {
+local knob = new("Frame", {
 AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(HANDLE, HANDLE),
 BackgroundTransparency = 1, ZIndex = 5,
 }, track)
-local knobScale = new("\085\073\083\099\097\108\101", {}, knob)
+local knobScale = new("UIScale", {}, knob)
 buildCrystal(knob, HANDLE, false, 5)
 local function frac() return (cfg[key] - lo) / math.max(1, hi - lo) end
 local function place(f, animate)
@@ -2909,7 +2915,7 @@ end
 hit.InputBegan:Connect(function(i)
 if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 dragging, dragInput = true, i
-scroller = hit:FindFirstAncestorOfClass("\083\099\114\111\108\108\105\110\103\070\114\097\109\101")
+scroller = hit:FindFirstAncestorOfClass("ScrollingFrame")
 if scroller then scroller.ScrollingEnabled = false end
 tween(knobScale, { Scale = 1.18 }, TI_TOG)
 fromInput(i.Position)
@@ -2930,7 +2936,7 @@ local r = row(c, 34)
 rowLabel(r, text)
 local v = lbl(r, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 160, 1, 0),
-Text = "\048", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
+Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
 })
 live[#live + 1] = function() v.Text = getter() end
 return v
@@ -2938,7 +2944,7 @@ end
 local function addTextBox(c, text, key, placeholder, onChange)
 local r = row(c)
 lbl(r, { Size = UDim2.new(0.5, 0, 1, 0), Text = text, TextColor3 = C.dim })
-local box = new("\084\101\120\116\066\111\120", {
+local box = new("TextBox", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.45, 0, 0, 28),
 BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
 PlaceholderText = placeholder or "", PlaceholderColor3 = C.faint, Text = tostring(cfg[key]), ClearTextOnFocus = false,
@@ -2955,7 +2961,7 @@ end)
 return box
 end
 local function addButton(c, text, cb, color)
-local b = new("\084\101\120\116\066\117\116\116\111\110", {
+local b = new("TextButton", {
 Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = color or C.btn, BorderSizePixel = 0, Text = text,
 Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, LayoutOrder = nextOrder(c), AutoButtonColor = false,
 }, c)
@@ -2975,40 +2981,40 @@ return l
 end
 local function footer(page)
 lbl(page, {
-Size = UDim2.new(1, 0, 0, 26), Text = "\082\105\103\104\116\083\104\105\102\116\032\104\105\100\101\115\032\032\124\032\032\100\114\097\103\032\116\104\101\032\116\105\116\108\101\032\116\111\032\109\111\118\101", TextSize = 12,
+Size = UDim2.new(1, 0, 0, 26), Text = "RightShift hides  |  drag the title to move", TextSize = 12,
 TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 9999,
 })
 end
 local controls = {}
 local function addStatusCard(page)
-local f = new("\070\114\097\109\101", {
+local f = new("Frame", {
 Size = UDim2.new(1, 0, 0, 128), BackgroundColor3 = C.status, BorderSizePixel = 0, LayoutOrder = nextOrder(page),
 }, page)
 round(f, 14)
 stroke(f, C.statusLine, 1, 0.1)
 pad(f, 12, 14, 12, 14)
-local dot = new("\070\114\097\109\101", { Position = UDim2.new(0, 0, 0, 7), Size = UDim2.new(0, 10, 0, 10), BackgroundColor3 = C.faint, BorderSizePixel = 0 }, f)
+local dot = new("Frame", { Position = UDim2.new(0, 0, 0, 7), Size = UDim2.new(0, 10, 0, 10), BackgroundColor3 = C.faint, BorderSizePixel = 0 }, f)
 round(dot, 5)
 local _, dotGlow = glow(dot, 5, 4, 1)
-local head = lbl(f, { Position = UDim2.new(0, 20, 0, 0), Size = UDim2.new(1, -100, 0, 24), Text = "\083\116\111\112\112\101\100", Font = Enum.Font.GothamBold, TextSize = 17 })
-local tag = new("\070\114\097\109\101", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.new(0, 56, 0, 22), BackgroundColor3 = C.pill, BorderSizePixel = 0 }, f)
+local head = lbl(f, { Position = UDim2.new(0, 20, 0, 0), Size = UDim2.new(1, -100, 0, 24), Text = "Stopped", Font = Enum.Font.GothamBold, TextSize = 17 })
+local tag = new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.new(0, 56, 0, 22), BackgroundColor3 = C.pill, BorderSizePixel = 0 }, f)
 round(tag, 11)
 stroke(tag, C.line, 1, 0.3)
-lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "\072\079\080", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
+lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local sub = lbl(f, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 20), Text = statusText, TextSize = 13, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 statusLabels[#statusLabels + 1] = sub
-local startBtn = new("\084\101\120\116\066\117\116\116\111\110", {
+local startBtn = new("TextButton", {
 Position = UDim2.new(0, 0, 1, -38), Size = UDim2.new(0.58, -4, 0, 38), BackgroundColor3 = C.acc, BorderSizePixel = 0,
-Text = "\083\116\097\114\116", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.bg, AutoButtonColor = false,
+Text = "Start", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.bg, AutoButtonColor = false,
 }, f)
 round(startBtn, 12)
 local startStroke = stroke(startBtn, C.acc, 1, 1)
 glow(startBtn, 12, 4, 0.88)
 hoverFx(startBtn, function() return cfg.enabled and C.sel or C.acc end)
 pressFx(startBtn)
-local hopBtn = new("\084\101\120\116\066\117\116\116\111\110", {
+local hopBtn = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 1, -38), Size = UDim2.new(0.42, -4, 0, 38),
-BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "\072\111\112\032\115\101\114\118\101\114", Font = Enum.Font.GothamMedium, TextSize = 14,
+BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "Hop server", Font = Enum.Font.GothamMedium, TextSize = 14,
 TextColor3 = C.faint, AutoButtonColor = false,
 }, f)
 round(hopBtn, 12)
@@ -3018,7 +3024,7 @@ pressFx(hopBtn)
 startBtn.MouseButton1Click:Connect(function() setEnabled(not cfg.enabled) end)
 hopBtn.MouseButton1Click:Connect(function()
 if cfg.enabled then
-setStatus("\077\097\110\117\097\108\032\104\111\112")
+setStatus("Manual hop")
 hop()
 end
 end)
@@ -3026,45 +3032,45 @@ controls[#controls + 1] = { dot = dot, dotGlow = dotGlow, head = head, start = s
 end
 refreshControls = function()
 for _, c in ipairs(controls) do
-c.head.Text = cfg.enabled and "\082\117\110\110\105\110\103" or "\083\116\111\112\112\101\100"
+c.head.Text = cfg.enabled and "Running" or "Stopped"
 tween(c.dot, { BackgroundColor3 = cfg.enabled and C.acc or C.faint })
 tween(c.dotGlow, { Transparency = cfg.enabled and 0.7 or 1 })
-c.start.Text = cfg.enabled and "\083\116\111\112" or "\083\116\097\114\116"
+c.start.Text = cfg.enabled and "Stop" or "Start"
 tween(c.start, { BackgroundColor3 = cfg.enabled and C.sel or C.acc, TextColor3 = cfg.enabled and C.acc or C.bg })
 tween(c.startStroke, { Transparency = cfg.enabled and 0.2 or 1 })
 tween(c.hop, { TextColor3 = cfg.enabled and C.text or C.faint, BackgroundColor3 = cfg.enabled and C.btn or C.card })
 end
 end
 local function addTiles(page, defs)
-local f = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, LayoutOrder = nextOrder(page) }, page)
-new("\085\073\076\105\115\116\076\097\121\111\117\116", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, f)
+local f = new("Frame", { Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, LayoutOrder = nextOrder(page) }, page)
+new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, f)
 for i, d in ipairs(defs) do
-local t = new("\070\114\097\109\101", { Size = UDim2.new(0.25, -4.5, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i }, f)
+local t = new("Frame", { Size = UDim2.new(0.25, -4.5, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i }, f)
 round(t, 14)
 stroke(t, C.line, 1, 0.35)
-local v = lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "\048", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
+local v = lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
 lbl(t, { Position = UDim2.new(0, 10, 0, 36), Size = UDim2.new(1, -12, 0, 16), Text = d[1], TextSize = 11, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 live[#live + 1] = function() v.Text = d[2]() end
 end
 end
 local function stingersEarned() return earnedFor(11) end
-section("\079\086\069\082\086\073\069\087")
-local pMain = addTab("\077\097\105\110", "\077\097\105\110", "\079\118\101\114\118\105\101\119\044\032\115\101\115\115\105\111\110\032\115\116\097\116\115\032\097\110\100\032\114\101\119\097\114\100\115")
-section("\070\065\082\077\073\078\071")
-local pVic = addTab("\086\105\099\104\111\112", "\086\105\099\104\111\112", "\072\111\112\115\032\115\101\114\118\101\114\115\032\097\110\100\032\115\116\097\121\115\032\119\104\105\108\101\032\097\032\086\105\099\105\111\117\115\032\066\101\101\032\105\115\032\097\108\105\118\101")
-local pSpr = addTab("\083\112\114\111\117\116\115", "\083\112\114\111\117\116\115", "\072\111\112\115\032\115\101\114\118\101\114\115\032\097\110\100\032\115\116\097\121\115\032\119\104\105\108\101\032\097\032\115\112\114\111\117\116\032\105\115\032\097\108\105\118\101")
-local pWin = addTab("\087\105\110\100\121", "\087\105\110\100\121", "\072\111\112\115\032\115\101\114\118\101\114\115\032\097\110\100\032\115\116\097\121\115\032\119\104\105\108\101\032\087\105\110\100\121\032\066\101\101\032\105\115\032\097\108\105\118\101")
-local pBoss = addTab("\066\111\115\115\101\115", "\066\111\115\115\101\115", "\077\111\110\100\111\032\067\104\105\099\107\032\104\111\112\112\105\110\103")
-local pPlant = addTab("\080\108\097\110\116\101\114\115", "\080\108\097\110\116\101\114\115", "\080\097\117\115\101\115\032\104\111\112\112\105\110\103\032\119\104\105\108\101\032\121\111\117\114\032\112\108\097\110\116\101\114\032\105\115\032\114\101\097\100\121")
+section("OVERVIEW")
+local pMain = addTab("Main", "Main", "Overview, session stats and rewards")
+section("FARMING")
+local pVic = addTab("Vichop", "Vichop", "Hops servers and stays while a Vicious Bee is alive")
+local pSpr = addTab("Sprouts", "Sprouts", "Hops servers and stays while a sprout is alive")
+local pWin = addTab("Windy", "Windy", "Hops servers and stays while Windy Bee is alive")
+local pBoss = addTab("Bosses", "Bosses", "Mondo Chick hopping")
+local pPlant = addTab("Planters", "Planters", "Pauses hopping while your planter is ready")
 do
 addStatusCard(pMain)
 addTiles(pMain, {
-{ "\118\105\099\115\032\194\183\032\115\101\115\115\105\111\110", function() return fmt(cfg.session.vics) end },
-{ "\115\112\114\111\117\116\115\032\194\183\032\115\101\115\115\105\111\110", function() return fmt(cfg.session.sprouts) end },
-{ "\115\116\105\110\103\101\114\115", function() return fmt(stingersEarned()) end },
-{ "\115\101\115\115\105\111\110\032\116\105\109\101", function() return fmtTime(cfg.session.secs) end },
+{ "vics Â· session", function() return fmt(cfg.session.vics) end },
+{ "sprouts Â· session", function() return fmt(cfg.session.sprouts) end },
+{ "stingers", function() return fmt(stingersEarned()) end },
+{ "session time", function() return fmtTime(cfg.session.secs) end },
 })
-local cRew = card(pMain, "\082\101\119\097\114\100\115\032\101\097\114\110\101\100\032\040\115\101\115\115\105\111\110\041")
+local cRew = card(pMain, "Rewards earned (session)")
 local rewardVals = {}
 for i, r in ipairs(REWARD_ROWS) do
 local rw = row(cRew, 30)
@@ -3072,30 +3078,30 @@ rw.LayoutOrder = i + 1
 rowLabel(rw, r[1])
 rewardVals[i] = lbl(rw, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 140, 1, 0),
-Text = "\048", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
+Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
 })
 end
-local dyn = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 50 }, cRew)
+local dyn = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 50 }, cRew)
 listLayout(dyn, 0)
 local dynRows = {}
 local dynCount = 0
-local resetBtn = addButton(cRew, "\082\101\115\101\116\032\115\101\115\115\105\111\110", function() resetSession() end)
+local resetBtn = addButton(cRew, "Reset session", function() resetSession() end)
 resetBtn.LayoutOrder = 100
 resetBtn.Size = UDim2.new(1, 0, 0, 32)
 live[#live + 1] = function()
 for i = 1, #REWARD_ROWS do rewardVals[i].Text = fmt(earnedFor(i)) end
 for k, v in pairs(rewards.earned) do
 local n = norm(k)
-if v > 0 and not fixedAll[n] and n ~= "\104\111\110\101\121" then
+if v > 0 and not fixedAll[n] and n ~= "honey" then
 local d = dynRows[k]
 if not d then
 dynCount = dynCount + 1
-local rw = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, LayoutOrder = dynCount }, dyn)
-local pretty = (string.gsub(k, "\040\037\108\041\040\037\117\041", "\037\049\032\037\050"))
+local rw = new("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, LayoutOrder = dynCount }, dyn)
+local pretty = (string.gsub(k, "(%l)(%u)", "%1 %2"))
 rowLabel(rw, pretty)
 local val = lbl(rw, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 140, 1, 0),
-Text = "\048", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
+Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
 })
 d = { row = rw, val = val }
 dynRows[k] = d
@@ -3109,19 +3115,19 @@ if (rewards.earned[k] or 0) <= 0 then d.row.Visible = false end
 end
 end
 local cMain = card(pMain)
-addToggle(cMain, "\068\111\110\039\116\032\104\111\112", "\100\111\110\116\072\111\112")
-addSlider(cMain, "\067\104\101\099\107\032\116\105\109\101", "\099\104\101\099\107\084\105\109\101", 1, 60, nil, nil, "\115")
-addStepper(cMain, "\068\111\110\039\116\032\114\101\106\111\105\110\032\102\111\114\032\040\109\105\110\041", "\115\101\101\110\077\105\110\115", 0, 120, 1)
+addToggle(cMain, "Don't hop", "dontHop")
+addSlider(cMain, "Check time", "checkTime", 1, 60, nil, nil, "s")
+addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
 local function buildAltCard(page)
-local cAlt = card(page, "\077\097\105\110\032\043\032\097\108\116\115")
-addStat(cAlt, "\082\111\108\101", function() return cfg.roleMain and "\077\097\105\110" or (cfg.roleAlt and "\065\108\116" or "\083\111\108\111") end)
-addStat(cAlt, "\076\105\110\107\101\100\032\097\099\099\111\117\110\116\115", function()
-if cfg.roleMain then return RLY.onlineCount() .. "\032\047\032" .. #RLY.alts() .. "\032\097\108\116\115\032\111\110\108\105\110\101" end
-if cfg.roleAlt then return RLY.mainSeen() and "\109\097\105\110\032\111\110\108\105\110\101" or "\109\097\105\110\032\111\102\102\108\105\110\101" end
-return "\045"
+local cAlt = card(page, "Main + alts")
+addStat(cAlt, "Role", function() return cfg.roleMain and "Main" or (cfg.roleAlt and "Alt" or "Solo") end)
+addStat(cAlt, "Linked accounts", function()
+if cfg.roleMain then return RLY.onlineCount() .. " / " .. #RLY.alts() .. " alts online" end
+if cfg.roleAlt then return RLY.mainSeen() and "main online" or "main offline" end
+return "-"
 end)
-addStat(cAlt, "\082\101\108\097\121", function() return RLY.netText() end)
-addTextBox(cAlt, "\082\101\108\097\121\032\085\082\076", "\114\101\108\097\121\085\114\108", "\110\116\102\121\046\115\104\032\040\100\101\102\097\117\108\116\041", function()
+addStat(cAlt, "Relay", function() return RLY.netText() end)
+addTextBox(cAlt, "Relay URL", "relayUrl", "ntfy.sh (default)", function()
 RLY.kick = true
 end)
 local keyNote
@@ -3129,7 +3135,7 @@ local keyBox
 local lastGood = cfg.roomKey
 local genRow = row(cAlt, 36)
 local function keyBtn(text, pos, size)
-local b = new("\084\101\120\116\066\117\116\116\111\110", {
+local b = new("TextButton", {
 Position = pos, Size = size, BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = text,
 Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, AutoButtonColor = false,
 }, genRow)
@@ -3139,11 +3145,11 @@ hoverFx(b, C.btn, st)
 pressFx(b)
 return b
 end
-local genBtn = keyBtn("\071\101\110\101\114\097\116\101\032\107\101\121", UDim2.new(0, 0, 0, 0), UDim2.new(0.62, -4, 1, 0))
-local newBtn = keyBtn("\078\101\119\032\107\101\121", UDim2.new(0.62, 4, 0, 0), UDim2.new(0.38, -4, 1, 0))
+local genBtn = keyBtn("Generate key", UDim2.new(0, 0, 0, 0), UDim2.new(0.62, -4, 1, 0))
+local newBtn = keyBtn("New key", UDim2.new(0.62, 4, 0, 0), UDim2.new(0.38, -4, 1, 0))
 local function finishKey(k, why, isNew)
 if not k then
-keyNote.Text = "\067\111\117\108\100\032\110\111\116\032\109\097\107\101\032\097\032\107\101\121\044\032\116\114\121\032\097\103\097\105\110\046"
+keyNote.Text = "Could not make a key, try again."
 return
 end
 cfg.roomKey = k
@@ -3152,57 +3158,57 @@ lastGood = k
 keyBox.Text = k
 saveCfg()
 local copied = setclipboard and pcall(setclipboard, k)
-keyNote.Text = (isNew and "\078\101\119\032\107\101\121\032" or "\089\111\117\114\032\107\101\121\032") .. k
-.. (copied and "\032\099\111\112\105\101\100\046\032\080\097\115\116\101\032\105\116\032\105\110\116\111\032\116\104\101\032\080\097\115\116\101\032\107\101\121\032\098\111\120\032\111\110\032\121\111\117\114\032\111\116\104\101\114\032\097\099\099\111\117\110\116\115\032\040\097\110\121\032\100\101\118\105\099\101\032\111\114\032\110\101\116\119\111\114\107\041\046" or "\046\032\084\121\112\101\032\105\116\032\105\110\116\111\032\121\111\117\114\032\111\116\104\101\114\032\097\099\099\111\117\110\116\115\032\040\097\110\121\032\100\101\118\105\099\101\032\111\114\032\110\101\116\119\111\114\107\041\046")
+keyNote.Text = (isNew and "New key " or "Your key ") .. k
+.. (copied and " copied. Paste it into the Paste key box on your other accounts (any device or network)." or ". Type it into your other accounts (any device or network).")
 end
 genBtn.MouseButton1Click:Connect(function() finishKey(RLY.myKey(false)) end)
 newBtn.MouseButton1Click:Connect(function()
 local k, why = RLY.myKey(true)
 finishKey(k, why, true)
 end)
-keyBox = addTextBox(cAlt, "\080\097\115\116\101\032\107\101\121", "\114\111\111\109\075\101\121", "\114\111\111\109\032\107\101\121", function(text)
+keyBox = addTextBox(cAlt, "Paste key", "roomKey", "room key", function(text)
 local k = RLY.cleanKey(text)
-if string.gsub(text, "\037\115", "") == "" then
+if string.gsub(text, "%s", "") == "" then
 cfg.roomKey = ""
 lastGood = ""
-keyNote.Text = "\078\111\032\107\101\121\032\115\101\116\046\032\071\101\110\101\114\097\116\101\032\111\110\101\044\032\111\114\032\112\097\115\116\101\032\121\111\117\114\032\109\097\105\110\039\115\032\107\101\121\046"
+keyNote.Text = "No key set. Generate one, or paste your main's key."
 elseif RLY.keyOk(k) then
 cfg.roomKey = k
 lastGood = k
 keyBox.Text = k
-keyNote.Text = "\076\105\110\107\101\100\032\119\105\116\104\032\107\101\121\032" .. k .. "\046"
+keyNote.Text = "Linked with key " .. k .. "."
 else
 cfg.roomKey = lastGood
 keyBox.Text = lastGood
-keyNote.Text = "\065\032\107\101\121\032\105\115\032\054\045\051\050\032\108\101\116\116\101\114\115\032\111\114\032\110\117\109\098\101\114\115\046"
+keyNote.Text = "A key is 6-32 letters or numbers."
 end
 saveCfg()
 end)
-keyNote = addNote(cAlt, "\071\101\110\101\114\097\116\101\032\107\101\121\032\099\111\112\105\101\115\032\121\111\117\114\032\107\101\121\046\032\080\097\115\116\101\032\105\116\032\105\110\116\111\032\116\104\101\032\080\097\115\116\101\032\107\101\121\032\098\111\120\032\111\110\032\101\118\101\114\121\032\111\116\104\101\114\032\097\099\099\111\117\110\116\044\032\111\110\032\097\110\121\032\100\101\118\105\099\101\032\111\114\032\110\101\116\119\111\114\107\046\032\078\101\119\032\107\101\121\032\109\097\107\101\115\032\097\032\100\105\102\102\101\114\101\110\116\032\111\110\101\032\097\110\100\032\117\110\108\105\110\107\115\032\116\104\101\032\111\108\100\046\032\075\101\101\112\032\105\116\032\112\114\105\118\097\116\101\046", 64)
+keyNote = addNote(cAlt, "Generate key copies your key. Paste it into the Paste key box on every other account, on any device or network. New key makes a different one and unlinks the old. Keep it private.", 64)
 local applyRole
 local refMain, refAlt
-refMain = addToggle(cAlt, "\077\097\105\110\032\097\099\099\111\117\110\116", "\114\111\108\101\077\097\105\110", function(v)
+refMain = addToggle(cAlt, "Main account", "roleMain", function(v)
 if v and cfg.roleAlt then cfg.roleAlt = false saveCfg() refAlt(true) end
 if applyRole then applyRole() end
 end)
-refAlt = addToggle(cAlt, "\065\108\116\032\097\099\099\111\117\110\116\032\040\115\101\097\114\099\104\032\111\110\108\121\041", "\114\111\108\101\065\108\116", function(v)
+refAlt = addToggle(cAlt, "Alt account (search only)", "roleAlt", function(v)
 if v and cfg.roleMain then cfg.roleMain = false saveCfg() refMain(true) end
 if applyRole then applyRole() end
 end)
-addToggle(cAlt, "\083\097\118\101\032\102\105\110\100\115\032\097\110\100\032\107\101\101\112\032\104\111\112\112\105\110\103", "\097\108\116\075\101\101\112\072\111\112\112\105\110\103")
+addToggle(cAlt, "Save finds and keep hopping", "altKeepHopping")
 local keepRow = cAlt:GetChildren()[#cAlt:GetChildren()]
-addNote(cAlt, "\065\076\084\058\032\101\110\116\101\114\032\116\104\101\032\077\065\073\078\032\097\099\099\111\117\110\116\039\115\032\082\111\098\108\111\120\032\117\115\101\114\110\097\109\101\032\040\110\111\116\032\116\104\101\032\100\105\115\112\108\097\121\032\110\097\109\101\041\046\032\077\065\073\078\058\032\097\100\100\032\101\097\099\104\032\097\108\116\039\115\032\117\115\101\114\110\097\109\101\032\098\101\108\111\119\046\032\083\097\109\101\032\114\111\111\109\032\107\101\121\032\101\118\101\114\121\119\104\101\114\101\032\040\116\104\101\121\032\111\110\108\121\032\110\101\101\100\032\105\110\116\101\114\110\101\116\044\032\110\111\116\104\105\110\103\032\116\111\032\115\101\116\032\117\112\041\044\032\116\117\114\110\032\083\112\114\111\117\116\115\032\104\111\112\032\111\110\032\102\111\114\032\116\104\101\032\097\108\116\115\044\032\116\104\101\110\032\083\116\097\114\116\032\111\110\032\097\108\108\032\097\099\099\111\117\110\116\115\046", 78)
-local mainGroup = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
+addNote(cAlt, "ALT: enter the MAIN account's Roblox username (not the display name). MAIN: add each alt's username below. Same room key everywhere (they only need internet, nothing to set up), turn Sprouts hop on for the alts, then Start on all accounts.", 78)
+local mainGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
 listLayout(mainGroup, 4)
 local mainFlash
 local mainStatus
 do
 local mr = row(mainGroup, 36)
-lbl(mr, { Size = UDim2.new(0, 96, 1, 0), Text = "\077\097\105\110\032\117\115\101\114\110\097\109\101", TextColor3 = C.dim })
-local mbox = new("\084\101\120\116\066\111\120", {
+lbl(mr, { Size = UDim2.new(0, 96, 1, 0), Text = "Main username", TextColor3 = C.dim })
+local mbox = new("TextBox", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 100, 0.5, 0), Size = UDim2.new(1, -198, 0, 30),
 BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
-PlaceholderText = "\077\097\105\110\032\117\115\101\114\110\097\109\101", PlaceholderColor3 = C.faint, Text = cfg.mainName, ClearTextOnFocus = false,
+PlaceholderText = "Main username", PlaceholderColor3 = C.faint, Text = cfg.mainName, ClearTextOnFocus = false,
 TextXAlignment = Enum.TextXAlignment.Left,
 }, mr)
 round(mbox, 10)
@@ -3213,12 +3219,12 @@ mbox.FocusLost:Connect(function()
 tween(mst, { Color = C.line })
 local t = RLY.trim(mbox.Text)
 local res = RLY.checkOne(t, {})
-if res == "\111\107" or res == "\101\109\112\116\121" then
+if res == "ok" or res == "empty" then
 cfg.mainName = t
 mbox.Text = t
 else
 mbox.Text = cfg.mainName
-mainFlash = { text = res == "\115\101\108\102" and "\084\104\105\115\032\097\099\099\111\117\110\116" or "\073\110\118\097\108\105\100\032\110\097\109\101", untilT = os.clock() + 3 }
+mainFlash = { text = res == "self" and "This account" or "Invalid name", untilT = os.clock() + 3 }
 end
 saveCfg()
 end)
@@ -3227,7 +3233,7 @@ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UD
 Text = "", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
 })
 end
-local altGroup = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
+local altGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
 listLayout(altGroup, 4)
 applyRole = function()
 mainGroup.Visible = cfg.roleAlt
@@ -3239,17 +3245,17 @@ applyRole()
 do
 local WARN = Color3.fromRGB(255, 150, 120)
 local head = row(altGroup, 34)
-local headLbl = lbl(head, { Size = UDim2.new(1, -44, 1, 0), Text = "\065\108\116\032\117\115\101\114\110\097\109\101\115", TextColor3 = C.dim })
-local plus = new("\084\101\120\116\066\117\116\116\111\110", {
+local headLbl = lbl(head, { Size = UDim2.new(1, -44, 1, 0), Text = "Alt usernames", TextColor3 = C.dim })
+local plus = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 36, 0, 30),
-BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "\043", Font = Enum.Font.GothamBold, TextSize = 20,
+BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "+", Font = Enum.Font.GothamBold, TextSize = 20,
 TextColor3 = C.acc, AutoButtonColor = false,
 }, head)
 round(plus, 10)
 local plusStroke = stroke(plus, C.line, 1, 0.2)
 hoverFx(plus, C.btn, plusStroke)
 pressFx(plus)
-local listF = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(altGroup) }, altGroup)
+local listF = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(altGroup) }, altGroup)
 listLayout(listF, 4)
 local rowsT = {}
 local function syncCfg()
@@ -3263,7 +3269,7 @@ r.frame.LayoutOrder = i
 r.minus.Visible = #rowsT > 1
 end
 plus.Visible = #rowsT < RLY.ALT_MAX
-headLbl.Text = "\065\108\116\032\117\115\101\114\110\097\109\101\115\032\040" .. #rowsT .. "\047" .. RLY.ALT_MAX .. "\041"
+headLbl.Text = "Alt usernames (" .. #rowsT .. "/" .. RLY.ALT_MAX .. ")"
 end
 local function commit(r)
 local t = RLY.trim(r.box.Text)
@@ -3272,23 +3278,23 @@ for _, o in ipairs(rowsT) do
 if o ~= r then others[#others + 1] = o.committed end
 end
 local res = RLY.checkOne(t, others)
-if res == "\111\107" or res == "\101\109\112\116\121" then
+if res == "ok" or res == "empty" then
 r.committed = t
 r.box.Text = t
 else
 r.box.Text = r.committed
-r.flash = { text = (res == "\100\117\112" and "\068\117\112\108\105\099\097\116\101") or (res == "\115\101\108\102" and "\084\104\105\115\032\097\099\099\111\117\110\116") or "\073\110\118\097\108\105\100\032\110\097\109\101", untilT = os.clock() + 3 }
+r.flash = { text = (res == "dup" and "Duplicate") or (res == "self" and "This account") or "Invalid name", untilT = os.clock() + 3 }
 end
 syncCfg()
 saveCfg()
 end
 local function addAltRow(text)
 local r = { committed = text or "" }
-r.frame = new("\070\114\097\109\101", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1 }, listF)
-r.box = new("\084\101\120\116\066\111\120", {
+r.frame = new("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1 }, listF)
+r.box = new("TextBox", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, -146, 0, 30),
 BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
-PlaceholderText = "\065\108\116\032\117\115\101\114\110\097\109\101", PlaceholderColor3 = C.faint, Text = text or "", ClearTextOnFocus = false,
+PlaceholderText = "Alt username", PlaceholderColor3 = C.faint, Text = text or "", ClearTextOnFocus = false,
 TextXAlignment = Enum.TextXAlignment.Left,
 }, r.frame)
 round(r.box, 10)
@@ -3303,9 +3309,9 @@ r.status = lbl(r.frame, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.new(0, 104, 0, 30),
 Text = "", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
 })
-r.minus = new("\084\101\120\116\066\117\116\116\111\110", {
+r.minus = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 32, 0, 30),
-BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "\045", Font = Enum.Font.GothamBold, TextSize = 18,
+BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "-", Font = Enum.Font.GothamBold, TextSize = 18,
 TextColor3 = C.text, AutoButtonColor = false,
 }, r.frame)
 round(r.minus, 10)
@@ -3342,13 +3348,13 @@ local t = RLY.trim(cfg.mainName)
 local v = RLY.checkOne(t, {})
 local text, color = "", C.dim
 if mainFlash and os.clock() < mainFlash.untilT then text, color = mainFlash.text, WARN
-elseif v == "\101\109\112\116\121" then text = "\078\111\116\032\115\101\116"
-elseif v ~= "\111\107" then text, color = (v == "\115\101\108\102" and "\084\104\105\115\032\097\099\099\111\117\110\116" or "\073\110\118\097\108\105\100\032\110\097\109\101"), WARN
-elseif not cfg.roleAlt then text = "\065\108\116\032\105\115\032\111\102\102"
-elseif not RLY.room() then text = "\078\111\032\114\111\111\109\032\107\101\121"
-elseif not RLY.base() then text = "\078\111\032\114\101\108\097\121\032\085\082\076"
-elseif RLY.mainSeen() then text, color = "\077\097\105\110\032\111\110\108\105\110\101", C.acc
-else text = "\077\097\105\110\032\111\102\102\108\105\110\101" end
+elseif v == "empty" then text = "Not set"
+elseif v ~= "ok" then text, color = (v == "self" and "This account" or "Invalid name"), WARN
+elseif not cfg.roleAlt then text = "Alt is off"
+elseif not RLY.room() then text = "No room key"
+elseif not RLY.base() then text = "No relay URL"
+elseif RLY.mainSeen() then text, color = "Main online", C.acc
+else text = "Main offline" end
 mainStatus.Text = text
 mainStatus.TextColor3 = color
 end
@@ -3360,19 +3366,19 @@ local text, color = "", C.dim
 local v = val[i]
 if r.flash and os.clock() < r.flash.untilT then
 text, color = r.flash.text, WARN
-elseif v == "\101\109\112\116\121" then text = "\078\111\116\032\115\101\116"
-elseif v == "\105\110\118\097\108\105\100" then text, color = "\073\110\118\097\108\105\100\032\110\097\109\101", WARN
-elseif v == "\115\101\108\102" then text, color = "\084\104\105\115\032\097\099\099\111\117\110\116", WARN
-elseif v == "\100\117\112" then text, color = "\068\117\112\108\105\099\097\116\101", WARN
-elseif not cfg.roleMain then text = "\077\097\105\110\032\105\115\032\111\102\102"
-elseif not RLY.room() then text = "\078\111\032\114\111\111\109\032\107\101\121"
-elseif not RLY.base() then text = "\078\111\032\114\101\108\097\121\032\085\082\076"
-elseif not RLY.ready() then text = "\078\111\116\032\114\101\097\100\121"
+elseif v == "empty" then text = "Not set"
+elseif v == "invalid" then text, color = "Invalid name", WARN
+elseif v == "self" then text, color = "This account", WARN
+elseif v == "dup" then text, color = "Duplicate", WARN
+elseif not cfg.roleMain then text = "Main is off"
+elseif not RLY.room() then text = "No room key"
+elseif not RLY.base() then text = "No relay URL"
+elseif not RLY.ready() then text = "Not ready"
 else
 local st = RLY.states[string.lower(RLY.trim(r.committed))]
-text = st and st.text or "\079\102\102\108\105\110\101"
+text = st and st.text or "Offline"
 color = (st and st.online) and C.acc or C.dim
-if st and string.sub(st.text or "", 1, 6) == "\070\111\117\110\100\032" then color = C.text end
+if st and string.sub(st.text or "", 1, 6) == "Found " then color = C.text end
 end
 r.status.Text = text
 r.status.TextColor3 = color
@@ -3386,25 +3392,25 @@ end
 do
 addStatusCard(pVic)
 local cVicStats = card(pVic)
-addStat(cVicStats, "\083\101\115\115\105\111\110\032\118\105\099\115\032\115\101\101\110", function() return fmt(cfg.session.vics) end)
-addStat(cVicStats, "\071\105\102\116\101\100\032\118\105\099\115\032\040\115\101\115\115\105\111\110\041", function() return fmt(cfg.session.gifted) end)
-addStat(cVicStats, "\065\108\108\032\116\105\109\101\032\118\105\099\115", function() return fmt(cfg.stats.vics) end)
-addStat(cVicStats, "\083\101\115\115\105\111\110\032\116\105\109\101", function() return fmtTime(cfg.session.secs) end)
-local rb = addButton(cVicStats, "\082\101\115\101\116\032\115\101\115\115\105\111\110", function() resetSession() end)
+addStat(cVicStats, "Session vics seen", function() return fmt(cfg.session.vics) end)
+addStat(cVicStats, "Gifted vics (session)", function() return fmt(cfg.session.gifted) end)
+addStat(cVicStats, "All time vics", function() return fmt(cfg.stats.vics) end)
+addStat(cVicStats, "Session time", function() return fmtTime(cfg.session.secs) end)
+local rb = addButton(cVicStats, "Reset session", function() resetSession() end)
 rb.Size = UDim2.new(1, 0, 0, 32)
 local cVicSet = card(pVic)
-addToggle(cVicSet, "\072\111\112\032\102\111\114\032\086\105\099\105\111\117\115\032\066\101\101", "\104\111\112\086\105\099")
-addToggle(cVicSet, "\079\110\108\121\032\103\105\102\116\101\100", "\111\110\108\121\071\105\102\116\101\100")
-addSlider(cVicSet, "\077\105\110\032\108\101\118\101\108", "\109\105\110\076\118\108", 1, 12, "\109\097\120\076\118\108", true)
-addSlider(cVicSet, "\077\097\120\032\108\101\118\101\108", "\109\097\120\076\118\108", 1, 12, "\109\105\110\076\118\108", false)
-addStepper(cVicSet, "\072\111\112\032\100\101\108\097\121\032\040\115\041", "\118\105\099\068\101\108\097\121", 0, 60, 1)
-addToggle(cVicSet, "\083\107\105\112\032\118\105\099\032\097\098\111\117\116\032\116\111\032\100\101\115\112\097\119\110", "\115\107\105\112\079\108\100\086\105\099")
-local vicResult = addNote(cVicSet, "\080\114\101\115\115\032\116\104\101\032\098\117\116\116\111\110\032\119\104\105\108\101\032\097\032\118\105\099\032\105\115\032\097\108\105\118\101\032\116\111\032\115\101\101\032\105\102\032\105\116\032\105\115\032\100\101\116\101\099\116\101\100\046", 110)
-local vtb = addButton(cVicSet, "\084\101\115\116\032\118\105\099\032\100\101\116\101\099\116\105\111\110", function()
-vicResult.Text = "\099\104\101\099\107\105\110\103\046\046\046"
+addToggle(cVicSet, "Hop for Vicious Bee", "hopVic")
+addToggle(cVicSet, "Only gifted", "onlyGifted")
+addSlider(cVicSet, "Min level", "minLvl", 1, 12, "maxLvl", true)
+addSlider(cVicSet, "Max level", "maxLvl", 1, 12, "minLvl", false)
+addStepper(cVicSet, "Hop delay (s)", "vicDelay", 0, 60, 1)
+addToggle(cVicSet, "Skip vic about to despawn", "skipOldVic")
+local vicResult = addNote(cVicSet, "Press the button while a vic is alive to see if it is detected.", 110)
+local vtb = addButton(cVicSet, "Test vic detection", function()
+vicResult.Text = "checking..."
 task.spawn(function()
-local n, text = monsterReport("\118\105\099\105\111\117\115", vicCheck)
-vicResult.Text = n .. "\032\119\111\117\108\100\032\099\111\117\110\116\010" .. text
+local n, text = monsterReport("vicious", vicCheck)
+vicResult.Text = n .. " would count\n" .. text
 end)
 end)
 vtb.Size = UDim2.new(1, 0, 0, 32)
@@ -3413,31 +3419,31 @@ end
 do
 addStatusCard(pSpr)
 local cSprStats = card(pSpr)
-addStat(cSprStats, "\083\101\115\115\105\111\110\032\115\112\114\111\117\116\115", function() return fmt(cfg.session.sprouts) end)
-addStat(cSprStats, "\065\108\108\032\116\105\109\101\032\115\112\114\111\117\116\115", function() return fmt(cfg.stats.sprouts) end)
+addStat(cSprStats, "Session sprouts", function() return fmt(cfg.session.sprouts) end)
+addStat(cSprStats, "All time sprouts", function() return fmt(cfg.stats.sprouts) end)
 local cSprSet = card(pSpr)
-addToggle(cSprSet, "\072\111\112\032\102\111\114\032\115\112\114\111\117\116\115", "\104\111\112\083\112\114\111\117\116\115")
-addStepper(cSprSet, "\076\111\111\116\032\119\097\105\116\032\040\115\041", "\108\111\111\116\087\097\105\116", 0, 120, 1)
-addToggle(cSprSet, "\083\107\105\112\032\083\116\105\099\107\101\114\032\115\112\114\111\117\116\115", "\115\107\105\112\083\116\105\099\107\101\114")
-addToggle(cSprSet, "\066\097\115\105\099\032\115\112\114\111\117\116\115", "\115\112\066\097\115\105\099")
-addToggle(cSprSet, "\082\097\114\101\032\115\112\114\111\117\116\115", "\115\112\082\097\114\101")
-addToggle(cSprSet, "\069\112\105\099\032\115\112\114\111\117\116\115", "\115\112\069\112\105\099")
-addToggle(cSprSet, "\076\101\103\101\110\100\097\114\121\032\115\112\114\111\117\116\115", "\115\112\076\101\103\101\110\100\097\114\121")
-addToggle(cSprSet, "\071\117\109\109\121\032\115\112\114\111\117\116\115", "\115\112\071\117\109\109\121")
-addToggle(cSprSet, "\077\111\111\110\032\115\112\114\111\117\116\115", "\115\112\077\111\111\110")
-addToggle(cSprSet, "\083\117\112\114\101\109\101\032\115\112\114\111\117\116\115", "\115\112\083\117\112\114\101\109\101")
-addTextBox(cSprSet, "\078\097\109\101\032\109\097\116\099\104", "\115\112\114\111\117\116\080\097\116\116\101\114\110", "\115\112\114\111\117\116", function() task.spawn(rescanSprouts) end)
-local sprResult = addNote(cSprSet, "\080\114\101\115\115\032\116\104\101\032\098\117\116\116\111\110\032\116\111\032\115\101\101\032\119\104\097\116\032\099\111\117\110\116\115\032\097\115\032\097\032\115\112\114\111\117\116\032\105\110\032\116\104\105\115\032\115\101\114\118\101\114\046", 36)
-local tb = addButton(cSprSet, "\084\101\115\116\032\115\112\114\111\117\116\032\100\101\116\101\099\116\105\111\110", function()
+addToggle(cSprSet, "Hop for sprouts", "hopSprouts")
+addStepper(cSprSet, "Loot wait (s)", "lootWait", 0, 120, 1)
+addToggle(cSprSet, "Skip Sticker sprouts", "skipSticker")
+addToggle(cSprSet, "Basic sprouts", "spBasic")
+addToggle(cSprSet, "Rare sprouts", "spRare")
+addToggle(cSprSet, "Epic sprouts", "spEpic")
+addToggle(cSprSet, "Legendary sprouts", "spLegendary")
+addToggle(cSprSet, "Gummy sprouts", "spGummy")
+addToggle(cSprSet, "Moon sprouts", "spMoon")
+addToggle(cSprSet, "Supreme sprouts", "spSupreme")
+addTextBox(cSprSet, "Name match", "sproutPattern", "sprout", function() task.spawn(rescanSprouts) end)
+local sprResult = addNote(cSprSet, "Press the button to see what counts as a sprout in this server.", 36)
+local tb = addButton(cSprSet, "Test sprout detection", function()
 rescanSprouts()
 local counted, ignored = sproutReport()
-local msg = #counted .. "\032\099\111\117\110\116\101\100"
+local msg = #counted .. " counted"
 if #counted > 0 then
 local shown = {}
 for i = 1, math.min(#counted, 2) do shown[#shown + 1] = counted[i] end
-msg = msg .. "\058\032" .. table.concat(shown, "\044\032")
+msg = msg .. ": " .. table.concat(shown, ", ")
 end
-if #ignored > 0 then msg = msg .. "\032\032\124\032\032" .. #ignored .. "\032\105\103\110\111\114\101\100" end
+if #ignored > 0 then msg = msg .. "  |  " .. #ignored .. " ignored" end
 sprResult.Text = msg
 end)
 tb.Size = UDim2.new(1, 0, 0, 32)
@@ -3446,20 +3452,20 @@ end
 do
 addStatusCard(pWin)
 local cWinStats = card(pWin)
-addStat(cWinStats, "\083\101\115\115\105\111\110\032\087\105\110\100\121\032\115\101\101\110", function() return fmt(cfg.session.windy) end)
-addStat(cWinStats, "\065\108\108\032\116\105\109\101\032\087\105\110\100\121\032\115\101\101\110", function() return fmt(cfg.stats.windy) end)
+addStat(cWinStats, "Session Windy seen", function() return fmt(cfg.session.windy) end)
+addStat(cWinStats, "All time Windy seen", function() return fmt(cfg.stats.windy) end)
 local cWinSet = card(pWin)
-addToggle(cWinSet, "\072\111\112\032\102\111\114\032\087\105\110\100\121\032\066\101\101", "\104\111\112\087\105\110\100\121")
-addSlider(cWinSet, "\077\105\110\032\108\101\118\101\108", "\119\105\110\100\121\077\105\110", 1, 25, "\119\105\110\100\121\077\097\120", true)
-addSlider(cWinSet, "\077\097\120\032\108\101\118\101\108", "\119\105\110\100\121\077\097\120", 1, 25, "\119\105\110\100\121\077\105\110", false)
-addStepper(cWinSet, "\076\111\111\116\032\119\097\105\116\032\097\116\032\109\097\120\032\040\115\041", "\119\105\110\100\121\087\097\105\116", 0, 120, 1)
-addStepper(cWinSet, "\087\097\105\116\032\102\111\114\032\110\101\120\116\032\108\101\118\101\108\032\040\115\041", "\119\105\110\100\121\082\101\115\112\097\119\110", 0, 600, 5)
-local winResult = addNote(cWinSet, "\080\114\101\115\115\032\116\104\101\032\098\117\116\116\111\110\032\119\104\105\108\101\032\087\105\110\100\121\032\066\101\101\032\105\115\032\097\108\105\118\101\032\116\111\032\115\101\101\032\105\102\032\105\116\032\105\115\032\100\101\116\101\099\116\101\100\046", 110)
-local wtb = addButton(cWinSet, "\084\101\115\116\032\087\105\110\100\121\032\100\101\116\101\099\116\105\111\110", function()
-winResult.Text = "\099\104\101\099\107\105\110\103\046\046\046"
+addToggle(cWinSet, "Hop for Windy Bee", "hopWindy")
+addSlider(cWinSet, "Min level", "windyMin", 1, 25, "windyMax", true)
+addSlider(cWinSet, "Max level", "windyMax", 1, 25, "windyMin", false)
+addStepper(cWinSet, "Loot wait at max (s)", "windyWait", 0, 120, 1)
+addStepper(cWinSet, "Wait for next level (s)", "windyRespawn", 0, 600, 5)
+local winResult = addNote(cWinSet, "Press the button while Windy Bee is alive to see if it is detected.", 110)
+local wtb = addButton(cWinSet, "Test Windy detection", function()
+winResult.Text = "checking..."
 task.spawn(function()
-local n, text = monsterReport("\119\105\110\100\121", windyCheck)
-winResult.Text = n .. "\032\119\111\117\108\100\032\099\111\117\110\116\010" .. text
+local n, text = monsterReport("windy", windyCheck)
+winResult.Text = n .. " would count\n" .. text
 end)
 end)
 wtb.Size = UDim2.new(1, 0, 0, 32)
@@ -3468,37 +3474,37 @@ end
 do
 addStatusCard(pBoss)
 local cBossStats = card(pBoss)
-addStat(cBossStats, "\077\111\110\100\111\032\067\104\105\099\107\032\119\105\110\100\111\119", function()
-if not cfg.hopMondo then return "\079\102\102" end
+addStat(cBossStats, "Mondo Chick window", function()
+if not cfg.hopMondo then return "Off" end
 return BOSS.untilText()
 end)
 for _, b in ipairs(BOSS.LIST) do
 addStat(cBossStats, b.label, function() return BOSS.statusText(b) end)
 end
-addStat(cBossStats, "\077\111\110\100\111\032\115\101\101\110\032\040\115\101\115\115\105\111\110\041", function() return fmt(cfg.session.mondo) end)
-addStat(cBossStats, "\077\111\110\100\111\032\115\101\101\110\032\040\097\108\108\032\116\105\109\101\041", function() return fmt(cfg.stats.mondo) end)
+addStat(cBossStats, "Mondo seen (session)", function() return fmt(cfg.session.mondo) end)
+addStat(cBossStats, "Mondo seen (all time)", function() return fmt(cfg.stats.mondo) end)
 local cBossSet = card(pBoss)
-addToggle(cBossSet, "\069\110\097\098\108\101\032\077\111\110\100\111\032\104\111\112", "\104\111\112\077\111\110\100\111")
-addStepper(cBossSet, "\076\111\111\116\032\119\097\105\116\032\040\115\041", "\109\111\110\100\111\087\097\105\116", 0, 120, 1)
-addNote(cBossSet, "\072\111\112\115\032\102\111\114\032\077\111\110\100\111\032\067\104\105\099\107\032\100\117\114\105\110\103\032\109\105\110\117\116\101\115\032\048\045\049\053\032\111\102\032\101\118\101\114\121\032\104\111\117\114\032\040\085\084\067\032\099\108\111\099\107\041\032\097\110\100\032\115\116\097\121\115\032\119\104\105\108\101\032\105\116\032\105\115\032\097\108\105\118\101\046\032\070\114\111\115\116\072\111\112\032\111\110\108\121\032\104\111\112\115\058\032\107\105\108\108\105\110\103\032\105\115\032\108\101\102\116\032\116\111\032\121\111\117\114\032\111\119\110\032\115\099\114\105\112\116\046", 52)
-local bossResult = addNote(cBossSet, "\080\114\101\115\115\032\116\104\101\032\098\117\116\116\111\110\032\119\104\105\108\101\032\077\111\110\100\111\032\067\104\105\099\107\032\105\115\032\097\108\105\118\101\032\116\111\032\115\101\101\032\105\102\032\105\116\032\105\115\032\100\101\116\101\099\116\101\100\046", 80)
-local btb = addButton(cBossSet, "\084\101\115\116\032\077\111\110\100\111\032\100\101\116\101\099\116\105\111\110", function()
-bossResult.Text = "\099\104\101\099\107\105\110\103\046\046\046"
+addToggle(cBossSet, "Enable Mondo hop", "hopMondo")
+addStepper(cBossSet, "Loot wait (s)", "mondoWait", 0, 120, 1)
+addNote(cBossSet, "Hops for Mondo Chick during minutes 0-15 of every hour (UTC clock) and stays while it is alive. FrostHop only hops: killing is left to your own script.", 52)
+local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is alive to see if it is detected.", 80)
+local btb = addButton(cBossSet, "Test Mondo detection", function()
+bossResult.Text = "checking..."
 task.spawn(function()
-local n, text = monsterReport("\109\111\110\100\111", BOSS.check)
-bossResult.Text = n .. "\032\119\111\117\108\100\032\099\111\117\110\116\010" .. text
+local n, text = monsterReport("mondo", BOSS.check)
+bossResult.Text = n .. " would count\n" .. text
 end)
 end)
 btb.Size = UDim2.new(1, 0, 0, 32)
 local cBoss2 = card(pBoss)
-addToggle(cBoss2, "\072\111\112\032\102\111\114\032\067\111\099\111\032\047\032\084\117\110\110\101\108\032\047\032\075\105\110\103", "\104\111\112\066\111\115\115\101\115")
-addToggle(cBoss2, "\067\111\099\111\110\117\116\032\067\114\097\098", "\104\111\112\067\111\099\111")
-addToggle(cBoss2, "\084\117\110\110\101\108\032\066\101\097\114", "\104\111\112\084\117\110\110\101\108")
-addToggle(cBoss2, "\075\105\110\103\032\066\101\101\116\108\101", "\104\111\112\075\105\110\103")
-addStepper(cBoss2, "\076\111\111\116\032\119\097\105\116\032\040\115\041", "\098\111\115\115\087\097\105\116", 0, 120, 1)
-addNote(cBoss2, "\083\116\097\121\115\032\105\110\032\097\032\115\101\114\118\101\114\032\119\104\105\108\101\032\116\104\101\032\098\111\115\115\032\105\115\032\097\108\105\118\101\032\111\114\032\116\104\101\032\103\097\109\101\039\115\032\116\105\109\101\114\032\115\097\121\115\032\121\111\117\032\099\097\110\032\115\112\097\119\110\032\105\116\046\032\079\110\099\101\032\105\116\032\105\115\032\100\101\097\100\032\097\110\100\032\111\110\032\099\111\111\108\100\111\119\110\032\105\116\032\119\097\105\116\115\032\116\104\101\032\108\111\111\116\032\116\105\109\101\032\097\110\100\032\104\111\112\115\046\032\070\114\111\115\116\072\111\112\032\111\110\108\121\032\104\111\112\115\058\032\115\112\097\119\110\105\110\103\032\097\110\100\032\107\105\108\108\105\110\103\032\105\115\032\108\101\102\116\032\116\111\032\121\111\117\114\032\111\119\110\032\115\099\114\105\112\116\046", 74)
-local boss2Result = addNote(cBoss2, "\080\114\101\115\115\032\116\104\101\032\098\117\116\116\111\110\032\116\111\032\115\101\101\032\119\104\097\116\032\116\105\109\101\114\032\101\097\099\104\032\098\111\115\115\032\115\104\111\119\115\046", 80)
-local b2tb = addButton(cBoss2, "\084\101\115\116\032\098\111\115\115\032\116\105\109\101\114\115", function()
+addToggle(cBoss2, "Hop for Coco / Tunnel / King", "hopBosses")
+addToggle(cBoss2, "Coconut Crab", "hopCoco")
+addToggle(cBoss2, "Tunnel Bear", "hopTunnel")
+addToggle(cBoss2, "King Beetle", "hopKing")
+addStepper(cBoss2, "Loot wait (s)", "bossWait", 0, 120, 1)
+addNote(cBoss2, "Stays in a server while the boss is alive or the game's timer says you can spawn it. Once it is dead and on cooldown it waits the loot time and hops. FrostHop only hops: spawning and killing is left to your own script.", 74)
+local boss2Result = addNote(cBoss2, "Press the button to see what timer each boss shows.", 80)
+local b2tb = addButton(cBoss2, "Test boss timers", function()
 boss2Result.Text = BOSS.report()
 end)
 b2tb.Size = UDim2.new(1, 0, 0, 32)
@@ -3507,26 +3513,26 @@ end
 do
 addStatusCard(pPlant)
 local cPlStats = card(pPlant)
-addStat(cPlStats, "\089\111\117\114\032\112\108\097\110\116\101\114\115", function() return PLT.summary() end)
+addStat(cPlStats, "Your planters", function() return PLT.summary() end)
 local cPlSet = card(pPlant)
-addToggle(cPlSet, "\080\114\111\116\101\099\116\032\114\101\097\100\121\032\112\108\097\110\116\101\114\115", "\112\108\097\110\116\101\114\071\117\097\114\100")
-addNote(cPlSet, "\087\104\101\110\032\111\110\101\032\111\102\032\089\079\085\082\032\112\108\097\110\116\101\114\115\032\114\101\097\099\104\101\115\032\049\048\048\037\032\103\114\111\119\116\104\044\032\104\111\112\112\105\110\103\032\115\116\111\112\115\046\032\065\102\116\101\114\032\097\032\112\108\097\110\116\101\114\032\114\101\097\099\104\101\115\032\049\048\048\037\044\032\105\116\032\119\097\105\116\115\032\050\048\032\115\101\099\111\110\100\115\059\032\111\110\099\101\032\121\111\117\032\112\105\099\107\032\105\116\032\117\112\044\032\105\116\032\119\097\105\116\115\032\056\032\109\111\114\101\032\115\101\099\111\110\100\115\032\098\101\102\111\114\101\032\104\111\112\112\105\110\103\046\032\070\114\111\115\116\072\111\112\032\110\101\118\101\114\032\104\097\114\118\101\115\116\115\032\111\114\032\112\108\097\110\116\115\032\097\110\121\116\104\105\110\103\046\032\070\114\111\115\116\072\111\112\032\110\101\118\101\114\032\104\097\114\118\101\115\116\115\032\111\114\032\112\108\097\110\116\115\032\097\110\121\116\104\105\110\103\046", 74)
-local plResult = addNote(cPlSet, "\080\114\101\115\115\032\116\104\101\032\098\117\116\116\111\110\032\116\111\032\115\101\101\032\119\104\105\099\104\032\112\108\097\110\116\101\114\115\032\097\114\101\032\100\101\116\101\099\116\101\100\032\097\115\032\121\111\117\114\115\032\097\110\100\032\116\104\101\105\114\032\103\114\111\119\116\104\046", 96)
-local ptb = addButton(cPlSet, "\084\101\115\116\032\112\108\097\110\116\101\114\032\100\101\116\101\099\116\105\111\110", function()
-plResult.Text = "\099\104\101\099\107\105\110\103\046\046\046"
+addToggle(cPlSet, "Protect ready planters", "planterGuard")
+addNote(cPlSet, "When one of YOUR planters reaches 100% growth, hopping stops. After a planter reaches 100%, it waits 20 seconds; once you pick it up, it waits 8 more seconds before hopping. FrostHop never harvests or plants anything. FrostHop never harvests or plants anything.", 74)
+local plResult = addNote(cPlSet, "Press the button to see which planters are detected as yours and their growth.", 96)
+local ptb = addButton(cPlSet, "Test planter detection", function()
+plResult.Text = "checking..."
 task.spawn(function() plResult.Text = PLT.report() end)
 end)
 ptb.Size = UDim2.new(1, 0, 0, 32)
 footer(pPlant)
 end
 ;(function()
-section("\079\080\084\073\079\078\083")
-local pSet = addTab("\083\101\116\116\105\110\103\115", "\083\101\116\116\105\110\103\115", "\083\101\114\118\101\114\032\108\105\109\105\116\115\032\097\110\100\032\070\080\083\032\098\111\111\115\116\101\114")
+section("OPTIONS")
+local pSet = addTab("Settings", "Settings", "Server limits and FPS booster")
 
-local cServer = card(pSet, "\083\101\114\118\101\114")
-addStepper(cServer, "\077\097\120\032\112\108\097\121\101\114\115", "\109\097\120\080\108\097\121\101\114\115", 1, 6, 1)
-addSlider(cServer, "\077\097\120\032\112\105\110\103\032\040\048\032\061\032\111\102\102\041", "\109\097\120\080\105\110\103", 0, 150, nil, nil, "\109\115")
-local Lighting = game:GetService("\076\105\103\104\116\105\110\103")
+local cServer = card(pSet, "Server")
+addStepper(cServer, "Max players", "maxPlayers", 1, 6, 1)
+addSlider(cServer, "Max ping (0 = off)", "maxPing", 0, 150, nil, nil, "ms")
+local Lighting = game:GetService("Lighting")
 local alive = true
 local claims = {}
 
@@ -3556,18 +3562,18 @@ end
 end
 
 local function isEffect(d)
-return d:IsA("\080\097\114\116\105\099\108\101\069\109\105\116\116\101\114") or d:IsA("\084\114\097\105\108") or d:IsA("\066\101\097\109") or d:IsA("\083\109\111\107\101") or d:IsA("\070\105\114\101") or d:IsA("\083\112\097\114\107\108\101\115")
+return d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles")
 end
 
 local function hide(d, key)
-if d:IsA("\066\097\115\101\080\097\114\116") then
-claim(d, "\076\111\099\097\108\084\114\097\110\115\112\097\114\101\110\099\121\077\111\100\105\102\105\101\114", 1, key)
-elseif d:IsA("\068\101\099\097\108") then
-claim(d, "\084\114\097\110\115\112\097\114\101\110\099\121", 1, key)
-elseif isEffect(d) or d:IsA("\066\105\108\108\098\111\097\114\100\071\117\105") or d:IsA("\083\117\114\102\097\099\101\071\117\105") or d:IsA("\072\105\103\104\108\105\103\104\116") then
-claim(d, "\069\110\097\098\108\101\100", false, key)
-elseif d:IsA("\072\117\109\097\110\111\105\100") then
-claim(d, "\068\105\115\112\108\097\121\068\105\115\116\097\110\099\101\084\121\112\101", Enum.HumanoidDisplayDistanceType.None, key)
+if d:IsA("BasePart") then
+claim(d, "LocalTransparencyModifier", 1, key)
+elseif d:IsA("Decal") then
+claim(d, "Transparency", 1, key)
+elseif isEffect(d) or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Highlight") then
+claim(d, "Enabled", false, key)
+elseif d:IsA("Humanoid") then
+claim(d, "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None, key)
 end
 end
 
@@ -3577,15 +3583,15 @@ return f ~= nil and (d == f or d:IsDescendantOf(f))
 end
 
 local function isToken(d)
-return inFolder(d, workspace, "\067\111\108\108\101\099\116\105\098\108\101\115") or inFolder(d, workspace.CurrentCamera, "\068\117\112\101\100\084\111\107\101\110\115")
+return inFolder(d, workspace, "Collectibles") or inFolder(d, workspace.CurrentCamera, "DupedTokens")
 end
 
 local function isMark(d)
-local root = workspace:FindFirstChild("\080\097\114\116\105\099\108\101\115")
+local root = workspace:FindFirstChild("Particles")
 if not (root and d:IsDescendantOf(root)) then return false end
 while d and d ~= root do
 local n = string.lower(d.Name)
-if string.find(n, "\109\097\114\107", 1, true) or string.find(n, "\099\114\111\115\115\104\097\105\114", 1, true) then return true end
+if string.find(n, "mark", 1, true) or string.find(n, "crosshair", 1, true) then return true end
 d = d.Parent
 end
 return false
@@ -3593,7 +3599,7 @@ end
 
 local function isOtherPlayer(d)
 while d and d ~= workspace do
-if d:IsA("\077\111\100\101\108") then
+if d:IsA("Model") then
 local p = Players:GetPlayerFromCharacter(d)
 if p then return p ~= lp end
 end
@@ -3604,38 +3610,38 @@ end
 
 local handlers = {
 fpsHideBees = function(d)
-if inFolder(d, workspace, "\066\101\101\115") then hide(d, "\102\112\115\072\105\100\101\066\101\101\115") end
+if inFolder(d, workspace, "Bees") then hide(d, "fpsHideBees") end
 end,
 fpsHideTokens = function(d)
-if isToken(d) then hide(d, "\102\112\115\072\105\100\101\084\111\107\101\110\115") end
+if isToken(d) then hide(d, "fpsHideTokens") end
 end,
 fpsHideMarks = function(d)
-if isMark(d) then hide(d, "\102\112\115\072\105\100\101\077\097\114\107\115") end
+if isMark(d) then hide(d, "fpsHideMarks") end
 end,
 fpsHidePlayers = function(d)
-if isOtherPlayer(d) then hide(d, "\102\112\115\072\105\100\101\080\108\097\121\101\114\115") end
+if isOtherPlayer(d) then hide(d, "fpsHidePlayers") end
 end,
 fpsDestroyDecor = function(d)
-local f = workspace:FindFirstChild("\068\101\099\111\114\097\116\105\111\110\115")
+local f = workspace:FindFirstChild("Decorations")
 if f and d.Parent == f then d:Destroy() end
 end,
 fpsDestroyTextures = function(d)
 if isToken(d) or (lp.Character and d:IsDescendantOf(lp.Character)) then return end
-if d:IsA("\068\101\099\097\108") or d:IsA("\083\117\114\102\097\099\101\065\112\112\101\097\114\097\110\099\101") then
+if d:IsA("Decal") or d:IsA("SurfaceAppearance") then
 d:Destroy()
-elseif d:IsA("\077\101\115\104\080\097\114\116") then
+elseif d:IsA("MeshPart") then
 d.TextureID = ""
-elseif d:IsA("\083\112\101\099\105\097\108\077\101\115\104") then
+elseif d:IsA("SpecialMesh") then
 d.TextureId = ""
 end
 end,
 fpsBoost = function(d)
-if isEffect(d) or d:IsA("\080\111\115\116\069\102\102\101\099\116") then
-claim(d, "\069\110\097\098\108\101\100", false, "\102\112\115\066\111\111\115\116")
-elseif d:IsA("\066\097\115\101\080\097\114\116") and not d:IsA("\084\101\114\114\097\105\110") then
-claim(d, "\067\097\115\116\083\104\097\100\111\119", false, "\102\112\115\066\111\111\115\116")
-claim(d, "\082\101\102\108\101\099\116\097\110\099\101", 0, "\102\112\115\066\111\111\115\116")
-claim(d, "\077\097\116\101\114\105\097\108", Enum.Material.SmoothPlastic, "\102\112\115\066\111\111\115\116")
+if isEffect(d) or d:IsA("PostEffect") then
+claim(d, "Enabled", false, "fpsBoost")
+elseif d:IsA("BasePart") and not d:IsA("Terrain") then
+claim(d, "CastShadow", false, "fpsBoost")
+claim(d, "Reflectance", 0, "fpsBoost")
+claim(d, "Material", Enum.Material.SmoothPlastic, "fpsBoost")
 end
 end,
 }
@@ -3645,16 +3651,16 @@ if alive and cfg[key] and d.Parent then pcall(handlers[key], d) end
 end
 
 local function boostWorld()
-claim(Lighting, "\071\108\111\098\097\108\083\104\097\100\111\119\115", false, "\102\112\115\066\111\111\115\116")
-claim(Lighting, "\070\111\103\069\110\100", 1000000, "\102\112\115\066\111\111\115\116")
-for _, d in ipairs(Lighting:GetDescendants()) do handle(d, "\102\112\115\066\111\111\115\116") end
-local terrain = workspace:FindFirstChildOfClass("\084\101\114\114\097\105\110")
+claim(Lighting, "GlobalShadows", false, "fpsBoost")
+claim(Lighting, "FogEnd", 1000000, "fpsBoost")
+for _, d in ipairs(Lighting:GetDescendants()) do handle(d, "fpsBoost") end
+local terrain = workspace:FindFirstChildOfClass("Terrain")
 if terrain then
-for _, prop in ipairs({ "\087\097\116\101\114\087\097\118\101\083\105\122\101", "\087\097\116\101\114\087\097\118\101\083\112\101\101\100", "\087\097\116\101\114\082\101\102\108\101\099\116\097\110\099\101" }) do
-claim(terrain, prop, 0, "\102\112\115\066\111\111\115\116")
+for _, prop in ipairs({ "WaterWaveSize", "WaterWaveSpeed", "WaterReflectance" }) do
+claim(terrain, prop, 0, "fpsBoost")
 end
 end
-pcall(function() claim(settings().Rendering, "\081\117\097\108\105\116\121\076\101\118\101\108", Enum.QualityLevel.Level01, "\102\112\115\066\111\111\115\116") end)
+pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
 end
 
 local running = {}
@@ -3662,7 +3668,7 @@ local function apply(key)
 running[key] = (running[key] or 0) + 1
 local job = running[key]
 task.spawn(function()
-if key == "\102\112\115\066\111\111\115\116" then boostWorld() end
+if key == "fpsBoost" then boostWorld() end
 for i, d in ipairs(workspace:GetDescendants()) do
 if not (alive and cfg[key]) or running[key] ~= job then return end
 handle(d, key)
@@ -3671,15 +3677,15 @@ end
 end)
 end
 
-local cFps = card(pSet, "\070\080\083\032\066\111\111\115\116\101\114")
+local cFps = card(pSet, "FPS Booster")
 local list = {
-{ "\072\105\100\101\032\098\101\101\115", "\102\112\115\072\105\100\101\066\101\101\115" },
-{ "\068\101\115\116\114\111\121\032\116\101\120\116\117\114\101\115", "\102\112\115\068\101\115\116\114\111\121\084\101\120\116\117\114\101\115" },
-{ "\068\101\115\116\114\111\121\032\100\101\099\111\114\097\116\105\111\110\115", "\102\112\115\068\101\115\116\114\111\121\068\101\099\111\114" },
-{ "\066\111\111\115\116\032\070\080\083", "\102\112\115\066\111\111\115\116" },
-{ "\072\105\100\101\032\112\108\097\121\101\114\115", "\102\112\115\072\105\100\101\080\108\097\121\101\114\115" },
-{ "\072\105\100\101\032\116\111\107\101\110\115", "\102\112\115\072\105\100\101\084\111\107\101\110\115" },
-{ "\072\105\100\101\032\109\097\114\107\115", "\102\112\115\072\105\100\101\077\097\114\107\115" },
+{ "Hide bees", "fpsHideBees" },
+{ "Destroy textures", "fpsDestroyTextures" },
+{ "Destroy decorations", "fpsDestroyDecor" },
+{ "Boost FPS", "fpsBoost" },
+{ "Hide players", "fpsHidePlayers" },
+{ "Hide tokens", "fpsHideTokens" },
+{ "Hide marks", "fpsHideMarks" },
 }
 for _, item in ipairs(list) do
 local key = item[2]
@@ -3692,7 +3698,7 @@ release(key)
 end
 end)
 end
-addNote(cFps, "\068\101\115\116\114\111\121\101\100\032\116\101\120\116\117\114\101\115\032\097\110\100\032\100\101\099\111\114\097\116\105\111\110\115\032\111\110\108\121\032\099\111\109\101\032\098\097\099\107\032\097\102\116\101\114\032\121\111\117\032\114\101\106\111\105\110\046", 34)
+addNote(cFps, "Destroyed textures and decorations only come back after you rejoin.", 34)
 footer(pSet)
 
 local queue, queued = {}, false
@@ -3711,7 +3717,7 @@ task.defer(drain)
 end
 end
 conns[#conns + 1] = workspace.DescendantAdded:Connect(onAdded)
-conns[#conns + 1] = Lighting.DescendantAdded:Connect(function(d) handle(d, "\102\112\115\066\111\111\115\116") end)
+conns[#conns + 1] = Lighting.DescendantAdded:Connect(function(d) handle(d, "fpsBoost") end)
 conns[#conns + 1] = { Disconnect = function()
 alive = false
 for key in pairs(handlers) do release(key) end
@@ -3727,7 +3733,7 @@ task.wait(1)
 if cfg.fpsHidePlayers then
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp and p.Character then
-for _, d in ipairs(p.Character:GetDescendants()) do handle(d, "\102\112\115\072\105\100\101\080\108\097\121\101\114\115") end
+for _, d in ipairs(p.Character:GetDescendants()) do handle(d, "fpsHidePlayers") end
 end
 end
 end
@@ -3738,9 +3744,9 @@ for prop, c in pairs(props) do pcall(function() obj[prop] = c.old end) end
 claims[obj] = nil
 else
 for prop, c in pairs(props) do
-if prop == "\076\111\099\097\108\084\114\097\110\115\112\097\114\101\110\099\121\077\111\100\105\102\105\101\114" or prop == "\084\114\097\110\115\112\097\114\101\110\099\121" or prop == "\069\110\097\098\108\101\100" then
-local want = prop ~= "\069\110\097\098\108\101\100" and 1
-if prop == "\069\110\097\098\108\101\100" then want = false end
+if prop == "LocalTransparencyModifier" or prop == "Transparency" or prop == "Enabled" then
+local want = prop ~= "Enabled" and 1
+if prop == "Enabled" then want = false end
 pcall(function() if obj[prop] ~= want then obj[prop] = want end end)
 end
 end
@@ -3780,15 +3786,15 @@ task.wait(1)
 end
 end)
 if SCRIPT_URL ~= "" and queueTp then
-pcall(queueTp, "\108\111\097\100\115\116\114\105\110\103\040\103\097\109\101\058\072\116\116\112\071\101\116\040\034" .. SCRIPT_URL .. "\034\041\041\040\041")
+pcall(queueTp, "loadstring(game:HttpGet(\"" .. SCRIPT_URL .. "\"))()")
 end
-if not pages[cfg.tab] then cfg.tab = "\077\097\105\110" end
+if not pages[cfg.tab] then cfg.tab = "Main" end
 selectTab(cfg.tab)
 setCollapsed(cfg.collapsed, false)
 refreshControls()
 if cfg.enabled then
-setStatus("\082\101\115\117\109\105\110\103\046\046\046")
+setStatus("Resuming...")
 startRun()
 else
-setStatus("\083\116\111\112\112\101\100")
+setStatus("Stopped")
 end
