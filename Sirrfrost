@@ -1,6 +1,6 @@
 local SCRIPT_URL = ""
 local UI_NAME = "FrostHop"
-local VERSION = "v1.5"
+local VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown then
 pcall(genv.__FROSTHOP.shutdown)
