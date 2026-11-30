@@ -941,9 +941,9 @@ local SH_SERVERS = FOLDER .. "\047\115\104\097\114\101\100\095\115\101\114\118\1
 local SH_LOCK = FOLDER .. "\047\115\104\097\114\101\100\095\108\111\099\107\046\116\120\116"
 local SH_BACK = FOLDER .. "\047\115\104\097\114\101\100\095\098\097\099\107\111\102\102\046\106\115\111\110"
 local SH_CLAIM = FOLDER .. "\047\099\095"
-local CACHE_TTL = 90
+local CACHE_TTL = 240
 local CACHE_MAX = 900
-local MAX_PAGES = 3
+local MAX_PAGES = 4
 local MY_ID = tostring(lp.UserId)
 local memCache
 local function shRead(path)
@@ -1015,12 +1015,12 @@ if cached and cached.t and cached.s and #cached.s > 0 and nowt - cached.t < CACH
 local haveAny = (cached and cached.s and #cached.s > 0) and true or false
 if not firstFetchDone then
 firstFetchDone = true
-if not haveAny then task.wait(math.random() * 4) end
+if not haveAny then task.wait(math.random() * 10) end
 end
 local stale = haveAny and cached.s or (memCache and memCache.s) or nil
 local bo = shJson(SH_BACK) or { u = 0, l = 0 }
 if (bo.u or 0) > nowt then
-setStatus("\082\097\116\101\032\108\105\109\105\116\101\100\044\032\117\115\105\110\103\032\099\097\099\104\101\100\032\115\101\114\118\101\114\115")
+if not stale then setStatus("\087\097\105\116\105\110\103\032\102\111\114\032\116\104\101\032\115\101\114\118\101\114\032\108\105\115\116\032\040\114\097\116\101\032\108\105\109\105\116\101\100\041\046\046\046") end
 return stale
 end
 local lk = shRead(SH_LOCK) or ""
@@ -1067,14 +1067,14 @@ if not cursor or good >= want then return end
 task.wait(1 + math.random())
 end
 end
-crawl("\068\101\115\099", MAX_PAGES, 80)
-if not limited and good < 40 then crawl("\065\115\099", 2, 80) end
+crawl("\068\101\115\099", MAX_PAGES, 60)
+if not limited and good < 20 then crawl("\065\115\099", 2, 60) end
 shWrite(SH_LOCK, "\048\058\048")
 if limited then
 local lvl = math.min((bo.l or 0) + 1, 4)
 local wait = math.min(45, 10 * 2 ^ (lvl - 1)) + math.random(0, 5)
 shWrite(SH_BACK, { u = os.time() + wait, l = lvl })
-setStatus("\082\097\116\101\032\108\105\109\105\116\101\100\044\032\117\115\105\110\103\032\099\097\099\104\101\100\032\115\101\114\118\101\114\115\032\102\111\114\032" .. math.floor(wait) .. "\115")
+if not (stale or #list > 0) then setStatus("\087\097\105\116\105\110\103\032\102\111\114\032\116\104\101\032\115\101\114\118\101\114\032\108\105\115\116\032\040\114\097\116\101\032\108\105\109\105\116\101\100\041\046\046\046") end
 elseif (bo.l or 0) > 0 then
 shWrite(SH_BACK, { u = 0, l = math.max(0, bo.l - 1) })
 end
@@ -1144,7 +1144,7 @@ net = { ok = false, text = "\073\100\108\101", lastOk = 0, via = "" }, kick = fa
 DEFAULT_URL = "\104\116\116\112\115\058\047\047\110\116\102\121\046\115\104",
 }
 do
-local ONLINE_FOR, FIND_TTL = 300, 120
+local ONLINE_FOR, FIND_TTL = 900, 120
 local KEY_ALPHA = "\065\066\067\068\069\070\071\072\074\075\076\077\078\080\081\082\083\084\085\086\087\088\089\090\050\051\052\053\054\055\056\057"
 local function trim(s) return (string.gsub(tostring(s or ""), "\094\037\115\042\040\046\045\041\037\115\042\036", "\037\049")) end
 RLY.trim = trim
@@ -1248,7 +1248,7 @@ RLY.kick = true
 end
 end
 function RLY.mainHere()
-return RLY.mainJob == game.JobId and os.time() - RLY.mainTs <= ONLINE_FOR
+return RLY.mainJob == game.JobId and os.time() - RLY.mainTs <= 200
 end
 function RLY.takeJob()
 local now, best = os.time(), nil
@@ -1322,7 +1322,7 @@ if code ~= 0 and code ~= 405 then return code, body end
 end
 return httpGet(base .. "\047" .. topic .. "\047\112\117\098\108\105\115\104\063\109\101\115\115\097\103\101\061" .. urlEncode(text))
 end
-local HB, POLL_MAIN, POLL_ALT = 120, 4, 90
+local HB, POLL_MAIN, POLL_ALT = 150, 10, 300
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 local function srvNow()
 if S.srvRef == 0 then return nil end
@@ -1436,7 +1436,7 @@ if cfg.roleMain and not wsConn and RLY.room() and RLY.base() then
 local WS = WebSocket and WebSocket.connect
 if WS then
 local wsBase = string.gsub(RLY.base(), "\094\104\116\116\112\115\058\047\047", "\119\115\115\058\047\047")
-local ok, c = pcall(WS, wsBase .. "\047\102\114\111\115\116\104\111\112\045" .. RLY.room() .. "\047\119\115\063\115\105\110\099\101\061\051\109")
+local ok, c = pcall(WS, wsBase .. "\047\102\114\111\115\116\104\111\112\045" .. RLY.room() .. "\047\119\115\063\115\105\110\099\101\061\049\053\109")
 if ok and c then
 wsConn = c
 pcall(function()
@@ -1455,7 +1455,7 @@ if wsConn then pcall(function() wsConn:Close() end) end
 end)
 local hbBusy = false
 local function readNow(base, topic)
-local url = base .. "\047" .. topic .. "\047\106\115\111\110\063\112\111\108\108\061\049\038\115\105\110\099\101\061" .. (S.last or "\051\109")
+local url = base .. "\047" .. topic .. "\047\106\115\111\110\063\112\111\108\108\061\049\038\115\105\110\099\101\061" .. (S.last or "\049\053\109")
 local code, body = httpGet(url)
 if code >= 400 and code < 500 and code ~= 429 and S.last then S.last = nil end
 local r = result(code)
@@ -1485,14 +1485,14 @@ if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "\083
 local topic = "\102\114\111\115\116\104\111\112\045" .. room
 local clk = os.clock()
 if cfg.roleMain then
-if clk - S.lastPoll >= (wsConn and 10 or POLL_MAIN) * S.pace then
+if clk - S.lastPoll >= (wsConn and 20 or POLL_MAIN) * S.pace then
 S.lastPoll = clk
 local r = readNow(base, topic)
 if r ~= "\111\107" then RLY.net.ok = false return r end
 else
 apply()
 end
-if (RLY.kick or clk - S.lastHb >= HB * S.pace) and not hbBusy then
+if (RLY.kick or clk - S.lastHb >= HB) and not hbBusy then
 RLY.kick = false
 S.lastHb = clk
 hbBusy = true
@@ -1502,14 +1502,14 @@ hbBusy = false
 end)
 end
 else
-if RLY.kick or clk - S.lastHb >= HB * S.pace then
+if RLY.kick or clk - S.lastHb >= HB then
 RLY.kick = false
 local r = publishNow(base, topic)
 if r ~= "\111\107" then RLY.kick = (RLY.myFind ~= nil) RLY.net.ok = false return r end
 S.lastHb = clk
 S.lastPoll = -1e9
 end
-if clk - S.lastPoll >= POLL_ALT * S.pace then
+if clk - S.lastPoll >= (RLY.myFind and 15 or POLL_ALT) * S.pace then
 S.lastPoll = clk
 local r = readNow(base, topic)
 if r ~= "\111\107" then RLY.net.ok = false return r end
@@ -1545,7 +1545,7 @@ end
 local now = os.time()
 for _, low in ipairs(names) do
 local d = shJson(RLY.lcPath(low))
-if d and type(d.ts) == "\110\117\109\098\101\114" and type(d.d) == "\116\097\098\108\101" and now - d.ts <= 60 then
+if d and type(d.ts) == "\110\117\109\098\101\114" and type(d.d) == "\116\097\098\108\101" and now - d.ts <= 120 then
 if not srvNow() then S.srvRef, S.srvAt = now, now end
 local okM, msg = pcall(function() return HttpService:JSONEncode(d.d) end)
 if okM then
