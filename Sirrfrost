@@ -1352,12 +1352,12 @@ local POLL_MAIN, POLL_ALT = 1, 90
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 RLY.members = S.members
 local RFILE = FOLDER .. "/relay_" .. lp.UserId .. ".json"
-local RST = { hb = 0, poll = 0, day = 0, n = 0 }
+local RST = { hb = 0, poll = 0, day = 0, n = 0, sig = "" }
 do
 if canFile and isfile(RFILE) then
 local okR, d = pcall(function() return HttpService:JSONDecode(readfile(RFILE)) end)
 if okR and type(d) == "table" then
-for k in pairs(RST) do if type(d[k]) == "number" then RST[k] = d[k] end end
+for k in pairs(RST) do if type(d[k]) == type(RST[k]) then RST[k] = d[k] end end
 end
 end
 local ago = os.time() - RST.hb
@@ -1566,6 +1566,17 @@ if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "Set 
 local topic = "frosthop-" .. room
 local clk = os.clock()
 local hbEvery = RLY.tune()
+-- role / room key / relay / main name changed since the last heartbeat: send one now and re-read right away.
+-- (the saved "last heartbeat" time used to survive these changes, so the other account could not see us for ~14 min)
+local cfgSig = (cfg.roleMain and "main|" or ("alt|" .. string.lower(trim(cfg.mainName)) .. "|")) .. topic .. "|" .. base
+if RST.sig ~= cfgSig then
+RST.sig = cfgSig
+S.last, S.lastPoll = nil, -1e9
+for k in pairs(S.members) do S.members[k] = nil end
+RLY.mainJob, RLY.mainTs = nil, 0
+RLY.kick = true
+saveR()
+end
 if not isNtfy() then
 local sig = stateName() .. "|" .. (RLY.myFind and RLY.myFind.id or "")
 if sig ~= S.sig and clk - S.lastHb >= 20 then S.sig = sig RLY.kick = true end
@@ -2122,15 +2133,26 @@ if t then F.blocked[k] = nil end
 return false
 end
 local function block(k, secs) F.blocked[k] = os.clock() + (secs or 25) end
-
-local function applyWalk(hum)
+ 
+local applyWalk
+applyWalk = function(hum)
 local mult = math.clamp((tonumber(cfg.walkSteps) or 2) * 0.5, 1, 3)
+if hum ~= F.walkHum then
+if F.walkSigConn then pcall(function() F.walkSigConn:Disconnect() end) F.walkSigConn = nil end
+F.walkHum, F.lastWS, F.baseWS = hum, nil, nil
+-- re-apply the instant the game changes WalkSpeed (haste, sprint, respawn) instead of waiting for the next frame
+F.walkSigConn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+if shuttingDown or not on() or F.walkHum ~= hum then return end
+if F.lastWS and math.abs(hum.WalkSpeed - F.lastWS) <= 0.01 then return end
+pcall(applyWalk, hum)
+end)
+end
 local cur = hum.WalkSpeed
-if hum ~= F.walkHum then F.walkHum, F.lastWS, F.baseWS = hum, nil, nil end
 if F.lastWS == nil or math.abs(cur - F.lastWS) > 0.01 then F.baseWS = cur end
 local want = F.baseWS * mult
-if math.abs(cur - want) > 0.01 then hum.WalkSpeed = want end
+-- set lastWS BEFORE writing so our own write is never mistaken for the game's value (that caused compounding)
 F.lastWS = want
+if math.abs(cur - want) > 0.01 then hum.WalkSpeed = want end
 end
 local function restoreWalk()
 if F.lastWS and F.baseWS then
@@ -2138,6 +2160,7 @@ local _, _, hum = parts()
 if hum and math.abs(hum.WalkSpeed - F.lastWS) < 0.01 then hum.WalkSpeed = F.baseWS end
 end
 F.lastWS, F.baseWS, F.walkHum = nil, nil, nil
+if F.walkSigConn then pcall(function() F.walkSigConn:Disconnect() end) F.walkSigConn = nil end
 end
 F.walkConn = RunService.Stepped:Connect(function()
 if shuttingDown then return end
@@ -2237,7 +2260,7 @@ setNoclip(false)
 if not ok then error(res, 0) end
 return res
 end
-
+ 
 local HONEY_ID, TREAT_ID = "1472135114", "2028453802"
 local OWNER_KEYS = { "PlayerName", "Owner", "OwnerName", "OwnerId", "UserId", "Player" }
 local function mine(p)
@@ -2520,7 +2543,7 @@ local got = collect(t, abort)
 F.tok = nil
 return true, got
 end
-
+ 
 local function rootOf(m) return m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart") end
 local function monsterDead(m)
 return genv.__FH_dead(m) or F.killed[m] == true
@@ -2576,7 +2599,7 @@ local hit = workspace:Raycast(pos, Vector3.new(0, -400, 0), rp)
 if hit then return Vector3.new(pos.X, hit.Position.Y, pos.Z) end
 return pos
 end
-
+ 
 local function hasClearance(top)
 local op = OverlapParams.new()
 op.FilterType = Enum.RaycastFilterType.Exclude
@@ -2975,7 +2998,7 @@ end
 if cfg.farmTokens then lootAround(groundBelow(lastPos), lootWaitFor(t.kind), false, true) end
 end
 end
-
+ 
 local function sproutPhase()
 local fn = genv.__FH_sproutPos
 if not (cfg.hopSprouts and fn) then return false end
@@ -3009,7 +3032,7 @@ if not hrp then return false end
 lootAround(F.lootCenter, math.max(F.lootUntil - os.clock(), 1), false, true)
 return true
 end
-
+ 
 local FIELD_SETS = {
 Blue = { "blue flower", "bamboo", "pine tree", "stump" },
 Red = { "strawberry", "mushroom", "rose", "pepper" },
@@ -3116,7 +3139,7 @@ end)
 F.pause = false
 if not ok then warn("[FrostHop] planter error: " .. tostring(err)) end
 end
-
+ 
 function F.ensureHive(aliveFn)
 if not cfg.autoClaimHive then return true end
 local function mineHive()
@@ -4106,7 +4129,7 @@ cfg.sq.y = square.Position.Y.Offset
 saveCfg()
 end)
 btnClose.MouseButton1Click:Connect(function() setCollapsed(true, true) end)
-
+ 
 end
 local pages, wraps, tabs = {}, {}, {}
 local pageInfo = {}
@@ -4728,7 +4751,7 @@ row_.st = (extra and extra.text) or (m.state ~= "" and m.state or "Online")
 row_.act = (m.act ~= "" and m.act or "") .. "  (seen " .. ago(sn - m.t) .. ")"
 else
 row_.st = (RLY.ready() and "Offline") or "Relay not set up"
-row_.act = m and sn and ("last seen " .. ago(sn - m.t)) or "never seen on this relay"
+row_.act = m and sn and ("last seen " .. ago(sn - m.t)) or ("never seen on this relay (" .. RLY.netText() .. ")")
 end
 list[#list + 1] = row_
 end
@@ -5202,14 +5225,14 @@ end
 ;(function()
 section("OPTIONS")
 local pSet = addTab("Settings", "Settings", "Movement, panel, server limits and FPS booster")
-
+ 
 local cServer = card(pSet, "Server")
 addStepper(cServer, "Max players", "maxPlayers", 1, 6, 1)
 addSlider(cServer, "Max ping (0 = off)", "maxPing", 0, 150, nil, nil, "ms")
 local Lighting = game:GetService("Lighting")
 local alive = true
 local claims = {}
-
+ 
 local function claim(obj, prop, value, key)
 pcall(function()
 local props = claims[obj]
@@ -5220,7 +5243,7 @@ c.keys[key] = true
 obj[prop] = value
 end)
 end
-
+ 
 local function release(key)
 for obj, props in pairs(claims) do
 for prop, c in pairs(props) do
@@ -5234,11 +5257,11 @@ end
 end
 end
 end
-
+ 
 local function isEffect(d)
 return d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles")
 end
-
+ 
 local function hide(d, key)
 if d:IsA("BasePart") then
 claim(d, "LocalTransparencyModifier", 1, key)
@@ -5250,16 +5273,16 @@ elseif d:IsA("Humanoid") then
 claim(d, "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None, key)
 end
 end
-
+ 
 local function inFolder(d, parent, name)
 local f = parent and parent:FindFirstChild(name)
 return f ~= nil and (d == f or d:IsDescendantOf(f))
 end
-
+ 
 local function isToken(d)
 return inFolder(d, workspace, "Collectibles") or inFolder(d, workspace.CurrentCamera, "DupedTokens")
 end
-
+ 
 local function isMark(d)
 local root = workspace:FindFirstChild("Particles")
 if not (root and d:IsDescendantOf(root)) then return false end
@@ -5270,7 +5293,7 @@ d = d.Parent
 end
 return false
 end
-
+ 
 local function isOtherPlayer(d)
 while d and d ~= workspace do
 if d:IsA("Model") then
@@ -5281,7 +5304,7 @@ d = d.Parent
 end
 return false
 end
-
+ 
 local handlers = {
 fpsHideBees = function(d)
 if inFolder(d, workspace, "Bees") then hide(d, "fpsHideBees") end
@@ -5334,11 +5357,11 @@ claim(d, "Material", Enum.Material.SmoothPlastic, "fpsBoost")
 end
 end,
 }
-
+ 
 local function handle(d, key)
 if alive and cfg[key] and d.Parent then pcall(handlers[key], d) end
 end
-
+ 
 local function boostWorld()
 claim(Lighting, "GlobalShadows", false, "fpsBoost")
 claim(Lighting, "FogEnd", 1000000, "fpsBoost")
@@ -5351,7 +5374,7 @@ end
 end
 pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
 end
-
+ 
 local running = {}
 local function apply(key)
 running[key] = (running[key] or 0) + 1
@@ -5365,7 +5388,7 @@ if i % 1500 == 0 then task.wait() end
 end
 end)
 end
-
+ 
 local cMove = card(pSet, "Movement")
 addSlider(cMove, "Walk speed multiplier", "walkSteps", 2, 6, nil, nil, "x", 0.5)
 addSlider(cMove, "Tween speed", "tweenSpeed", 1, 40)
@@ -5459,7 +5482,7 @@ end
 end)
 end
 footer(pSet)
-
+ 
 local queue, queued = {}, false
 local function drain()
 local batch = queue
@@ -5481,11 +5504,11 @@ conns[#conns + 1] = { Disconnect = function()
 alive = false
 for key in pairs(handlers) do release(key) end
 end }
-
+ 
 for _, item in ipairs(list) do
 if cfg[item[2]] then apply(item[2]) end
 end
-
+ 
 task.spawn(function()
 while alive and not shuttingDown do
 task.wait(1)
@@ -5558,3 +5581,4 @@ startRun()
 else
 setStatus("Stopped")
 end
+ 
