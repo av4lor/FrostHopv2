@@ -1151,7 +1151,7 @@ net = { ok = false, text = "\073\100\108\101", lastOk = 0, via = "" }, kick = fa
 DEFAULT_URL = "\104\116\116\112\115\058\047\047\110\116\102\121\046\115\104",
 }
 do
-local ONLINE_FOR, FIND_TTL = 300, 120
+local ONLINE_FOR, FIND_TTL = 300, 180
 local KEY_ALPHA = "\065\066\067\068\069\070\071\072\074\075\076\077\078\080\081\082\083\084\085\086\087\088\089\090\050\051\052\053\054\055\056\057"
 local function trim(s) return (string.gsub(tostring(s or ""), "\094\037\115\042\040\046\045\041\037\115\042\036", "\037\049")) end
 RLY.trim = trim
@@ -1330,7 +1330,7 @@ if code ~= 0 and code ~= 405 then return code, body end
 end
 return httpGet(base .. "\047" .. topic .. "\047\112\117\098\108\105\115\104\063\109\101\115\115\097\103\101\061" .. urlEncode(text))
 end
-local HB, POLL_MAIN, POLL_ALT = 120, 4, 90
+local HB, POLL_MAIN, POLL_ALT = 30, 3, 8
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 local function srvNow()
 if S.srvRef == 0 then return nil end
@@ -1696,6 +1696,18 @@ end
 end
 end)
 end
+-- Main-side relay watcher: consume alt requests even when normal hopping is idle.
+task.spawn(function()
+    while not shuttingDown do
+        if cfg.roleMain and cfg.enabled and not hopping then
+            local ok, found = pcall(RLY.hasFind)
+            if ok and found then
+                pcall(hop)
+            end
+        end
+        task.wait(0.25)
+    end
+end)
 local runId = 0
 local function stopRun()
 runId = runId + 1
@@ -3510,14 +3522,14 @@ end
 ;(function()
 section("\079\080\084\073\079\078\083")
 local pSet = addTab("\083\101\116\116\105\110\103\115", "\083\101\116\116\105\110\103\115", "\083\101\114\118\101\114\032\108\105\109\105\116\115\032\097\110\100\032\070\080\083\032\098\111\111\115\116\101\114")
- 
+
 local cServer = card(pSet, "\083\101\114\118\101\114")
 addStepper(cServer, "\077\097\120\032\112\108\097\121\101\114\115", "\109\097\120\080\108\097\121\101\114\115", 1, 6, 1)
 addSlider(cServer, "\077\097\120\032\112\105\110\103\032\040\048\032\061\032\111\102\102\041", "\109\097\120\080\105\110\103", 0, 150, nil, nil, "\109\115")
 local Lighting = game:GetService("\076\105\103\104\116\105\110\103")
 local alive = true
 local claims = {}
- 
+
 local function claim(obj, prop, value, key)
 pcall(function()
 local props = claims[obj]
@@ -3528,7 +3540,7 @@ c.keys[key] = true
 obj[prop] = value
 end)
 end
- 
+
 local function release(key)
 for obj, props in pairs(claims) do
 for prop, c in pairs(props) do
@@ -3542,11 +3554,11 @@ end
 end
 end
 end
- 
+
 local function isEffect(d)
 return d:IsA("\080\097\114\116\105\099\108\101\069\109\105\116\116\101\114") or d:IsA("\084\114\097\105\108") or d:IsA("\066\101\097\109") or d:IsA("\083\109\111\107\101") or d:IsA("\070\105\114\101") or d:IsA("\083\112\097\114\107\108\101\115")
 end
- 
+
 local function hide(d, key)
 if d:IsA("\066\097\115\101\080\097\114\116") then
 claim(d, "\076\111\099\097\108\084\114\097\110\115\112\097\114\101\110\099\121\077\111\100\105\102\105\101\114", 1, key)
@@ -3558,16 +3570,16 @@ elseif d:IsA("\072\117\109\097\110\111\105\100") then
 claim(d, "\068\105\115\112\108\097\121\068\105\115\116\097\110\099\101\084\121\112\101", Enum.HumanoidDisplayDistanceType.None, key)
 end
 end
- 
+
 local function inFolder(d, parent, name)
 local f = parent and parent:FindFirstChild(name)
 return f ~= nil and (d == f or d:IsDescendantOf(f))
 end
- 
+
 local function isToken(d)
 return inFolder(d, workspace, "\067\111\108\108\101\099\116\105\098\108\101\115") or inFolder(d, workspace.CurrentCamera, "\068\117\112\101\100\084\111\107\101\110\115")
 end
- 
+
 local function isMark(d)
 local root = workspace:FindFirstChild("\080\097\114\116\105\099\108\101\115")
 if not (root and d:IsDescendantOf(root)) then return false end
@@ -3578,7 +3590,7 @@ d = d.Parent
 end
 return false
 end
- 
+
 local function isOtherPlayer(d)
 while d and d ~= workspace do
 if d:IsA("\077\111\100\101\108") then
@@ -3589,7 +3601,7 @@ d = d.Parent
 end
 return false
 end
- 
+
 local handlers = {
 fpsHideBees = function(d)
 if inFolder(d, workspace, "\066\101\101\115") then hide(d, "\102\112\115\072\105\100\101\066\101\101\115") end
@@ -3627,11 +3639,11 @@ claim(d, "\077\097\116\101\114\105\097\108", Enum.Material.SmoothPlastic, "\102\
 end
 end,
 }
- 
+
 local function handle(d, key)
 if alive and cfg[key] and d.Parent then pcall(handlers[key], d) end
 end
- 
+
 local function boostWorld()
 claim(Lighting, "\071\108\111\098\097\108\083\104\097\100\111\119\115", false, "\102\112\115\066\111\111\115\116")
 claim(Lighting, "\070\111\103\069\110\100", 1000000, "\102\112\115\066\111\111\115\116")
@@ -3644,7 +3656,7 @@ end
 end
 pcall(function() claim(settings().Rendering, "\081\117\097\108\105\116\121\076\101\118\101\108", Enum.QualityLevel.Level01, "\102\112\115\066\111\111\115\116") end)
 end
- 
+
 local running = {}
 local function apply(key)
 running[key] = (running[key] or 0) + 1
@@ -3658,7 +3670,7 @@ if i % 1500 == 0 then task.wait() end
 end
 end)
 end
- 
+
 local cFps = card(pSet, "\070\080\083\032\066\111\111\115\116\101\114")
 local list = {
 { "\072\105\100\101\032\098\101\101\115", "\102\112\115\072\105\100\101\066\101\101\115" },
@@ -3682,7 +3694,7 @@ end)
 end
 addNote(cFps, "\068\101\115\116\114\111\121\101\100\032\116\101\120\116\117\114\101\115\032\097\110\100\032\100\101\099\111\114\097\116\105\111\110\115\032\111\110\108\121\032\099\111\109\101\032\098\097\099\107\032\097\102\116\101\114\032\121\111\117\032\114\101\106\111\105\110\046", 34)
 footer(pSet)
- 
+
 local queue, queued = {}, false
 local function drain()
 local batch = queue
@@ -3704,11 +3716,11 @@ conns[#conns + 1] = { Disconnect = function()
 alive = false
 for key in pairs(handlers) do release(key) end
 end }
- 
+
 for _, item in ipairs(list) do
 if cfg[item[2]] then apply(item[2]) end
 end
- 
+
 task.spawn(function()
 while alive and not shuttingDown do
 task.wait(1)
@@ -3780,4 +3792,3 @@ startRun()
 else
 setStatus("\083\116\111\112\112\101\100")
 end
- 
