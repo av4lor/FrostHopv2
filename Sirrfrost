@@ -1858,6 +1858,11 @@ local goneAt = {}
 local lastWindyLvl = 0
 local reported, reportedAt = false, 0
 while alive() do
+if cfg.roleMain and RLY.hasFind() then
+setStatus("\065\108\116\032\102\111\117\110\100\032\115\111\109\101\116\104\105\110\103\044\032\103\111\105\110\103\032\116\104\101\114\101")
+hop()
+return
+end
 r = scan()
 local now = os.clock()
 if r.windyAny and r.windyAny.lvl then lastWindyLvl = r.windyAny.lvl end
