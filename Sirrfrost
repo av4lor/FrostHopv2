@@ -104,6 +104,8 @@ walkSteps = 2,
 farmTokens = true,
 walkRadius = 30,
 tweenSpeed = 12,
+lootTweenSpeed = 200,
+rareTweenSpeed = 325,
 popups = true,
 rareOn = true,
 rareOpen = false,
@@ -1166,6 +1168,7 @@ states = {}, pending = {}, handled = {}, mainJob = nil, mainTs = 0, myFind = nil
 KIND = { sprout = "sprout", vic = "Vicious Bee", windy = "Windy Bee" },
 net = { ok = false, text = "Idle", lastOk = 0, via = "" }, kick = false,
 DEFAULT_URL = "https://ntfy.sh",
+dbg = { pub = "-", poll = "-", got = 0 },
 }
 do
 local ONLINE_FOR, FIND_TTL = 300, 60
@@ -1207,10 +1210,11 @@ end
 return out
 end
 function RLY.alts()
-local list, val = {}, RLY.validate(cfg.altNames)
-for i, n in ipairs(cfg.altNames) do
-if val[i] == "ok" then list[#list + 1] = { name = trim(n), key = string.lower(trim(n)) } end
+local list = {}
+for low, m in pairs(RLY.members or {}) do
+if m.role == "alt" then list[#list + 1] = { name = m.name, key = low } end
 end
+table.sort(list, function(x, y) return x.key < y.key end)
 return list
 end
 RLY.rng = Random.new()
@@ -1248,7 +1252,7 @@ u = string.gsub(u, "/v1/sync$", "")
 if #u < 12 then return nil end
 return u
 end
-function RLY.mainOk() return RLY.checkOne(cfg.mainName, {}) == "ok" end
+function RLY.mainOk() return true end
 function RLY.ready()
 if RLY.room() == nil or RLY.base() == nil then return false end
 if cfg.roleAlt then return RLY.mainOk() end
@@ -1419,7 +1423,6 @@ local function payload()
 local d = { v = 1, n = lp.Name, u = lp.UserId, r = cfg.roleMain and "main" or "alt", j = game.JobId, p = game.PlaceId, s = stateName(),
 a = string.sub(tostring(statusText or ""), 1, 60), h = cfg.session.hops or 0 }
 if cfg.roleAlt then
-d.to = string.lower(trim(cfg.mainName))
 local f = RLY.myFind
 if f then d.f = { id = f.id, kind = f.kind, job = f.job, place = f.place, detail = f.detail } end
 end
@@ -1458,17 +1461,20 @@ for id, f in pairs(S.finds) do
 if sn - f.t > FIND_TTL + 60 then S.finds[id] = nil end
 end
 if cfg.roleAlt then
-local m = S.members[string.lower(trim(cfg.mainName))]
-if m and m.role == "main" and m.job ~= "" then
-RLY.mainJob = m.job
-RLY.mainTs = now - math.max(0, sn - m.t)
+local best
+for _, m in pairs(S.members) do
+if m.role == "main" and m.job ~= "" and (not best or m.t > best.t) then best = m end
+end
+if best then
+RLY.mainJob = best.job
+RLY.mainTs = now - math.max(0, sn - best.t)
 end
 elseif cfg.roleMain then
 local states = {}
 for _, a in ipairs(RLY.alts()) do
 local st = { online = false, text = "Offline" }
 local m = S.members[a.key]
-if m and m.role == "alt" and m.to == myLow then
+if m and m.role == "alt" then
 if sn - m.t <= ONLINE_FOR then
 st.online = true
 st.text = m.state == "idle" and "Online, idle" or "Online"
@@ -1479,7 +1485,7 @@ end
 for id, f in pairs(S.finds) do
 local age = sn - f.t
 local a = string.lower(f.from)
-if RLY.KIND[f.kind] and f.to == myLow and states[a] and age <= FIND_TTL then
+if RLY.KIND[f.kind] and states[a] and age <= FIND_TTL then
 states[a].text = "Found " .. RLY.KIND[f.kind]
 if not RLY.handled[id] and not RLY.pending[id] and f.place == game.PlaceId then
 RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind }
@@ -1523,15 +1529,18 @@ local hbBusy = false
 local function readNow(base, topic)
 local url = base .. "/" .. topic .. "/json?poll=1&since=" .. (S.last or (tostring(ONLINE_FOR) .. "s"))
 local code, body = httpGet(url)
+RLY.dbg.poll = tostring(code)
 if code >= 400 and code < 500 and code ~= 429 and S.last then S.last = nil end
 local r = result(code)
 if r ~= "ok" then return r end
+local got = 0
 if type(body) == "string" then
 for line in string.gmatch(body, "[^\r\n]+") do
 local okD, ev = pcall(function() return HttpService:JSONDecode(line) end)
-if okD then ingest(ev) end
+if okD then got = got + 1 ingest(ev) end
 end
 end
+RLY.dbg.got = got
 apply()
 RST.poll = os.time()
 saveR()
@@ -1550,7 +1559,9 @@ S.lastHb = os.clock()
 if f then RLY.sentFind = nil end
 return "ok"
 end
-local r = result(httpPublish(base, topic, json))
+local pcode = httpPublish(base, topic, json)
+RLY.dbg.pub = tostring(pcode) .. " " .. os.date("%H:%M:%S")
+local r = result(pcode)
 if r == "ok" then
 RST.hb, RST.n = os.time(), RST.n + 1
 saveR()
@@ -1568,7 +1579,7 @@ local clk = os.clock()
 local hbEvery = RLY.tune()
 -- role / room key / relay / main name changed since the last heartbeat: send one now and re-read right away.
 -- (the saved "last heartbeat" time used to survive these changes, so the other account could not see us for ~14 min)
-local cfgSig = (cfg.roleMain and "main|" or ("alt|" .. string.lower(trim(cfg.mainName)) .. "|")) .. topic .. "|" .. base
+local cfgSig = (cfg.roleMain and "main|" or "alt|") .. topic .. "|" .. base
 if RST.sig ~= cfgSig then
 RST.sig = cfgSig
 S.last, S.lastPoll = nil, -1e9
@@ -1625,19 +1636,30 @@ if not canFile or not RLY.ready() then return end
 local okJ, json = pcall(function() return HttpService:JSONEncode({ ts = os.time(), d = payload() }) end)
 if okJ then shWrite(RLY.lcPath(string.lower(lp.Name)), json) end
 end
+function RLY.lcNames()
+local out = {}
+local room = RLY.room()
+if not (canFile and listfiles and room) then return out end
+local ok, files = pcall(listfiles, FOLDER)
+if not ok or type(files) ~= "table" then return out end
+local me = string.lower(lp.Name)
+for _, fp in ipairs(files) do
+local n = string.match(string.gsub(tostring(fp), "\\", "/"), "lc_" .. room .. "_([%w_]+)%.json$")
+if n and n ~= me then out[#out + 1] = n end
+end
+return out
+end
 function RLY.lcMainFresh()
 if not (canFile and cfg.roleAlt) then return false end
-local d = shJson(RLY.lcPath(string.lower(trim(cfg.mainName))))
-return d and type(d.ts) == "number" and os.time() - d.ts <= 15 or false
+for _, low in ipairs(RLY.lcNames()) do
+local d = shJson(RLY.lcPath(low))
+if d and type(d.ts) == "number" and os.time() - d.ts <= 15 and type(d.d) == "table" and d.d.r == "main" then return true end
+end
+return false
 end
 function RLY.lcRead()
 if not canFile or not RLY.ready() then return end
-local names = {}
-if cfg.roleMain then
-for _, a in ipairs(RLY.alts()) do names[#names + 1] = a.key end
-elseif cfg.roleAlt then
-names[1] = string.lower(trim(cfg.mainName))
-end
+local names = RLY.lcNames()
 local now = os.time()
 for _, low in ipairs(names) do
 local d = shJson(RLY.lcPath(low))
@@ -1949,7 +1971,7 @@ setStatus("Nothing here, hopping")
 hop()
 return
 end
-if cfg.autoClaimHive and RLY.F and RLY.F.ensureHive then pcall(RLY.F.ensureHive, alive) end
+if cfg.autoClaimHive and not cfg.roleAlt and RLY.F and RLY.F.ensureHive then pcall(RLY.F.ensureHive, alive) end
 if not alive() then return end
 local stayStart = os.clock()
 local saw = { vic = false, windy = false, spr = false, mondo = false, boss = false }
@@ -2123,7 +2145,8 @@ local hum = c and c:FindFirstChildOfClass("Humanoid")
 if hrp and hum and hum.Health > 0 then return c, hrp, hum end
 return nil
 end
-local function on() return not shuttingDown and cfg.enabled and cfg.farmOn end
+-- alt accounts are search-only: no farming, tweening, walking, hive claiming or killing
+local function on() return not shuttingDown and cfg.enabled and cfg.farmOn and not cfg.roleAlt end
 local function flat(a, b) return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude end
 local function setAct(a, d) F.act, F.detail = a, d or "" end
 local function blockedNow(k)
@@ -2206,7 +2229,8 @@ local _, hrp0 = parts()
 if not hrp0 then return "aborted" end
 local d0 = flat(hrp0.Position, pos)
 local speed = math.clamp(tonumber(cfg.tweenSpeed) or 12, 1, 40) * 5
-if fast then speed = math.min(speed * 3, 400) end
+-- fast loot tween uses its own capped speed (studs/s) so it stays well under what gets flagged
+if fast then speed = type(fast) == "number" and fast or math.clamp(tonumber(cfg.lootTweenSpeed) or 200, 30, 200) end
 local walkR = math.clamp(tonumber(cfg.walkRadius) or 30, 5, 120)
 local limit = os.clock() + math.max(6, d0 / speed * 1.8 + d0 / 12 + 4)
 local mark, markT, stuck = hrp0.Position, os.clock(), 0
@@ -2502,8 +2526,20 @@ local p = tok.part
 local _, hrp = parts()
 if not hrp then return false end
 if tok.pos.Y - hrp.Position.Y > 80 then block(p, 60) return false end
-local walkIt = not (tok.kind == "babylove" or tok.kind == "damage" or isDrop(p, tok.kind))
-local res = goTo(tok.pos, walkIt and 2 or 1.2, function() return (not p.Parent) or (abort and abort()) end, not walkIt, walkIt and "walk" or nil)
+-- during a loot phase (after a sprout / boss kill) and for rare drops, tween instead of walking
+local inLootPhase = os.clock() < (F.lootUntil or 0)
+local walkIt = not (inLootPhase or tok.kind == "babylove" or tok.kind == "damage" or tok.kind == "rare" or tok.rare or isDrop(p, tok.kind))
+local isRare = tok.kind == "rare" or tok.rare
+local fastArg = (not walkIt) and ((isRare and math.clamp(tonumber(cfg.rareTweenSpeed) or 325, 30, 400)) or true) or false
+local moveMode = nil
+if walkIt then
+moveMode = "walk"
+-- ability tokens: tween instead of walking when not within 10 studs of the field's height
+local z = zoneAt(tok.pos)
+local baseY = z and z.Position.Y or tok.pos.Y
+if math.abs(hrp.Position.Y - baseY) > 10 then moveMode = "tween" end
+end
+local res = goTo(tok.pos, walkIt and 2 or 1.2, function() return (not p.Parent) or (abort and abort()) end, fastArg, moveMode)
 if not p.Parent then countToken() return true end
 if res == "aborted" then return false end
 if walkIt then
@@ -2512,16 +2548,16 @@ if not p.Parent then countToken() return true end
 block(p, 10)
 return false
 end
-task.wait()
+-- drop / reward / rare tween: no waiting here, the next target starts right away (goTo itself yields a frame,
+-- so the touch still registers). A token that is somehow still there is skipped for 2s and retried later.
 if not p.Parent then countToken() return true end
 local _, h2 = parts()
 if h2 then
 h2.CFrame = CFrame.new(tok.pos) * (h2.CFrame - h2.CFrame.Position)
 h2.AssemblyLinearVelocity = Vector3.zero
 end
-task.wait(0.05)
 if not p.Parent then countToken() return true end
-block(p, 10)
+block(p, 2)
 return false
 end
 local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly)
@@ -3126,7 +3162,7 @@ end
 return false
 end
 function F.beforeHop(aliveFn)
-if not (cfg.farmOn and cfg.enabled and (cfg.harvestAfterTime or cfg.autoPlanters)) then return end
+if cfg.roleAlt or not (cfg.farmOn and cfg.enabled and (cfg.harvestAfterTime or cfg.autoPlanters)) then return end
 F.pause = true
 local w = os.clock()
 while F.stepping and os.clock() - w < 5 do task.wait(0.1) end
@@ -3141,7 +3177,7 @@ if not ok then warn("[FrostHop] planter error: " .. tostring(err)) end
 end
  
 function F.ensureHive(aliveFn)
-if not cfg.autoClaimHive then return true end
+if not cfg.autoClaimHive or cfg.roleAlt then return true end
 local function mineHive()
 local v = lp:FindFirstChild("Honeycomb")
 if v and v:IsA("ObjectValue") and v.Value then return v.Value end
@@ -3437,8 +3473,11 @@ end
 -- blocks a token it failed to pick up so it is not targeted twice
 function F.rarePhase()
 if not cfg.rareOn then return false end
+local did = false
+for _ = 1, 40 do
+if not on() or F.pause or interrupt() then break end
 local _, hrp = parts()
-if not hrp then return false end
+if not hrp then break end
 local best, bd
 for _, tk in ipairs(tokensNear(hrp.Position, 400, false, 150)) do
 if tk.rare then
@@ -3446,10 +3485,12 @@ local d = (tk.pos - hrp.Position).Magnitude
 if not best or d < bd then best, bd = tk, d end
 end
 end
-if not best then return false end
+if not best then break end
 setAct("Rare drop", tostring(best.rare))
 collect(best, interrupt)
-return true
+did = true
+end
+return did
 end
 function F.placeSprinklers(pos, abort)
 local ev = ReplicatedStorage:FindFirstChild("Events")
@@ -3541,7 +3582,7 @@ else
 if F.platform then removePlatform() end
 if F.lastWS then restoreWalk() end
 F.tok, F.lock = nil, nil
-setAct(cfg.farmOn and "Idle" or "Off", "")
+setAct(cfg.roleAlt and "Alt: search only" or (cfg.farmOn and "Idle" or "Off"), "")
 end
 end
 removePlatform()
@@ -3694,15 +3735,20 @@ part(S * 0.2, S * 0.2, c, c, 45, C.acc, 0, z + 3)
 part(S * 0.09, S * 0.09, c, c, 45, C.text, 0, z + 4)
 return parts
 end
-local function makeLogoBox(parent, size, props, class)
+local function makeLogoBox(parent, size, props, class, circle)
 props.Size = UDim2.fromOffset(size, size)
 props.BackgroundColor3 = C.sel
 props.BorderSizePixel = 0
 local box = new(class or "Frame", props, parent)
 local r = math.floor(size * 0.3)
+if circle then
+round(box, UDim.new(0.5, 0))
+stroke(box, C.acc, 1, 0.45)
+else
 round(box, r)
 stroke(box, C.acc, 1, 0.45)
 glow(box, r, 5, 0.87)
+end
 local inner = math.floor(size * 0.72)
 local crystalRoot = new("Frame", {
 Name = "FrostHopCrystal",
@@ -3884,7 +3930,7 @@ BorderSizePixel = 0, Text = "", AutoButtonColor = false, Visible = false, ZIndex
 }, gui)
 round(square, 27)
 stroke(square, C.acc, 1, 0.55)
-makeLogoBox(square, 38, { Position = UDim2.fromOffset(8, 8), ZIndex = 3 })
+makeLogoBox(square, 38, { Position = UDim2.fromOffset(8, 8), ZIndex = 3 }, nil, true)
 local sqTitle = lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2.new(1, -200, 0, 20), Text = "", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqSub = lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqNum = lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 7), Size = UDim2.fromOffset(130, 20), Text = "0", Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = C.acc, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
@@ -4732,6 +4778,7 @@ local act = lbl(r, { Position = UDim2.new(0, 16, 0, 24), Size = UDim2.new(1, -16
 accRows[i] = { row = r, dot = dot, nm = nm, st = st, act = act }
 end
 addStat(cAcc, "Relay", function() return RLY.netText() end)
+addStat(cAcc, "Relay debug", function() return "sent " .. RLY.dbg.pub .. " | read " .. RLY.dbg.poll .. " (" .. RLY.dbg.got .. " msgs)" end)
 local function ago(sec)
 if not sec then return "never" end
 if sec < 90 then return math.floor(sec) .. "s ago" end
@@ -4741,25 +4788,27 @@ live[#live + 1] = function()
 local sn = RLY.srvNow and RLY.srvNow()
 local list = {}
 list[#list + 1] = { name = lp.Name .. " (this account)", st = cfg.enabled and "Running" or "Stopped", act = statusText, on = cfg.enabled }
-local function memberRow(name, key, wantRole)
-local m = RLY.members[key]
-local fresh = m and sn and (sn - m.t) <= RLY.onlineFor()
-local row_ = { name = name, on = fresh and true or false }
+local names = {}
+if cfg.roleMain or cfg.roleAlt then
+for low in pairs(RLY.members) do names[#names + 1] = low end
+table.sort(names)
+end
+for _, low in ipairs(names) do
+local m = RLY.members[low]
+local fresh = sn and (sn - m.t) <= RLY.onlineFor()
+local row_ = { name = m.name .. (m.role == "main" and " (main)" or " (alt)"), on = fresh and true or false }
 if fresh then
-local extra = RLY.states and RLY.states[key]
+local extra = RLY.states and RLY.states[low]
 row_.st = (extra and extra.text) or (m.state ~= "" and m.state or "Online")
 row_.act = (m.act ~= "" and m.act or "") .. "  (seen " .. ago(sn - m.t) .. ")"
 else
-row_.st = (RLY.ready() and "Offline") or "Relay not set up"
-row_.act = m and sn and ("last seen " .. ago(sn - m.t)) or ("never seen on this relay (" .. RLY.netText() .. ")")
+row_.st = "Offline"
+row_.act = sn and ("last seen " .. ago(sn - m.t)) or "never seen"
 end
 list[#list + 1] = row_
 end
-if cfg.roleMain then
-for _, a in ipairs(RLY.alts()) do memberRow(a.name, a.key) end
-elseif cfg.roleAlt then
-local mk = string.lower(RLY.trim(cfg.mainName))
-if mk ~= "" then memberRow(RLY.trim(cfg.mainName) .. " (main)", mk) end
+if (cfg.roleMain or cfg.roleAlt) and #names == 0 then
+list[#list + 1] = { name = "Waiting for other accounts in this room", st = RLY.ready() and "Searching" or "Relay not set up", act = RLY.netText(), on = false }
 end
 for i, r in ipairs(accRows) do
 local e = list[i]
@@ -4836,7 +4885,7 @@ keyNote.Text = "A key is 6-32 letters or numbers."
 end
 saveCfg()
 end)
-keyNote = addNote(cAlt, "Generate key copies your key. Paste it into the Paste key box on every other account, on any device or network. New key makes a different one and unlinks the old. Keep it private.", 64)
+keyNote = addNote(cAlt, "Only the room key links accounts. Put the same key on every account, switch one to Main and the rest to Alt, and their Roblox usernames show up in Accounts by themselves. Generate key copies yours; New key unlinks the old one. Keep it private.", 64)
 local applyRole
 local refMain, refAlt
 refMain = addToggle(cAlt, "Main account", "roleMain", function(v)
@@ -4887,8 +4936,8 @@ end
 local altGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
 listLayout(altGroup, 4)
 applyRole = function()
-mainGroup.Visible = cfg.roleAlt
-altGroup.Visible = cfg.roleMain
+mainGroup.Visible = false -- usernames are discovered from the room key now
+altGroup.Visible = false
 keepRow.Visible = cfg.roleAlt
 genRow.Visible = cfg.roleMain
 end
@@ -5392,6 +5441,8 @@ end
 local cMove = card(pSet, "Movement")
 addSlider(cMove, "Walk speed multiplier", "walkSteps", 2, 6, nil, nil, "x", 0.5)
 addSlider(cMove, "Tween speed", "tweenSpeed", 1, 40)
+addSlider(cMove, "Loot tween speed (sprout/boss drops)", "lootTweenSpeed", 30, 200, nil, nil, " st/s")
+addSlider(cMove, "Rare drop tween speed", "rareTweenSpeed", 30, 400, nil, nil, " st/s")
 addSlider(cMove, "Walk radius (tween when farther)", "walkRadius", 5, 120, nil, nil, " studs")
 local tokNote = addNote(cMove, "Press the button to see which tokens are around you and how they are classified.", 44)
 local ttb = addButton(cMove, "Test token detection", function()
