@@ -103,6 +103,8 @@ autoClaimHive = true,
 walkSteps = 2,
 farmTokens = true,
 walkRadius = 30,
+mobDodge = true,
+mobDodgeRange = 22,
 tweenSpeed = 12,
 lootTweenSpeed = 200,
 rareTweenSpeed = 325,
@@ -2359,6 +2361,7 @@ local mark, markT, stuck = hrp0.Position, os.clock(), 0
 local targetZone = zoneAt(pos)
 while true do
 if not on() or (abort and abort()) then return "aborted" end
+if F.dodging then task.wait(0.1) return "aborted" end
 local _, hrp, hum = parts()
 if not hrp then return "aborted" end
 -- follow the token live: dropped tokens fall and bob, so the spot seen when it was scanned goes stale
@@ -3714,6 +3717,84 @@ end)
 end
 end
 end)
+-- mob dodge: when a normal (non-boss) mob gets inside its attack range, walk out of it and jump once every 2s
+-- until the bees kill it. Bosses are left to their own logic.
+F.dodging = false
+F.dodgeIgnore = setmetatable({}, { __mode = "k" })
+F.DODGE_SKIP = { "vicious", "windy", "mondo", "coconut", "coco crab", "tunnel bear", "king beetle" }
+function F.isBossMob(m)
+local n = string.lower(m.Name)
+for _, w in ipairs(F.DODGE_SKIP) do
+if string.find(n, w, 1, true) then return true end
+end
+return false
+end
+function F.mobThreats(hrp, radius)
+local out = {}
+local ms = workspace:FindFirstChild("Monsters")
+if not ms then return out end
+local now = os.clock()
+for _, m in ipairs(ms:GetChildren()) do
+if not F.isBossMob(m) and not monsterDead(m) and not (F.dodgeIgnore[m] and F.dodgeIgnore[m] > now) then
+local r = rootOf(m)
+if r then
+local d = flat(r.Position, hrp.Position)
+if d <= radius and math.abs(r.Position.Y - hrp.Position.Y) <= 40 then
+out[#out + 1] = { m = m, pos = r.Position, d = d }
+end
+end
+end
+end
+return out
+end
+task.spawn(function()
+local jumpAt, holdSince = 0, nil
+while not shuttingDown do
+task.wait(0.1)
+pcall(function()
+local _, hrp, hum = parts()
+if not (on() and cfg.mobDodge ~= false and hrp and hum and hum.Health > 0) or F.pause or F.platform or interrupt() then
+F.dodging, holdSince = false, nil
+return
+end
+local range = math.clamp(tonumber(cfg.mobDodgeRange) or 22, 8, 60)
+local near = F.mobThreats(hrp, range + 30)
+if #near == 0 then F.dodging, holdSince = false, nil return end
+local nearest = near[1]
+for _, t in ipairs(near) do if t.d < nearest.d then nearest = t end end
+if not F.dodging and nearest.d > range then return end -- nothing is in its attack range yet, keep farming
+F.dodging = true
+holdSince = holdSince or os.clock()
+-- the bees cannot kill it (too far, stuck...): stop dodging it for a while instead of freezing the farm
+if os.clock() - holdSince > 25 then
+for _, t in ipairs(near) do F.dodgeIgnore[t.m] = os.clock() + 40 end
+F.dodging, holdSince = false, nil
+return
+end
+setAct("Dodging mob", string.format("%d studs away, waiting for the bees", nearest.d))
+if nearest.d < range + 6 then
+local away = Vector3.zero
+for _, t in ipairs(near) do
+if t.d <= range + 6 then
+local v = Vector3.new(hrp.Position.X - t.pos.X, 0, hrp.Position.Z - t.pos.Z)
+if v.Magnitude < 0.1 then v = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) end
+away = away + v.Unit / math.max(t.d, 4)
+end
+end
+if away.Magnitude > 0 then
+applyWalk(hum)
+hum:MoveTo(hrp.Position + away.Unit * 18)
+end
+else
+hum:MoveTo(hrp.Position)
+end
+if os.clock() - jumpAt >= 2 then
+jumpAt = os.clock()
+hum.Jump = true
+end
+end)
+end
+end)
 local function step()
 local _, hrp = parts()
 if not hrp then return end
@@ -3736,7 +3817,7 @@ end
 task.spawn(function()
 while not shuttingDown do
 task.wait(0.1)
-if on() and parts() and not F.pause then
+if on() and parts() and not F.pause and not F.dodging then
 F.stepping = true
 local ok, err = pcall(step)
 F.stepping = false
@@ -5619,6 +5700,8 @@ end
 local cMove = card(pSet, "Movement")
 addSlider(cMove, "Walk speed multiplier", "walkSteps", 2, 6, nil, nil, "x", 0.5)
 addSlider(cMove, "Tween speed", "tweenSpeed", 1, 40)
+addToggle(cMove, "Dodge mobs (walk out + jump)", "mobDodge")
+addSlider(cMove, "Mob attack range", "mobDodgeRange", 8, 60, nil, nil, " st")
 addSlider(cMove, "Loot tween speed (sprout/boss drops)", "lootTweenSpeed", 30, 200, nil, nil, " st/s")
 addSlider(cMove, "Rare drop tween speed", "rareTweenSpeed", 30, 400, nil, nil, " st/s")
 addSlider(cMove, "Walk radius (tween when farther)", "walkRadius", 5, 120, nil, nil, " studs")
