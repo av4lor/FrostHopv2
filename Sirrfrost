@@ -1,6 +1,7 @@
-local SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
-local UI_NAME = "FrostHop"
-local VERSION = "v2.0"
+local FHK = {}
+FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
+FHK.UI_NAME = "FrostHop"
+FHK.VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown then
 pcall(genv.__FROSTHOP.shutdown)
@@ -21,30 +22,30 @@ local httpRequest = request or http_request or (syn and syn.request) or (fluxus 
 local queueTp = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
 local canFile = (writefile and readfile and isfile and isfolder and makefolder) and true or false
 local FOLDER = "FrostHop"
-local OLD_FOLDER = "BSSHopper"
+FHK.OLD_FOLDER = "BSSHopper"
 if canFile and not isfolder(FOLDER) then pcall(makefolder, FOLDER) end
-local CFG_FILE = FOLDER .. "/config_" .. lp.UserId .. ".json"
-local SEEN_FILE = FOLDER .. "/seen_" .. lp.UserId .. ".json"
-local REW_FILE = FOLDER .. "/rewards_" .. lp.UserId .. ".json"
-local AUTOLOAD_OFF = FOLDER .. "/autoload_off.txt"
+FHK.CFG_FILE = FOLDER .. "/config_" .. lp.UserId .. ".json"
+FHK.SEEN_FILE = FOLDER .. "/seen_" .. lp.UserId .. ".json"
+FHK.REW_FILE = FOLDER .. "/rewards_" .. lp.UserId .. ".json"
+FHK.AUTOLOAD_OFF = FOLDER .. "/autoload_off.txt"
 local autoQueued = false
 -- re-run this script after every teleport; the queued code checks the off-file first, so switching it off in Settings works at once
 local function queueAuto()
-if autoQueued or SCRIPT_URL == "" or not queueTp then return end
+if autoQueued or FHK.SCRIPT_URL == "" or not queueTp then return end
 autoQueued = true
-pcall(queueTp, "if isfile and isfile(\"" .. AUTOLOAD_OFF .. "\") then return end loadstring(game:HttpGet(\"" .. SCRIPT_URL .. "\"))()")
+pcall(queueTp, "if isfile and isfile(\"" .. FHK.AUTOLOAD_OFF .. "\") then return end loadstring(game:HttpGet(\"" .. FHK.SCRIPT_URL .. "\"))()")
 end
 local function setAutoLoadFlag(on)
 if not canFile then return end
 if on then
-pcall(function() if isfile(AUTOLOAD_OFF) then delfile(AUTOLOAD_OFF) end end)
+pcall(function() if isfile(FHK.AUTOLOAD_OFF) then delfile(FHK.AUTOLOAD_OFF) end end)
 else
-pcall(writefile, AUTOLOAD_OFF, "off")
+pcall(writefile, FHK.AUTOLOAD_OFF, "off")
 end
 end
-local OLD_CFG_FILE = OLD_FOLDER .. "/config_" .. lp.UserId .. ".json"
-local OLD_SEEN_FILE = OLD_FOLDER .. "/seen_" .. lp.UserId .. ".json"
-local OLD_REW_FILE = OLD_FOLDER .. "/rewards_" .. lp.UserId .. ".json"
+FHK.OLD_CFG_FILE = FHK.OLD_FOLDER .. "/config_" .. lp.UserId .. ".json"
+FHK.OLD_SEEN_FILE = FHK.OLD_FOLDER .. "/seen_" .. lp.UserId .. ".json"
+FHK.OLD_REW_FILE = FHK.OLD_FOLDER .. "/rewards_" .. lp.UserId .. ".json"
 local function readPath(new, old)
 if not canFile then return nil end
 if isfile(new) then return new end
@@ -217,7 +218,7 @@ for _, P in ipairs(PLANTER_DATA) do cfg["plAllow" .. (string.gsub(P.name, "[^%w]
 for _, f in ipairs(FIELD_DATA) do cfg["fldAllow" .. (string.gsub(f.name, "[^%w]", ""))] = true end
 end
 local function loadCfg()
-local path = readPath(CFG_FILE, OLD_CFG_FILE)
+local path = readPath(FHK.CFG_FILE, FHK.OLD_CFG_FILE)
 if not path then return end
 local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
 if not (ok and type(data) == "table") then return end
@@ -269,7 +270,7 @@ end
 cfg.rareOn, cfg.damageTokens, cfg.farmTokens, cfg.babyLove = true, true, true, true
 cfg.allOnV1 = true
 end
-local SESSION_GRACE = 240
+FHK.SESSION_GRACE = 240
 local shuttingDown = false
 local function sessionTick()
 local now = os.time()
@@ -277,14 +278,14 @@ local s = cfg.session
 local last = tonumber(s.alive) or 0
 if last > 0 and cfg.enabled then
 local dt = now - last
-if dt > 0 and dt <= SESSION_GRACE then s.secs = (tonumber(s.secs) or 0) + dt end
+if dt > 0 and dt <= FHK.SESSION_GRACE then s.secs = (tonumber(s.secs) or 0) + dt end
 end
 s.alive = now
 end
 local function saveCfg()
 if not canFile then return end
 sessionTick()
-pcall(writefile, CFG_FILE, HttpService:JSONEncode(cfg))
+pcall(writefile, FHK.CFG_FILE, HttpService:JSONEncode(cfg))
 end
 sessionTick()
 saveCfg()
@@ -410,9 +411,9 @@ local now = os.time()
 for id, t in pairs(seen) do
 if now - t > 7200 then seen[id] = nil end
 end
-pcall(writefile, SEEN_FILE, HttpService:JSONEncode(seen))
+pcall(writefile, FHK.SEEN_FILE, HttpService:JSONEncode(seen))
 end
-local seenPath = readPath(SEEN_FILE, OLD_SEEN_FILE)
+local seenPath = readPath(FHK.SEEN_FILE, FHK.OLD_SEEN_FILE)
 if seenPath then
 local ok, data = pcall(function() return HttpService:JSONDecode(readfile(seenPath)) end)
 if ok and type(data) == "table" then seen = data end
@@ -453,10 +454,6 @@ if not m or not m.Parent then return true end
 local h = m:FindFirstChildOfClass("Humanoid")
 if h and h.Health <= 0 then return true end
 return false
-end
-local function monsterLevel(m)
-local lv = m:FindFirstChild("Level")
-return (lv and tonumber(lv.Value)) or tonumber(string.match(m.Name, "%d+")) or 0
 end
 local function monsterField(m)
 local hrp = m:FindFirstChild("HumanoidRootPart")
@@ -1306,8 +1303,8 @@ return counted, text
 end
 local sproutSet = {}
 local patLower = string.lower(cfg.sproutPattern)
-local BLOCK = { "spawn", "summon", "debug", "generator", "dispenser", "machine", "template", "emitter", "statue" }
-local KINDS = {
+FHK.BLOCK = { "spawn", "summon", "debug", "generator", "dispenser", "machine", "template", "emitter", "statue" }
+FHK.KINDS = {
 [""] = { "Basic", "spBasic" },
 rare = { "Rare", "spRare" },
 epic = { "Epic", "spEpic" },
@@ -1316,17 +1313,17 @@ gummy = { "Gummy", "spGummy" },
 moon = { "Moon", "spMoon" },
 supreme = { "Supreme", "spSupreme" },
 }
-local RLY_SPROUT_POS
+FHK.RLY_SPROUT_POS = nil
 local function sproutKind(name)
 local n = string.lower(name)
-for _, w in ipairs(BLOCK) do
+for _, w in ipairs(FHK.BLOCK) do
 if string.find(n, w, 1, true) then return nil end
 end
 if cfg.skipSticker and string.find(n, "sticker", 1, true) then return nil end
 n = string.gsub(n, "[%s%d_%-%(%)]+$", "")
 if patLower == "" or string.sub(n, -#patLower) ~= patLower then return nil end
 local prefix = string.gsub(string.sub(n, 1, #n - #patLower), "[^%a]", "")
-local k = KINDS[prefix]
+local k = FHK.KINDS[prefix]
 if k then return k[1], k[2] end
 return nil
 end
@@ -1344,7 +1341,7 @@ local function insideBlocked(d)
 local cur = d.Parent
 while cur and cur ~= workspace do
 local n = string.lower(cur.Name)
-for _, w in ipairs(BLOCK) do
+for _, w in ipairs(FHK.BLOCK) do
 if string.find(n, w, 1, true) then return true end
 end
 cur = cur.Parent
@@ -1391,7 +1388,7 @@ if isSproutClass(c) and sproutValid(c) then return c.Name end
 end
 return nil
 end
-RLY_SPROUT_POS = function()
+FHK.RLY_SPROUT_POS = function()
 for d in pairs(sproutSet) do
 if d:IsDescendantOf(workspace) and sproutValid(d) then
 local ok, cf = pcall(function() return d:GetPivot() end)
@@ -1406,7 +1403,7 @@ end
 end
 return nil
 end
-genv.__FH_sproutPos = RLY_SPROUT_POS
+genv.__FH_sproutPos = FHK.RLY_SPROUT_POS
 local function sproutReport()
 local counted, ignored = {}, {}
 local function add(d)
@@ -1429,9 +1426,9 @@ conns[#conns + 1] = workspace.DescendantAdded:Connect(considerSprout)
 local rewards = { init = false, last = {}, earned = {} }
 local function saveRewards()
 if not canFile then return end
-pcall(writefile, REW_FILE, HttpService:JSONEncode({ init = rewards.init, last = rewards.last, earned = rewards.earned }))
+pcall(writefile, FHK.REW_FILE, HttpService:JSONEncode({ init = rewards.init, last = rewards.last, earned = rewards.earned }))
 end
-local rewPath = readPath(REW_FILE, OLD_REW_FILE)
+local rewPath = readPath(FHK.REW_FILE, FHK.OLD_REW_FILE)
 rewards.srv = {}
 if rewPath then
 local ok, data = pcall(function() return HttpService:JSONDecode(readfile(rewPath)) end)
@@ -1490,7 +1487,7 @@ saveRewards()
 end
 end
 local function norm(k) return string.lower((string.gsub(k, "[^%w]", ""))) end
-local REWARD_ROWS = {
+FHK.REWARD_ROWS = {
 { "Tickets", { "ticket", "tickets" } },
 { "Blue extracts", { "blueextract", "blueextracts" } },
 { "Red extracts", { "redextract", "redextracts" } },
@@ -1504,7 +1501,7 @@ local REWARD_ROWS = {
 { "Stingers", { "stinger", "stingers" } },
 }
 local fixedSets, fixedAll = {}, {}
-for i, r in ipairs(REWARD_ROWS) do
+for i, r in ipairs(FHK.REWARD_ROWS) do
 fixedSets[i] = {}
 for _, n in ipairs(r[2]) do
 fixedSets[i][n] = true
@@ -1546,11 +1543,10 @@ return nil, nil
 end
 local SH_SERVERS = FOLDER .. "/shared_servers.json"
 local SH_LOCK = FOLDER .. "/shared_lock.txt"
-local SH_BACK = FOLDER .. "/shared_backoff.json"
-local SH_CLAIM = FOLDER .. "/c_"
-local CACHE_TTL = 90
-local CACHE_MAX = 900
-local MAX_PAGES = 3
+FHK.SH_BACK = FOLDER .. "/shared_backoff.json"
+FHK.SH_CLAIM = FOLDER .. "/c_"
+FHK.CACHE_TTL = 90
+FHK.MAX_PAGES = 3
 local MY_ID = tostring(lp.UserId)
 local memCache
 local function shRead(path)
@@ -1569,7 +1565,7 @@ local ok, d = pcall(function() return HttpService:JSONDecode(raw) end)
 if ok and type(d) == "table" then return d end
 end
 local function claimTTL() return math.max((tonumber(cfg.seenMins) or 5) * 60, 300) end
-local function claimPath(id) return SH_CLAIM .. id .. ".txt" end
+local function claimPath(id) return FHK.SH_CLAIM .. id .. ".txt" end
 local function isClaimedByOther(id)
 local raw = shRead(claimPath(id))
 if not raw then return false end
@@ -1614,18 +1610,18 @@ end
 end
 return nil, limited and 429 or nil
 end
-local SLOT = {}
+FHK.SLOT = {}
 local function fetchShared()
 local nowt = os.time()
 local cached = shJson(SH_SERVERS) or memCache
-if cached and cached.t and cached.s and #cached.s > 0 and nowt - cached.t < CACHE_TTL then return cached.s end
+if cached and cached.t and cached.s and #cached.s > 0 and nowt - cached.t < FHK.CACHE_TTL then return cached.s end
 local haveAny = (cached and cached.s and #cached.s > 0) and true or false
 if not firstFetchDone then
 firstFetchDone = true
 if not haveAny then task.wait(math.random() * 4) end
 end
 local stale = haveAny and cached.s or (memCache and memCache.s) or nil
-local bo = shJson(SH_BACK) or { u = 0, l = 0 }
+local bo = shJson(FHK.SH_BACK) or { u = 0, l = 0 }
 if (bo.u or 0) > nowt then
 setStatus("Rate limited, using cached servers")
 return stale
@@ -1674,16 +1670,16 @@ if not cursor or good >= want then return end
 task.wait(1 + math.random())
 end
 end
-crawl("Asc", MAX_PAGES, 80)
+crawl("Asc", FHK.MAX_PAGES, 80)
 if not limited and good < 15 then crawl("Desc", 1, 80) end
 shWrite(SH_LOCK, "0:0")
 if limited then
 local lvl = math.min((bo.l or 0) + 1, 4)
 local wait = math.min(45, 10 * 2 ^ (lvl - 1)) + math.random(0, 5)
-shWrite(SH_BACK, { u = os.time() + wait, l = lvl })
+shWrite(FHK.SH_BACK, { u = os.time() + wait, l = lvl })
 setStatus("Rate limited, using cached servers for " .. math.floor(wait) .. "s")
 elseif (bo.l or 0) > 0 then
-shWrite(SH_BACK, { u = 0, l = math.max(0, bo.l - 1) })
+shWrite(FHK.SH_BACK, { u = 0, l = math.max(0, bo.l - 1) })
 end
 if #list > 0 then
 local c = { t = os.time(), s = list }
@@ -1718,7 +1714,7 @@ if #pool == 0 then return nil end
 for _, e in ipairs(pool) do e.k = e.s.p + e.r * 1.5 end
 table.sort(pool, function(a, b) return a.k < b.k end)
 local N, rank = 1, 0
-if SLOT.info then N, rank = SLOT.info() end
+if FHK.SLOT.info then N, rank = FHK.SLOT.info() end
 if N > 1 then
 local mine = {}
 for _, e in ipairs(pool) do
@@ -2096,7 +2092,7 @@ if t <= 0 then return end
 local est = srvNow()
 if not est or t > est then S.srvRef, S.srvAt = t, os.time() end
 end
-SLOT.info = function()
+FHK.SLOT.info = function()
 local sn = srvNow()
 local me = string.lower(lp.Name)
 local names = { me }
@@ -5473,12 +5469,11 @@ ice = hex("#BDEBFF"),
 }
 C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
 end
-local TI = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+FHK.TI = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local TI_SLOW = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local TI_TOG = TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-local WHITE = Color3.new(1, 1, 1)
+FHK.TI_TOG = TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local function tween(o, props, info)
-local t = TweenService:Create(o, info or TI, props)
+local t = TweenService:Create(o, info or FHK.TI, props)
 t:Play()
 return t
 end
@@ -5979,7 +5974,7 @@ new("Frame", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0)
 new("Frame", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
 makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
 local displayName = (lp.DisplayName and lp.DisplayName ~= "") and lp.DisplayName or lp.Name
-lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
+lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = FHK.UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
 lbl(sidebar, { Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sideList = new("ScrollingFrame", {
 Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72), BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -6021,7 +6016,7 @@ BackgroundColor3 = C.pill, BorderSizePixel = 0,
 }, header)
 round(pill, 12)
 stroke(pill, C.line, 1, 0.3)
-lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
+lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = FHK.VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local dotsHandle = lbl(main, {
 AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
 Text = ". . .", TextSize = 10, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, Active = true,
@@ -6282,7 +6277,7 @@ local kp = { Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5,
 local sp = { BackgroundColor3 = on and C.acc or C.deep }
 local lp2 = { Color = on and C.acc or C.line }
 if animate then
-tween(knob, kp, TI_TOG)
+tween(knob, kp, FHK.TI_TOG)
 tween(sw, sp)
 tween(sst, lp2)
 else
@@ -6408,7 +6403,7 @@ if not dragging then return end
 dragging, dragInput = false, nil
 if scroller then scroller.ScrollingEnabled = true end
 scroller = nil
-tween(knobScale, { Scale = 1 }, TI_TOG)
+tween(knobScale, { Scale = 1 }, FHK.TI_TOG)
 refresh()
 saveCfg()
 end
@@ -6417,7 +6412,7 @@ if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum
 dragging, dragInput = true, i
 scroller = hit:FindFirstAncestorOfClass("ScrollingFrame")
 if scroller then scroller.ScrollingEnabled = false end
-tween(knobScale, { Scale = 1.18 }, TI_TOG)
+tween(knobScale, { Scale = 1.18 }, FHK.TI_TOG)
 fromInput(i.Position)
 end
 end)
@@ -6572,7 +6567,7 @@ addTiles(pMain, {
 })
 local cRew = card(pMain, "Rewards earned (session)")
 local rewardVals = {}
-for i, r in ipairs(REWARD_ROWS) do
+for i, r in ipairs(FHK.REWARD_ROWS) do
 local rw = row(cRew, 30)
 rw.LayoutOrder = i + 1
 rowLabel(rw, r[1])
@@ -6589,7 +6584,7 @@ local resetBtn = addButton(cRew, "Reset session", function() resetSession() end)
 resetBtn.LayoutOrder = 100
 resetBtn.Size = UDim2.new(1, 0, 0, 32)
 live[#live + 1] = function()
-for i = 1, #REWARD_ROWS do rewardVals[i].Text = fmt(earnedFor(i)) end
+for i = 1, #FHK.REWARD_ROWS do rewardVals[i].Text = fmt(earnedFor(i)) end
 for k, v in pairs(rewards.earned) do
 local n = norm(k)
 if v > 0 and not fixedAll[n] and n ~= "honey" then
