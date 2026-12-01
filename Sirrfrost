@@ -1,4 +1,4 @@
-local SCRIPT_URL = ""
+local SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
 local UI_NAME = "FrostHop"
 local VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
@@ -26,6 +26,22 @@ if canFile and not isfolder(FOLDER) then pcall(makefolder, FOLDER) end
 local CFG_FILE = FOLDER .. "/config_" .. lp.UserId .. ".json"
 local SEEN_FILE = FOLDER .. "/seen_" .. lp.UserId .. ".json"
 local REW_FILE = FOLDER .. "/rewards_" .. lp.UserId .. ".json"
+local AUTOLOAD_OFF = FOLDER .. "/autoload_off.txt"
+local autoQueued = false
+-- re-run this script after every teleport; the queued code checks the off-file first, so switching it off in Settings works at once
+local function queueAuto()
+if autoQueued or SCRIPT_URL == "" or not queueTp then return end
+autoQueued = true
+pcall(queueTp, "if isfile and isfile(\"" .. AUTOLOAD_OFF .. "\") then return end loadstring(game:HttpGet(\"" .. SCRIPT_URL .. "\"))()")
+end
+local function setAutoLoadFlag(on)
+if not canFile then return end
+if on then
+pcall(function() if isfile(AUTOLOAD_OFF) then delfile(AUTOLOAD_OFF) end end)
+else
+pcall(writefile, AUTOLOAD_OFF, "off")
+end
+end
 local OLD_CFG_FILE = OLD_FOLDER .. "/config_" .. lp.UserId .. ".json"
 local OLD_SEEN_FILE = OLD_FOLDER .. "/seen_" .. lp.UserId .. ".json"
 local OLD_REW_FILE = OLD_FOLDER .. "/rewards_" .. lp.UserId .. ".json"
@@ -68,6 +84,7 @@ hopMondo = false,
 mondoWait = 20,
 roleMain = false,
 roleAlt = false,
+autoLoad = true,
 altKeepHopping = true,
 roomKey = "",
 myKey = "",
@@ -100,14 +117,14 @@ fpsHideTokens = true,
 fpsHideMarks = true,
 farmOn = true,
 autoClaimHive = true,
-walkSteps = 2,
-fieldWalk = true,
+walkSpeed = 50,
+walkSpeedOn = true,
 farmTokens = true,
-walkRadius = 30,
+walkRadius = 35,
 tokenWalkSpeed = 75,
 mobDodge = true,
-mobDodgeRange = 22,
-tweenSpeed = 12,
+mobDodgeRange = 15,
+tweenSpeed = 40,
 lootTweenSpeed = 200,
 rareTweenSpeed = 400,
 allOnV1 = false,
@@ -189,7 +206,7 @@ local FIELD_DATA = {
 { name = "Cactus Field", color = "White", nectar = "Invigorating" },
 { name = "Pine Tree Forest", color = "Blue", nectar = "Comforting" },
 { name = "Rose Field", color = "Red", nectar = "Motivating" },
-{ name = "Mountain Top Field", color = "White", nectar = "Invigorating" },
+{ name = "Mountain Top Field", color = "Red", color2 = "Blue", nectar = "Invigorating" },
 { name = "Pepper Patch", color = "Red", nectar = "Invigorating" },
 { name = "Coconut Field", color = "White", nectar = "Refreshing" },
 { name = "Pineapple Patch", color = "White", nectar = "Satisfying" },
@@ -242,6 +259,9 @@ cfg.checkTime = math.clamp(math.floor(tonumber(cfg.checkTime) or 5), 1, 60)
 -- one-time: switch every token / drop option on and use the max tween speed (you can turn things off again afterwards)
 if not cfg.speedV2 then cfg.rareTweenSpeed = 400 cfg.speedV2 = true end
 cfg.rareTweenSpeed = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
+-- fixed movement values (no longer in the UI): mob attack range 15, tween speed 40, loot tween 200, rare tween 400, walk radius 35
+cfg.mobDodgeRange, cfg.tweenSpeed, cfg.lootTweenSpeed, cfg.rareTweenSpeed, cfg.walkRadius = 15, 40, 200, 400, 35
+cfg.walkSpeed = math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
 if not cfg.allOnV1 then
 for k in pairs(cfg) do
 if string.find(k, "^rare%u") then cfg[k] = true end
@@ -854,7 +874,7 @@ end
 function PLT.favours(P, f)
 if not (P and P.fav and f) then return false end
 if P.fav == "Start" then return f.start == true end
-return f.color == P.fav
+return f.color == P.fav or f.color2 == P.fav
 end
 function PLT.setAllowed(planterFn, fieldFn)
 for _, P in ipairs(PLT.PLANTERS) do cfg[PLT.plKey(P.name)] = planterFn(P) and true or false end
@@ -868,7 +888,7 @@ PLT.setAllowed(function(P) return not P.once end, function() return true end)
 elseif name == "Best Nectar" then
 PLT.setAllowed(function(P) return not P.once and (P.all ~= nil or P.nectar ~= nil) end, function() return true end)
 elseif name == "Blue" or name == "Red" or name == "White" then
-PLT.setAllowed(function(P) return not P.once end, function(f) return f.color == name end)
+PLT.setAllowed(function(P) return not P.once end, function(f) return f.color == name or f.color2 == name end)
 else
 saveCfg()
 end
@@ -883,7 +903,7 @@ return math.max(0, hrs - (os.time() - at) / 3600)
 end
 function PLT.addNectar(N, h)
 local cur = PLT.nectarHours(N)
-cfg["nectarHrs" .. N] = math.min(48, cur + h)
+cfg["nectarHrs" .. N] = math.min(24, cur + h)
 cfg["nectarAt" .. N] = os.time()
 saveCfg()
 end
@@ -1126,6 +1146,32 @@ local t = tonumber(cfg.planterTimes[tostring(e.id)])
 if t then return math.max(0, os.time() - t) end
 return e.P and (e.pct / 100) * e.P.hours * 3600 or 0
 end
+-- nectar level (hours) after the planters growing right now in that nectar's fields have been harvested:
+-- it drains while they grow and each harvest adds its share. With none growing it is just the current level.
+function PLT.nectarAfterCycle(N, entries)
+local lvl = PLT.nectarHours(N)
+local grow = {}
+local target = math.clamp((tonumber(cfg.harvestAt) or 100) / 100, 0.01, 1)
+for _, e in ipairs(entries) do
+if e.nectar == N and e.P then
+local hours = math.max(e.P.hours, 0.1)
+local frac = math.clamp((e.pct or 0) / 100, 0, 1)
+local tPct = cfg.harvestAtPct and math.max(0, target - frac) * hours or math.huge
+local tTime = cfg.harvestAfterTime and math.max(0, (tonumber(cfg.harvestHours) or 1) - PLT.ageOf(e) / 3600) or math.huge
+local t = math.min(tPct, tTime)
+if t == math.huge then t = (1 - frac) * hours end
+local gfrac = math.clamp(frac + t / hours, 0.1, 1)
+grow[#grow + 1] = { t = t, gain = 0.4 * hours * PLT.mult(e.P, N) * gfrac }
+end
+end
+table.sort(grow, function(a, b) return a.t < b.t end)
+local at = 0
+for _, g in ipairs(grow) do
+lvl = math.min(24, math.max(0, lvl - (g.t - at)) + g.gain)
+at = g.t
+end
+return lvl
+end
 
 -- ===== names the game wants when placing a planter =====
 function PLT.gameKeys()
@@ -1200,10 +1246,19 @@ lines[#lines + 1] = "planters in game table: " .. n
 else
 lines[#lines + 1] = "planter table not found"
 end
-for _, e in ipairs(PLT.entries(true)) do
-lines[#lines + 1] = string.format("MINE %s | %s%% | field %s | pos %s | model %s", e.name, e.unknownPct and "?" or string.format("%.1f", e.pct), tostring(e.field), e.pos and "yes" or "no", PLT.modelFor(e) and "yes" or "no")
+local mineList = PLT.entries(true)
+for _, e in ipairs(mineList) do
+lines[#lines + 1] = string.format("MINE %s | %s%% | field %s | nectar %s | pos %s | model %s", e.name, e.unknownPct and "?" or string.format("%.1f", e.pct), tostring(e.field), tostring(e.nectar), e.pos and "yes" or "no", PLT.modelFor(e) and "yes" or "no")
 end
-for _, N in ipairs(PLT.NECTARS) do lines[#lines + 1] = N .. " nectar (estimate): " .. string.format("%.1fh", PLT.nectarHours(N)) end
+for _, N in ipairs(PLT.NECTARS) do
+local lvl = PLT.nectarHours(N)
+local after = PLT.nectarAfterCycle(N, mineList)
+local min = math.min(24, tonumber(cfg["nectar" .. N .. "Min"]) or 12)
+local covered = false
+for _, e in ipairs(mineList) do if e.nectar == N then covered = true end end
+local state = not cfg["nectar" .. N] and "off" or (covered and "planter growing" or (after >= min and "ok, no planter needed" or "NEEDS a planter"))
+lines[#lines + 1] = string.format("%s nectar: %.1fh now, %.1fh after growing planters (estimate) | min %dh | priority %s | %s", N, lvl, after, min, tostring(cfg["nectar" .. N .. "Pri"] or "?"), state)
+end
 local report = table.concat(lines, "\n")
 print("[FrostHop] planter debug:\n" .. report)
 return report
@@ -2906,20 +2961,19 @@ local function block(k, secs) F.blocked[k] = os.clock() + (secs or 25) end
 
 local applyWalk
 applyWalk = function(hum)
-local mult = math.clamp((tonumber(cfg.walkSteps) or 2) * 0.5, 1, 3)
 if hum ~= F.walkHum then
 if F.walkSigConn then pcall(function() F.walkSigConn:Disconnect() end) F.walkSigConn = nil end
 F.walkHum, F.lastWS, F.baseWS = hum, nil, nil
 -- re-apply the instant the game changes WalkSpeed (haste, sprint, respawn) instead of waiting for the next frame
 F.walkSigConn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
-if shuttingDown or not on() or F.walkHum ~= hum then return end
+if shuttingDown or not on() or F.walkHum ~= hum or (cfg.walkSpeedOn == false and not F.walkOverride) then return end
 if F.lastWS and math.abs(hum.WalkSpeed - F.lastWS) <= 0.01 then return end
 pcall(applyWalk, hum)
 end)
 end
 local cur = hum.WalkSpeed
 if F.lastWS == nil or math.abs(cur - F.lastWS) > 0.01 then F.baseWS = cur end
-local want = F.walkOverride or (F.baseWS * mult)
+local want = F.walkOverride or math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
 -- set lastWS BEFORE writing so our own write is never mistaken for the game's value (that caused compounding)
 F.lastWS = want
 if math.abs(cur - want) > 0.01 then hum.WalkSpeed = want end
@@ -2936,7 +2990,9 @@ F.walkConn = RunService.Stepped:Connect(function()
 if shuttingDown then return end
 if on() then
 local _, _, hum = parts()
-if hum then pcall(applyWalk, hum) end
+if hum then
+if cfg.walkSpeedOn ~= false or F.walkOverride then pcall(applyWalk, hum) elseif F.lastWS then restoreWalk() end
+end
 elseif F.lastWS then
 restoreWalk()
 end
@@ -2945,11 +3001,15 @@ end)
 do
 local list, forChar, at = {}, nil, 0
 local seen = setmetatable({}, { __mode = "k" })
-local warned = false
+local warned, lastRun = false, 0
 pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
 RunService:BindToRenderStep("FrostHopShowSelf", Enum.RenderPriority.Last.Value, function()
 local c = lp.Character
 if not c or shuttingDown then return end
+if (F.moving or 0) <= 0 and not F.platform then
+if os.clock() - lastRun < 0.25 then return end
+end
+lastRun = os.clock()
 if c ~= forChar or os.clock() - at > 1 then
 list, forChar, at = {}, c, os.clock()
 for _, d in ipairs(c:GetDescendants()) do
@@ -2990,16 +3050,33 @@ if ncParts then
 for _, d in ipairs(ncParts) do d.CanCollide = false end
 end
 end)
+local zoneList, zoneListAt = nil, 0
 local function zoneAt(pos)
+local now = os.clock()
+if not zoneList or now - zoneListAt > 3 then
+zoneListAt = now
+zoneList = {}
 local fz = workspace:FindFirstChild("FlowerZones")
-if not fz then return nil end
+if fz then
 for _, z in ipairs(fz:GetChildren()) do
-if z:IsA("BasePart") then
+if z:IsA("BasePart") then zoneList[#zoneList + 1] = z end
+end
+end
+end
+for _, z in ipairs(zoneList) do
+if z.Parent then
 local rel = z.CFrame:PointToObjectSpace(pos)
 if math.abs(rel.X) <= z.Size.X / 2 and math.abs(rel.Z) <= z.Size.Z / 2 then return z end
 end
 end
 return nil
+end
+-- flat distance from a point to the edge of a field (0 when inside it)
+function F.zoneGap(z, pos)
+local rel = z.CFrame:PointToObjectSpace(pos)
+local dx = math.max(math.abs(rel.X) - z.Size.X / 2, 0)
+local dz = math.max(math.abs(rel.Z) - z.Size.Z / 2, 0)
+return math.sqrt(dx * dx + dz * dz)
 end
 local function goToRun(pos, stop, abort, fast, mode, track)
 stop = stop or 3
@@ -3010,7 +3087,6 @@ local d0 = flat(hrp0.Position, pos)
 local speed = math.clamp(tonumber(cfg.tweenSpeed) or 12, 1, 40) * 5
 -- fast loot tween uses its own capped speed (studs/s) so it stays well under what gets flagged
 if fast then speed = type(fast) == "number" and fast or math.clamp(tonumber(cfg.lootTweenSpeed) or 200, 30, 200) end
-local walkR = math.clamp(tonumber(cfg.walkRadius) or 30, 5, 120)
 local limit = os.clock() + math.max(6, d0 / speed * 1.8 + d0 / 12 + 4)
 local mark, markT, stuck = hrp0.Position, os.clock(), 0
 local targetZone = zoneAt(pos)
@@ -3032,13 +3108,15 @@ end
 local d = flat(hrp.Position, pos)
 if d <= stop and math.abs(hrp.Position.Y - pos.Y) < 14 then return "ok" end
 if os.clock() > limit then return "stuck" end
-local inTarget = targetZone ~= nil and zoneAt(hrp.Position) == targetZone
+-- walk radius: only while standing in the field (or at most 3 studs outside its edge) with the target in / at most 3 studs
+-- from that same field. The up / down limit of 10 studs from the field stays the same.
+local refZone = targetZone or zoneAt(hrp.Position)
+local nearField = refZone ~= nil and F.zoneGap(refZone, hrp.Position) <= 3 and F.zoneGap(refZone, pos) <= 3
 local useTween
--- walking only works inside the target's field (walls and ledges surround them): from outside, tween in first
-local outside = targetZone ~= nil and (not inTarget or hrp.Position.Y - pos.Y > 10 or pos.Y - hrp.Position.Y > 10)
+local outside = targetZone ~= nil and (not nearField or hrp.Position.Y - pos.Y > 10 or pos.Y - hrp.Position.Y > 10)
 if fast or mode == "tween" or forceTween or outside then useTween = true
 elseif mode == "walk" then useTween = false
-else useTween = d > walkR and not inTarget end
+else useTween = not nearField end
 if useTween then
 setNoclip(true)
 -- aim at standing height above the floor: never into the ground and never up into the air
@@ -3047,7 +3125,6 @@ local goalY = pos.Y + (fast and 0.5 or 3)
 if floorVal and math.abs(pos.Y - floorVal) <= 14 then goalY = floorVal + F.standHeight() end
 local goal = Vector3.new(pos.X, goalY, pos.Z)
 local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
-setNoclip(true)
 local cur = hrp.Position
 local delta = goal - cur
 local dist = delta.Magnitude
@@ -3124,7 +3201,17 @@ end
 
 local HONEY_ID, TREAT_ID = "1472135114", "2028574353"
 local OWNER_KEYS = { "PlayerName", "Owner", "OwnerName", "OwnerId", "UserId", "Player" }
+local mineCache = setmetatable({}, { __mode = "k" })
+local mineRaw
 local function mine(p)
+local c = mineCache[p]
+local now = os.clock()
+if c and now - c[2] < 3 then return c[1] end
+local r = mineRaw(p)
+mineCache[p] = { r, now }
+return r
+end
+mineRaw = function(p)
 for _, k in ipairs(OWNER_KEYS) do
 local a = p:GetAttribute(k)
 if a ~= nil and type(a) ~= "boolean" and tostring(a) ~= "" then
@@ -3587,6 +3674,14 @@ saveCfg()
 return "banned list cleared"
 end
 function F.floorY(pos)
+local now = os.clock()
+if not F.floorRP or now - (F.floorRPAt or 0) > 1 or F.floorRPPlat ~= F.platform then
+F.floorRP, F.floorRPAt, F.floorRPPlat = F.buildFloorRP(), now, F.platform
+end
+local hit = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -400, 0), F.floorRP)
+return hit and hit.Position.Y or nil
+end
+function F.buildFloorRP()
 local rp = RaycastParams.new()
 rp.FilterType = Enum.RaycastFilterType.Exclude
 rp.RespectCanCollide = true
@@ -3598,8 +3693,7 @@ if f then ex[#ex + 1] = f end
 end
 if F.platform then ex[#ex + 1] = F.platform end
 rp.FilterDescendantsInstances = ex
-local hit = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -400, 0), rp)
-return hit and hit.Position.Y or nil
+return rp
 end
 -- height of the character's centre above the floor
 function F.standHeight()
@@ -3607,8 +3701,11 @@ local _, hrp, hum = parts()
 if hrp and hum and hum.HipHeight > 0 then return hum.HipHeight + hrp.Size.Y / 2 end
 return 3
 end
+F.FIELD_ONLY = { ["Blueberry"] = true, ["Strawberry"] = true, ["Pineapple"] = true, ["Sunflower Seed"] = true }
 local function tokensNear(center, radius, skipHT, maxDy, dropsOnly)
 local out = {}
+local _, myHrp = parts()
+local myZone = myHrp and zoneAt(myHrp.Position)
 local folder = workspace:FindFirstChild("Collectibles")
 if not folder then return out end
 for _, c in ipairs(folder:GetChildren()) do
@@ -3621,10 +3718,21 @@ local ri = k == "rare" and F.rareItemOf(p)
 local okTok = not F.isCollecting(p) and p.Transparency <= 0.5
 -- a reward still falling from the sky is picked up once it is near the ground
 if okTok and (k == "rare" or k == "other") then
-local fy = F.floorY(pos)
+F.fyCache = F.fyCache or setmetatable({}, { __mode = "k" })
+local fc, nowF = F.fyCache[p], os.clock()
+local fy
+if fc and nowF - fc.at < 1 and math.abs(fc.x - pos.X) < 1 and math.abs(fc.z - pos.Z) < 1 then
+fy = fc.y or nil
+else
+fy = F.floorY(pos)
+F.fyCache[p] = { y = fy or false, x = pos.X, z = pos.Z, at = nowF }
+end
 if fy and pos.Y - fy > 12 then okTok = false end
 end
 okTok = okTok and not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat"))
+-- berries, pineapples and seeds are never travelled to: only taken when they lie in the field you are standing in
+if okTok and k == "babylove" and not F.babyOK then okTok = false end
+if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and zoneAt(pos) == myZone end
 -- drop / reward phases: only rare drops, always-on reward items and unknown burst drops. Ability, attack and baby love tokens are ignored.
 do
 local now2 = os.clock()
@@ -3703,7 +3811,7 @@ local function halt()
 local _, r, hum = parts()
 if r and hum and not F.dodging then hum:MoveTo(r.Position) end
 end
-if walkIt then F.walkOverride = isOther and F.OTHER_WALK or math.clamp(tonumber(cfg.tokenWalkSpeed) or 75, 16, 120) end
+if walkIt then F.walkOverride = isOther and F.OTHER_WALK or nil end
 local okg, res = pcall(goTo, tok.pos, walkIt and 2 or 1.2, ab, fastArg, walkIt and "walk" or nil, p)
 F.walkOverride = nil
 if not okg then error(res, 0) end
@@ -4063,14 +4171,29 @@ end
 end
 return nil
 end
+-- health as a fraction (0..1) of the boss, from its Humanoid or its "x / y" health label
+local function monsterHPFrac(m)
+local h = m:FindFirstChildOfClass("Humanoid")
+if h and h.MaxHealth > 0 then return h.Health / h.MaxHealth end
+for _, d in ipairs(m:GetDescendants()) do
+if d:IsA("TextLabel") then
+local a, b = string.match(d.Text, "([%d,]+)%s*/%s*([%d,]+)")
+if a and b then
+local x, y = tonumber((string.gsub(a, ",", ""))), tonumber((string.gsub(b, ",", "")))
+if x and y and y > 0 then return x / y end
+end
+end
+end
+return nil
+end
 local function babyThresholds(label)
 if label == "Coconut Crab" then return { (tonumber(cfg.cocoHp) or 150) * 100 } end
-if label == "Tunnel Bear" then return { (tonumber(cfg.tunnelHp) or 25) * 100 } end
+if label == "Tunnel Bear" then return nil end -- Tunnel Bear: Baby Love is collected at the Instant Converter instead
 return nil
 end
 local BABY_WINDOW = 6
 local babyFired = setmetatable({}, { __mode = "k" })
-local function babyLoveRun(m, plat)
+local function babyLoveRunInner(m, plat)
 local endAt = os.clock() + BABY_WINDOW
 local hardEnd = os.clock() + 15
 while on() and not monsterDead(m) and os.clock() < endAt and os.clock() < hardEnd do
@@ -4096,6 +4219,28 @@ task.wait(0.15)
 end
 end
 end
+local function babyLoveRun(m, plat)
+F.babyOK = true
+local ok, err = pcall(babyLoveRunInner, m, plat)
+F.babyOK = false
+if not ok then error(err, 0) end
+end
+-- Tunnel Bear: collect the Baby Love token at the Instant Converter. Returns found, got.
+function F.babyAtConverter(cp, abort)
+F.babyOK = true
+local ok, a, b = pcall(function()
+local best
+for _, tk in ipairs(tokensNear(cp, 80, false, 80)) do
+if tk.kind == "babylove" then best = tk break end
+end
+if not best then return false, false end
+setAct("Tunnel Bear", "collecting Baby Love")
+return true, collect(best, abort)
+end)
+F.babyOK = false
+if not ok then error(a, 0) end
+return a, b
+end
 function F.windyDamageOk(p)
 local it = F.damageItemOf(p)
 return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Vicious Bee Impale")
@@ -4119,6 +4264,7 @@ F.lock = t
 F.mode = t.kind == "vic" and "Vichop" or (t.kind == "windy" and "Windy" or "Bosses")
 local started = os.clock()
 local lastHpAt, lastHpShow = 0, 0
+local lastFrac, lastFracAt = nil, 0
 local lastPos = root.Position
 setAct("Attacking " .. t.label, nearestField(root.Position))
 if t.label == "Tunnel Bear" and not F.staged[m] then
@@ -4133,7 +4279,37 @@ while on() and not monsterDead(m) and os.clock() - t0 < (tonumber(cfg.gatherWait
 setAct("Tunnel Bear", "waiting for bees at the Instant Converter")
 task.wait(0.25)
 end
+if cfg.babyLove then
+local t1 = os.clock()
+while on() and not monsterDead(m) and os.clock() - t1 < 15 do
+local found, got = F.babyAtConverter(cp, function() return monsterDead(m) end)
+if got or not found then break end
 end
+local _, h2 = parts()
+if h2 and flat(h2.Position, cp) > 4 and not monsterDead(m) then goTo(cp, 4, function() return monsterDead(m) end, nil, "tween") end
+end
+end
+root = rootOf(m)
+if not root or monsterDead(m) then F.lock = nil return end
+lastPos = root.Position
+end
+-- Coconut Crab: go to Spirit Bear and let the bees gather before walking up to the crab
+if isCoco and not F.staged[m] then
+F.staged[m] = true
+if not (F.cocoDoneAt and os.clock() - F.cocoDoneAt < 150) then
+local sb = F.landmark("spirit", F.fieldPos("pepper"))
+local dest = (sb and F.pivotOf(sb)) or F.fieldPos("pepper")
+if dest then
+setAct("Coconut Crab", "going to Spirit Bear")
+goTo(groundBelow(dest + Vector3.new(0, 4, 0)), 6, function() return monsterDead(m) end, nil, "tween")
+local t0 = os.clock()
+while on() and not monsterDead(m) and os.clock() - t0 < (tonumber(cfg.gatherWait) or 8) do
+setAct("Coconut Crab", "waiting for bees at Spirit Bear")
+task.wait(0.25)
+end
+end
+end
+F.cocoDoneAt = os.clock()
 root = rootOf(m)
 if not root or monsterDead(m) then F.lock = nil return end
 lastPos = root.Position
@@ -4158,6 +4334,11 @@ if hp and os.clock() - lastHpShow > 1 then
 lastHpShow = os.clock()
 setAct("Attacking " .. t.label, nearestField(r.Position) .. " | HP " .. tostring(math.floor(hp)))
 end
+end
+if r and not monsterDead(m) and os.clock() - lastFracAt > 0.5 then
+lastFracAt = os.clock()
+local fr = monsterHPFrac(m)
+if fr then lastFrac = fr end
 end
 local rules = babyThresholds(t.label)
 if hp and cfg.babyLove and rules and not monsterDead(m) then
@@ -4220,7 +4401,13 @@ if not did then task.wait(0.15) end
 end
 removePlatform()
 F.lock = nil
-if monsterDead(m) and on() then
+-- gone while still healthy = it despawned, it was not killed: no "killed" message, no loot wait, go straight back to the next attempt
+local hh = m:FindFirstChildOfClass("Humanoid")
+local wasKilled = lastFrac == nil or lastFrac <= 0.2 or (hh ~= nil and hh.Health <= 0)
+if monsterDead(m) and on() and not wasKilled then
+F.killed[m] = true
+setAct("Boss despawned", t.label)
+elseif monsterDead(m) and on() then
 F.killed[m] = true
 F.lockAbility(lootWaitFor(t.kind))
 if os.clock() - started > 2 then
@@ -4404,12 +4591,13 @@ end
 local need = {}
 for _, N in ipairs(PLT.NECTARS) do
 if cfg["nectar" .. N] then
-local min = tonumber(cfg["nectar" .. N .. "Min"]) or 12
-local lvl = PLT.nectarHours(N)
+local min = math.min(24, tonumber(cfg["nectar" .. N .. "Min"]) or 12)
+-- one planter per nectar: nothing new while one is already growing for it, and nothing for a nectar that is at its minimum
 local covered = false
 for _, e in ipairs(entries) do if e.nectar == N then covered = true end end
-if lvl < min and not covered then
-need[#need + 1] = { N = N, pri = tonumber(cfg["nectar" .. N .. "Pri"]) or 3, lack = min - lvl }
+local after = PLT.nectarAfterCycle(N, entries)
+if not covered and after < min then
+need[#need + 1] = { N = N, pri = tonumber(cfg["nectar" .. N .. "Pri"]) or 3, lack = min - after }
 end
 end
 end
@@ -4418,11 +4606,16 @@ if a.pri ~= b.pri then return a.pri < b.pri end
 return a.lack > b.lack
 end)
 local used = {}
+local usedP = {}
+for _, e in ipairs(entries) do if e.P then usedP[e.P.name] = true end end
 for _, nd in ipairs(need) do
 if #out >= free then break end
 local ranked = {}
 for _, P in ipairs(planters) do ranked[#ranked + 1] = P end
+-- a planter type that is not already growing / chosen comes first (you may own only one of it); best nectar bonus after that
 table.sort(ranked, function(a, b)
+local ua, ub = usedP[a.name] and 1 or 0, usedP[b.name] and 1 or 0
+if ua ~= ub then return ua < ub end
 local ma, mb = PLT.mult(a, nd.N), PLT.mult(b, nd.N)
 if ma ~= mb then return ma > mb end
 return a.hours > b.hours
@@ -4436,6 +4629,7 @@ local P = ranked[1]
 table.sort(fields, function(a, b) return (PLT.favours(P, a) and 1 or 0) > (PLT.favours(P, b) and 1 or 0) end)
 out[#out + 1] = { P = P, field = fields[1].name, N = nd.N }
 used[fields[1].name] = true
+usedP[P.name] = true
 end
 end
 return out
@@ -4736,7 +4930,7 @@ local b = tunnelDef()
 if not b or BOSS.alive(b) then F.tb = nil return false end
 if F.tunnelQuiet and os.clock() < F.tunnelQuiet then return false end
 local _, state = BOSS.timer(b)
-if state ~= "ready" then F.tunnelStart, F.tb = nil, nil return false end
+if state == "cooldown" then F.tunnelStart, F.tb = nil, nil return false end
 local cp = converterPos()
 if not cp then return false end
 local _, hrp = parts()
@@ -4761,16 +4955,13 @@ elseif tb.stage == 1 then
 local gw = tonumber(cfg.gatherWait) or 8
 local left = math.max(0, gw - (os.clock() - tb.at))
 -- also wait for a Baby Love token (collected at the converter) before spawning the bear; gives up after 40s extra
-local needBaby = cfg.babyLove and not tb.baby and os.clock() - tb.at < gw + 40
+local needBaby = cfg.babyLove and not tb.baby and (os.clock() - tb.at) < gw + 40
 if needBaby then
-local bt
-for _, tk in ipairs(tokensNear(cp, 80, false, 80)) do
-if tk.kind == "babylove" then bt = tk break end
-end
-if bt then
-setAct("Tunnel Bear", "collecting Baby Love")
-if collect(bt, appeared) then tb.baby = true end
-if flat(hrp.Position, cp) > 4 then goTo(cp, 3, appeared, nil, "tween") end
+local found, got = F.babyAtConverter(cp, appeared)
+if got then tb.baby = true end
+if found then
+local _, h2 = parts()
+if h2 and flat(h2.Position, cp) > 4 then goTo(cp, 3, appeared, nil, "tween") end
 return true
 end
 end
@@ -4807,7 +4998,7 @@ for _, x in ipairs(BOSS.LIST) do if x.key == "coco" then b = x end end
 if not b or BOSS.alive(b) then F.cc = nil return false end
 if F.cocoQuiet and os.clock() < F.cocoQuiet then return false end
 local _, state = BOSS.timer(b)
-if state ~= "ready" then F.cocoStart, F.cc = nil, nil return false end
+if state == "cooldown" then F.cocoStart, F.cc = nil, nil return false end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Bosses"
@@ -4838,8 +5029,9 @@ end
 elseif cc.stage == 1 then
 local left = math.max(0, (tonumber(cfg.gatherWait) or 8) - (os.clock() - cc.at))
 setAct("Coconut Crab", string.format("waiting for bees to gather (%ds)", math.ceil(left)))
-if left <= 0 then cc.stage = 2 else task.wait(0.25) end
+if left <= 0 then cc.stage, F.cocoDoneAt = 2, os.clock() else task.wait(0.25) end
 elseif cc.stage == 2 then
+-- bees are with you now: go to the Coconut Field, which is what makes the crab spawn
 local cf = F.fieldPos("coconut")
 if not cf then
 F.coconutNote = "Coconut Field not found"
@@ -4866,7 +5058,7 @@ for _, x in ipairs(BOSS.LIST) do if x.key == "king" then b = x end end
 if not b or BOSS.alive(b) then F.kingStart = nil return false end
 if F.kingQuiet and os.clock() < F.kingQuiet then return false end
 local _, state = BOSS.timer(b)
-if state ~= "ready" then F.kingStart = nil return false end
+if state == "cooldown" then F.kingStart = nil return false end
 local _, hrp = parts()
 if not hrp then return false end
 local ent = F.landmark("lair", F.fieldPos("clover") or hrp.Position)
@@ -5208,48 +5400,19 @@ if not pos then return false end
 if F.sprinkledAt and flat(F.sprinkledAt, pos) <= 25 then return false end
 return sproutPhase()
 end
-F.wp, F.wpUntil = nil, 0
-function F.fieldWalk(hrp)
-local zone = zoneAt(hrp.Position)
-if not zone then
-local fz = workspace:FindFirstChild("FlowerZones")
-local best, bd
-if fz then
-for _, z in ipairs(fz:GetChildren()) do
-if z:IsA("BasePart") then
-local d = flat(z.Position, hrp.Position)
-if not bd or d < bd then best, bd = z, d end
-end
-end
-end
-if not best then return false end
-setAct("Walking field", "heading to " .. best.Name)
-goTo(groundBelow(best.Position + Vector3.new(0, 6, 0)), 6, interrupt, nil, "tween")
-return true
-end
-setAct("Walking field", zone.Name)
-local hx, hz = math.max(zone.Size.X / 2 - 6, 1), math.max(zone.Size.Z / 2 - 6, 1)
-if not F.wp or flat(hrp.Position, F.wp) < 4 or os.clock() > F.wpUntil then
-local w = zone.CFrame:PointToWorldSpace(Vector3.new((math.random() * 2 - 1) * hx, 0, (math.random() * 2 - 1) * hz))
-F.wp = Vector3.new(w.X, hrp.Position.Y, w.Z)
-F.wpUntil = os.clock() + 8
-end
-local checkAt = 0
-local res = goTo(F.wp, 3, function()
-if interrupt() then return true end
-if os.clock() >= checkAt then
-checkAt = os.clock() + 0.3
-if #tokensNear(hrp.Position, 90, true, 30) > 0 then return true end
-end
-return false
-end, nil, "walk")
-if res ~= "ok" then F.wp = nil end
-return true
+local ftAt, ftRes = 0, nil
+local function findTargetCached()
+if F.lock then ftAt, ftRes = 0, nil return findTarget() end
+if ftRes and (not ftRes.m.Parent or monsterDead(ftRes.m)) then ftRes, ftAt = nil, 0 end
+if os.clock() - ftAt < 0.2 then return ftRes end
+ftAt = os.clock()
+ftRes = findTarget()
+return ftRes
 end
 local function step()
 local _, hrp = parts()
 if not hrp then return end
-local t = findTarget()
+local t = findTargetCached()
 if t then combat(t) return end
 if F.sproutFirst() then return end
 if F.rarePhase() then return end
@@ -5264,7 +5427,6 @@ setAct("Idle", "")
 if cfg.farmTokens then
 if sweep(hrp.Position, 90, false, nil) then return end
 end
-if cfg.fieldWalk ~= false and F.fieldWalk(hrp) then return end
 task.wait(0.25)
 end
 task.spawn(function()
@@ -6459,7 +6621,6 @@ addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
 local cFarm = card(pMain, "Farming")
 addToggle(cFarm, "Auto farm (walk / tween)", "farmOn")
 addToggle(cFarm, "Collect my tokens", "farmTokens")
-addToggle(cFarm, "Walk around field", "fieldWalk")
 addToggle(cFarm, "Auto claim hive", "autoClaimHive")
 addStat(cFarm, "Hive", function() local F = RLY.F return (F and F.hiveNote) or "-" end)
 addStat(cFarm, "Activity", function()
@@ -7069,7 +7230,7 @@ addSlider(cNec, "Time To Harvest (hours)", "harvestHours", 1, 24)
 for _, N in ipairs(PLT.NECTARS) do
 addToggle(cNec, "Farm " .. N .. " Nectar", "nectar" .. N)
 addSlider(cNec, "Priority", "nectar" .. N .. "Pri", 1, 5)
-addSlider(cNec, "Minimum (hours)", "nectar" .. N .. "Min", 1, 28)
+addSlider(cNec, "Minimum (hours)", "nectar" .. N .. "Min", 1, 24)
 end
 addNote(cNec, "Priority 1 is more important", 24)
 
@@ -7090,9 +7251,18 @@ local pSet = addTab("Settings", "Settings", "Movement, panel, server limits and 
 local cServer = card(pSet, "Server")
 addStepper(cServer, "Max players", "maxPlayers", 1, 6, 1)
 addSlider(cServer, "Max ping (0 = off)", "maxPing", 0, 150, nil, nil, "ms")
+local cAuto = card(pSet, "Auto load")
+addToggle(cAuto, "Auto load script after teleport", "autoLoad", function()
+local on = cfg.autoLoad ~= false
+setAutoLoadFlag(on)
+if on then queueAuto() end
+saveCfg()
+end)
+addNote(cAuto, "Off stops the script from loading itself again after a server hop.", 40)
 local Lighting = game:GetService("Lighting")
 local alive = true
-local claims = {}
+local claims = setmetatable({}, { __mode = "k" })
+local forced = setmetatable({}, { __mode = "k" })
 
 local function claim(obj, prop, value, key)
 pcall(function()
@@ -7102,6 +7272,7 @@ local c = props[prop]
 if not c then c = { old = obj[prop], keys = {} } props[prop] = c end
 c.keys[key] = true
 obj[prop] = value
+if prop == "LocalTransparencyModifier" or prop == "Transparency" or prop == "Enabled" then forced[obj] = true end
 end)
 end
 
@@ -7158,12 +7329,11 @@ return false
 end
 
 local function isOtherPlayer(d)
-while d and d ~= workspace do
-if d:IsA("Model") then
-local p = Players:GetPlayerFromCharacter(d)
-if p then return p ~= lp end
-end
-d = d.Parent
+local me = lp.Character
+if me and (d == me or d:IsDescendantOf(me)) then return false end
+for _, p in ipairs(Players:GetPlayers()) do
+local ch = p ~= lp and p.Character
+if ch and (d == ch or d:IsDescendantOf(ch)) then return true end
 end
 return false
 end
@@ -7202,21 +7372,27 @@ d:Destroy()
 end,
 fpsDestroyTextures = function(d)
 if isToken(d) or (lp.Character and d:IsDescendantOf(lp.Character)) then return end
-if d:IsA("Decal") or d:IsA("SurfaceAppearance") then
+if d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance") then
 d:Destroy()
 elseif d:IsA("MeshPart") then
-d.TextureID = ""
+if d.TextureID ~= "" then d.TextureID = "" end
 elseif d:IsA("SpecialMesh") then
-d.TextureId = ""
+if d.TextureId ~= "" then d.TextureId = "" end
+elseif d:IsA("ImageLabel") or d:IsA("ImageButton") then
+if inFolder(d, workspace, "Flowers") or inFolder(d, workspace, "FlowerZones") then d:Destroy() end
 end
 end,
 fpsBoost = function(d)
-if isEffect(d) or d:IsA("PostEffect") then
+if isEffect(d) or d:IsA("PostEffect") or d:IsA("Light") or d:IsA("Highlight") or d:IsA("Clouds") then
 claim(d, "Enabled", false, "fpsBoost")
+elseif d:IsA("Atmosphere") then
+claim(d, "Density", 0, "fpsBoost")
+claim(d, "Haze", 0, "fpsBoost")
 elseif d:IsA("BasePart") and not d:IsA("Terrain") then
 claim(d, "CastShadow", false, "fpsBoost")
 claim(d, "Reflectance", 0, "fpsBoost")
 claim(d, "Material", Enum.Material.SmoothPlastic, "fpsBoost")
+if d:IsA("MeshPart") then claim(d, "RenderFidelity", Enum.RenderFidelity.Performance, "fpsBoost") end
 end
 end,
 }
@@ -7230,6 +7406,9 @@ end
 local function boostWorld()
 claim(Lighting, "GlobalShadows", false, "fpsBoost")
 claim(Lighting, "FogEnd", 1000000, "fpsBoost")
+claim(Lighting, "ShadowSoftness", 0, "fpsBoost")
+claim(Lighting, "EnvironmentDiffuseScale", 0, "fpsBoost")
+claim(Lighting, "EnvironmentSpecularScale", 0, "fpsBoost")
 for _, d in ipairs(Lighting:GetDescendants()) do handle(d, "fpsBoost") end
 local terrain = workspace:FindFirstChildOfClass("Terrain")
 if terrain then
@@ -7238,6 +7417,12 @@ claim(terrain, prop, 0, "fpsBoost")
 end
 end
 pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
+pcall(function() claim(settings().Rendering, "MeshPartDetailLevel", Enum.MeshPartDetailLevel.Level04, "fpsBoost") end)
+pcall(function() claim(UserSettings():GetService("UserGameSettings"), "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1, "fpsBoost") end)
+if terrain then
+pcall(function() claim(terrain, "Decoration", false, "fpsBoost") end)
+pcall(function() if sethiddenproperty then sethiddenproperty(terrain, "Decoration", false) end end)
+end
 end
 
 local running = {}
@@ -7255,23 +7440,15 @@ end)
 end
 
 local cMove = card(pSet, "Movement")
-addSlider(cMove, "Walk speed multiplier", "walkSteps", 2, 6, nil, nil, "x", 0.5)
-addSlider(cMove, "Tween speed", "tweenSpeed", 1, 40)
-addSlider(cMove, "Ability token walk speed", "tokenWalkSpeed", 16, 120, nil, nil, " st/s")
+addToggle(cMove, "Custom walk speed", "walkSpeedOn")
+addSlider(cMove, "Walk speed", "walkSpeed", 16, 90, nil, nil, " st/s")
 addToggle(cMove, "Dodge mobs (walk out + jump)", "mobDodge")
-addSlider(cMove, "Mob attack range", "mobDodgeRange", 8, 60, nil, nil, " st")
-addSlider(cMove, "Loot tween speed (sprout/boss drops)", "lootTweenSpeed", 30, 200, nil, nil, " st/s")
-addSlider(cMove, "Rare drop tween speed", "rareTweenSpeed", 30, 400, nil, nil, " st/s")
-addSlider(cMove, "Walk radius (tween when farther)", "walkRadius", 5, 120, nil, nil, " studs")
 local tokNote = addNote(cMove, "Press the button to see which tokens are around you and how they are classified.", 44)
 local ttb = addButton(cMove, "Test token detection", function()
 tokNote.Text = RLY.F and RLY.F.tokenReport() or "farm module not ready"
 end)
 ttb.Size = UDim2.new(1, 0, 0, 32)
 RLY.F.lmNote = addNote(cMove, "Press to look for the boss landmarks (lair entrance, Tunnel Bear entrance, Instant Converter, Spirit Bear, fields) in this server.", 44)
-local banNote = addNote(cMove, "Stand next to a honey / treat / royal jelly token and press Ban nearest token so it is never collected again.", 44)
-addButton(cMove, "Ban nearest token", function() banNote.Text = RLY.F.banNearest() end).Size = UDim2.new(1, 0, 0, 32)
-addButton(cMove, "Clear banned tokens", function() banNote.Text = RLY.F.clearBans() end).Size = UDim2.new(1, 0, 0, 32)
 local markNote = addNote(cMove, "If a rare token is not picked up: stand next to it (turn farming off) and press Mark nearest as rare.", 44)
 addButton(cMove, "Mark nearest token as rare", function() markNote.Text = RLY.F.markNearestRare() end).Size = UDim2.new(1, 0, 0, 32)
 addButton(cMove, "Clear marked rares", function() markNote.Text = RLY.F.clearMarks() end).Size = UDim2.new(1, 0, 0, 32)
@@ -7395,18 +7572,48 @@ for _, d in ipairs(p.Character:GetDescendants()) do handle(d, "fpsHidePlayers") 
 end
 end
 end
-for obj, props in pairs(claims) do
+for obj in pairs(forced) do
+local props = claims[obj]
 local ok, gone = pcall(function() return obj.Parent == nil end)
-if ok and gone then
+if not props then
+forced[obj] = nil
+elseif ok and gone then
 for prop, c in pairs(props) do pcall(function() obj[prop] = c.old end) end
 claims[obj] = nil
+forced[obj] = nil
 else
-for prop, c in pairs(props) do
-if prop == "LocalTransparencyModifier" or prop == "Transparency" or prop == "Enabled" then
-local want = prop ~= "Enabled" and 1
-if prop == "Enabled" then want = false end
-pcall(function() if obj[prop] ~= want then obj[prop] = want end end)
+for prop in pairs(props) do
+if prop == "LocalTransparencyModifier" or prop == "Transparency" then
+pcall(function() if obj[prop] ~= 1 then obj[prop] = 1 end end)
+elseif prop == "Enabled" then
+pcall(function() if obj[prop] ~= false then obj[prop] = false end end)
 end
+end
+end
+end
+-- never leave my own character hidden or changed by a hide option
+local me = lp.Character
+if me then
+for _, d in ipairs(me:GetDescendants()) do
+local props = claims[d]
+if props then
+for prop, c in pairs(props) do
+local other = false
+for k in pairs(c.keys) do if k ~= "fpsBoost" then other = true end end
+if other then pcall(function() d[prop] = c.old end) props[prop] = nil end
+end
+if next(props) == nil then claims[d] = nil forced[d] = nil end
+end
+end
+end
+-- the game re-applies flower textures when fields regrow: keep stripping them
+if cfg.fpsDestroyTextures then
+local fl = workspace:FindFirstChild("Flowers")
+if fl then
+for i, d in ipairs(fl:GetDescendants()) do
+if not (alive and cfg.fpsDestroyTextures) then break end
+pcall(handlers.fpsDestroyTextures, d)
+if i % 1500 == 0 then task.wait() end
 end
 end
 end
@@ -7445,9 +7652,8 @@ end
 task.wait(1)
 end
 end)
-if SCRIPT_URL ~= "" and queueTp then
-pcall(queueTp, "loadstring(game:HttpGet(\"" .. SCRIPT_URL .. "\"))()")
-end
+setAutoLoadFlag(cfg.autoLoad ~= false)
+if cfg.autoLoad ~= false then queueAuto() end
 if not pages[cfg.tab] then cfg.tab = "Main" end
 selectTab(cfg.tab)
 setCollapsed(cfg.collapsed, false)
