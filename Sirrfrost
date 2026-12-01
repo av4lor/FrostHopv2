@@ -103,6 +103,7 @@ autoClaimHive = true,
 walkSteps = 2,
 farmTokens = true,
 walkRadius = 30,
+tokenWalkSpeed = 75,
 mobDodge = true,
 mobDodgeRange = 22,
 tweenSpeed = 12,
@@ -2322,7 +2323,7 @@ end)
 end
 local cur = hum.WalkSpeed
 if F.lastWS == nil or math.abs(cur - F.lastWS) > 0.01 then F.baseWS = cur end
-local want = F.baseWS * mult
+local want = F.walkOverride or (F.baseWS * mult)
 -- set lastWS BEFORE writing so our own write is never mistaken for the game's value (that caused compounding)
 F.lastWS = want
 if math.abs(cur - want) > 0.01 then hum.WalkSpeed = want end
@@ -2710,7 +2711,7 @@ return out
 end
 local function countToken() cfg.session.tokens = (cfg.session.tokens or 0) + 1 end
 -- stick to the token for a moment (it keeps moving) and fire the touch directly if the executor supports it
-function F.touchToken(p, abort)
+function F.touchToken(p, abort, maxd)
 local t0 = os.clock()
 F.moving = (F.moving or 0) + 1
 local ok = pcall(function()
@@ -2719,7 +2720,7 @@ if not on() or (abort and abort()) then break end
 local _, hrp = parts()
 if not hrp then break end
 local tp = p.Position
-if (hrp.Position - tp).Magnitude > 40 then break end
+if (hrp.Position - tp).Magnitude > (maxd or 40) then break end
 -- noclip + sit slightly above the token so the legs are never pushed into the floor (that glitches / flings the character)
 setNoclip(true)
 hrp.CFrame = CFrame.new(tp + Vector3.new(0, 1, 0)) * (hrp.CFrame - hrp.CFrame.Position)
@@ -2740,24 +2741,28 @@ if F.isBannedToken(p) then block(p, 600) return false end
 if tok.pos.Y - hrp.Position.Y > 80 then block(p, 60) return false end
 -- during a loot phase (after a sprout / boss kill) and for rare drops, tween instead of walking
 local inLootPhase = os.clock() < (F.lootUntil or 0)
-local walkIt = false -- every token is tweened
+local walkIt = tok.kind == "ability" and not inLootPhase and not isDrop(p, tok.kind) -- normal ability tokens are walked, everything else is tweened
 local isRare = tok.kind == "rare" or tok.rare
-local fastArg = math.clamp(tonumber(cfg.rareTweenSpeed) or 325, 30, 325)
+local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 325, 30, 325)
+local fastArg = (not walkIt) and tweenSpd or false
 local moveMode = nil
 if walkIt then
 moveMode = "walk"
 -- ability tokens: tween instead of walking when not within 10 studs of the field's height
 local z = zoneAt(tok.pos)
 local baseY = z and z.Position.Y or tok.pos.Y
-if math.abs(hrp.Position.Y - baseY) > 10 then moveMode = "tween" end
+if math.abs(hrp.Position.Y - baseY) > 10 then moveMode = "tween" fastArg = tweenSpd end
 end
-local res = goTo(tok.pos, walkIt and 2 or 1.2, function() return (not p.Parent) or (abort and abort()) end, fastArg, moveMode, p)
+if walkIt and moveMode == "walk" then F.walkOverride = math.clamp(tonumber(cfg.tokenWalkSpeed) or 75, 16, 120) end
+local okg, res = pcall(goTo, tok.pos, walkIt and 2 or 1.2, function() return (not p.Parent) or (abort and abort()) end, fastArg, moveMode, p)
+F.walkOverride = nil
+if not okg then error(res, 0) end
 if not p.Parent then countToken() return true end
 if res == "aborted" then return false end
 if walkIt then
 task.wait(0.1)
 if not p.Parent then countToken() return true end
-if F.touchToken(p, abort) then countToken() return true end
+if F.touchToken(p, abort, 6) then countToken() return true end
 block(p, 10)
 return false
 end
@@ -5761,6 +5766,7 @@ end
 local cMove = card(pSet, "Movement")
 addSlider(cMove, "Walk speed multiplier", "walkSteps", 2, 6, nil, nil, "x", 0.5)
 addSlider(cMove, "Tween speed", "tweenSpeed", 1, 40)
+addSlider(cMove, "Ability token walk speed", "tokenWalkSpeed", 16, 120, nil, nil, " st/s")
 addToggle(cMove, "Dodge mobs (walk out + jump)", "mobDodge")
 addSlider(cMove, "Mob attack range", "mobDodgeRange", 8, 60, nil, nil, " st")
 addSlider(cMove, "Loot tween speed (sprout/boss drops)", "lootTweenSpeed", 30, 200, nil, nil, " st/s")
