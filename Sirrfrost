@@ -108,8 +108,10 @@ mobDodge = true,
 mobDodgeRange = 22,
 tweenSpeed = 12,
 lootTweenSpeed = 200,
-rareTweenSpeed = 325,
+rareTweenSpeed = 400,
 allOnV1 = false,
+speedV2 = false,
+bannedTex = "",
 popups = true,
 rareOn = true,
 rareOpen = false,
@@ -118,10 +120,11 @@ rareRedExtract = true, rareBlueExtract = true, rareOil = true, rareEnzymes = tru
 rareStarJelly = true, rareMagicBean = true, rarePurplePotion = true, rareSuperSmoothie = true, rareAtomicTreat = true,
 rareSilverEgg = true, rareGoldEgg = true, rareDiamondEgg = true, rareGiftedSilverEgg = true, rareGiftedGoldEgg = true,
 rareGiftedDiamondEgg = true, rareStarEgg = true, rareMythicEgg = true, rareGiftedMythicEgg = true, rareChooseAMythicEgg = true,
-rareTicket = true, rareBlueberry = true, rareStrawberry = true, rarePineapple = true, rareSunflowerSeed = true,
+rareTicket = true, rareTropicalDrink = true, rareSmoothDice = true, rareLoadedDice = true,
 sproutSprinklers = true,
 sproutSwing = true,
 sprinklerCount = 1,
+sprinklerTier = 0,
 sprinklerName = "Sprinkler Builder",
 gatherWait = 8,
 killKing = false,
@@ -165,7 +168,8 @@ end
 loadCfg()
 cfg.checkTime = math.clamp(math.floor(tonumber(cfg.checkTime) or 5), 1, 60)
 -- one-time: switch every token / drop option on and use the max tween speed (you can turn things off again afterwards)
-cfg.rareTweenSpeed = math.clamp(tonumber(cfg.rareTweenSpeed) or 325, 30, 325)
+if not cfg.speedV2 then cfg.rareTweenSpeed = 400 cfg.speedV2 = true end
+cfg.rareTweenSpeed = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 if not cfg.allOnV1 then
 for k in pairs(cfg) do
 if string.find(k, "^rare%u") then cfg[k] = true end
@@ -1107,8 +1111,8 @@ if not cursor or good >= want then return end
 task.wait(1 + math.random())
 end
 end
-crawl("Desc", MAX_PAGES, 80)
-if not limited and good < 40 then crawl("Asc", 2, 80) end
+crawl("Asc", MAX_PAGES, 80)
+if not limited and good < 15 then crawl("Desc", 1, 80) end
 shWrite(SH_LOCK, "0:0")
 if limited then
 local lvl = math.min((bo.l or 0) + 1, 4)
@@ -1147,10 +1151,9 @@ local pool = collect(lim, false)
 if #pool == 0 then pool = collect(lim, true) end
 if #pool == 0 then pool = collect(99, true) end
 if #pool == 0 then return nil end
-table.sort(pool, function(a, b)
-if a.s.p ~= b.s.p then return a.s.p > b.s.p end
-return a.r < b.r
-end)
+-- fewest players first (with a little jitter so every account does not pick the same server)
+for _, e in ipairs(pool) do e.k = e.s.p + e.r * 1.5 end
+table.sort(pool, function(a, b) return a.k < b.k end)
 local N, rank = 1, 0
 if SLOT.info then N, rank = SLOT.info() end
 if N > 1 then
@@ -1900,6 +1903,10 @@ setStatus("Finding a server...")
 s = pickServer()
 if not s and hopping and (tonumber(cfg.maxPing) or 0) <= 0 then s = { random = true, playing = "any" } end
 end
+if cfg.roleMain and hopping and not (s and s.fromAlt) then
+local f = RLY.takeJob()
+if f then s = f end
+end
 if s and hopping then
 if s.id then markSeen(s.id) end
 if s.fromAlt then
@@ -2386,6 +2393,7 @@ local walkR = math.clamp(tonumber(cfg.walkRadius) or 30, 5, 120)
 local limit = os.clock() + math.max(6, d0 / speed * 1.8 + d0 / 12 + 4)
 local mark, markT, stuck = hrp0.Position, os.clock(), 0
 local targetZone = zoneAt(pos)
+local tvel = nil
 while true do
 if not on() or (abort and abort()) then return "aborted" end
 if F.dodging then task.wait(0.1) return "aborted" end
@@ -2404,17 +2412,27 @@ else useTween = d > walkR and not inTarget end
 if useTween then
 setNoclip(true)
 local goal = Vector3.new(pos.X, pos.Y + (fast and 0.5 or 3), pos.Z)
-local dt = RunService.Heartbeat:Wait()
+local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
 setNoclip(true)
 local cur = hrp.Position
 local delta = goal - cur
-local step = speed * dt
-local np = cur + delta.Unit * step
-if delta.Magnitude <= step then np = goal end
+local dist = delta.Magnitude
+-- smooth motion: accelerate into the move, brake into the target, and low-pass the velocity so a bobbing / falling
+-- target never makes the character snap or jitter
+local want = delta.Unit * math.min(speed, math.max(math.sqrt(2 * speed * 10 * dist), 25))
+if dist < 0.05 then want = Vector3.zero end
+tvel = tvel or Vector3.zero
+local blend = 1 - math.exp(-dt * 14)
+tvel = tvel:Lerp(want, blend)
+local step = tvel.Magnitude * dt
+local np = cur + tvel * dt
+if dist <= math.max(step, 0.3) then np = goal tvel = Vector3.zero end
 hrp.CFrame = CFrame.new(np) * (hrp.CFrame - hrp.CFrame.Position)
 hrp.AssemblyLinearVelocity = Vector3.zero
+hrp.AssemblyAngularVelocity = Vector3.zero
 mark, markT = np, os.clock()
 else
+tvel = nil
 setNoclip(false)
 applyWalk(hum)
 hum:MoveTo(pos)
@@ -2463,9 +2481,32 @@ F.RARE_ITEMS = {
 { "Gifted Silver Egg", "rareGiftedSilverEgg" }, { "Gifted Gold Egg", "rareGiftedGoldEgg" }, { "Gifted Diamond Egg", "rareGiftedDiamondEgg" },
 { "Star Egg", "rareStarEgg" }, { "Mythic Egg", "rareMythicEgg" }, { "Gifted Mythic Egg", "rareGiftedMythicEgg" },
 { "Choose-A-Mythic Egg", "rareChooseAMythicEgg" },
-{ "Ticket", "rareTicket" }, { "Blueberry", "rareBlueberry" }, { "Strawberry", "rareStrawberry" }, { "Pineapple", "rarePineapple" },
-{ "Sunflower Seed", "rareSunflowerSeed" },
+{ "Ticket", "rareTicket" }, { "Tropical Drink", "rareTropicalDrink" }, { "Smooth Dice", "rareSmoothDice" }, { "Loaded Dice", "rareLoadedDice" },
 }
+-- always-on reward items: walked to (never tweened), no settings. Add more names here if you want more.
+F.OTHER_ITEMS = { { "Blueberry" }, { "Strawberry" }, { "Pineapple" }, { "Sunflower Seed" } }
+F.OTHER_WALK = 75
+F.otherCache = setmetatable({}, { __mode = "k" })
+function F.otherItemOf(p)
+local c = F.otherCache[p]
+if c ~= nil then return c or nil end
+local pool = { squashName(p.Name) }
+for _, v in pairs(p:GetAttributes()) do
+if type(v) == "string" then pool[#pool + 1] = squashName(v) end
+end
+for _, ch in ipairs(p:GetDescendants()) do pool[#pool + 1] = squashName(ch.Name) end
+local best, bl
+for _, txt in ipairs(pool) do
+for _, it in ipairs(F.OTHER_ITEMS) do
+local w = squashName(it[1])
+if txt == w or (#w >= 6 and string.find(txt, w, 1, true)) then
+if not best or #w > bl then best, bl = it, #w end
+end
+end
+end
+if F.texCache[p] then F.otherCache[p] = best or false end
+return best
+end
 F.rareCache = setmetatable({}, { __mode = "k" })
 -- names from the part itself, its string attributes and its descendants; the longest item name that matches wins
 -- ("Gifted Silver Egg" beats "Silver Egg"); short names (Oil, Glue) must match the whole name
@@ -2582,6 +2623,8 @@ if isBabyLove(p, tex, low) then
 k = "babylove"
 elseif isRareToken(p) or F.rareItemOf(p) then
 k = "rare"
+elseif F.otherItemOf(p) then
+k = "other"
 elseif F.damageMatch(p, tex) then
 k = "damage"
 elseif string.find(tex, HONEY_ID, 1, true) or string.find(low, "honey", 1, true) then
@@ -2597,7 +2640,24 @@ end
 local function isDrop(p, k)
 if k == "rare" then return true end
 if k ~= "ability" then return false end
-return F.burst[p] == true
+return F.burst[p] == true and not F.isBannedToken(p)
+end
+-- a token that was just picked up plays a collect animation (floats up, shrinks / fades). Never follow it: track the lowest
+-- height, biggest size and lowest transparency each token had and flag it once it rises, shrinks or fades.
+F.trk = setmetatable({}, { __mode = "k" })
+function F.isCollecting(p, checkRise)
+local ok, res = pcall(function()
+local y, sz, tr = p.Position.Y, p.Size.Magnitude, p.Transparency
+local t = F.trk[p]
+if not t then F.trk[p] = { y = y, sz = sz, tr = tr } return false end
+if t.flag then return true end
+if y < t.y then t.y = y end
+if sz > t.sz then t.sz = sz end
+if tr < t.tr then t.tr = tr end
+if (checkRise and y - t.y > 4) or sz < t.sz * 0.6 or tr - t.tr > 0.3 then t.flag = true return true end
+return false
+end)
+return ok and res or false
 end
 local function tokenPart(c)
 if c:IsA("BasePart") then return c end
@@ -2610,7 +2670,7 @@ function F.openWin(pos) F.wins[#F.wins + 1] = { t0 = os.clock(), pos = pos } end
 -- every token is judged once, a second after it first shows up: if it appeared inside a kill / sprout-end window
 -- near that spot and its texture was never seen on a normal token, it is a drop; otherwise its texture is learned as normal
 function F.judgeToken(p)
-if kindOf(p) ~= "ability" then F.judged[p] = true return end
+if kindOf(p) ~= "ability" or F.isBannedToken(p) then F.judged[p] = true return end
 local tex = texOf(p)
 if tex == "" then return end
 F.judged[p] = true
@@ -2663,18 +2723,26 @@ end)
 -- tokens the script must NEVER tween or walk to, whatever the settings: honey, treat, royal jelly and haste tokens.
 -- (Atomic Treat is an explicit rare item and is matched as a rare first, so it is not caught by the "treat" word.)
 F.banCache = setmetatable({}, { __mode = "k" })
+F.banTex = {}
+for id in string.gmatch(tostring(cfg.bannedTex or ""), "%d%d%d%d%d+") do F.banTex[id] = true end
 F.HASTE_ID = "65867881"
-F.BAN_WORDS = { "honey", "royaljelly", "haste", "treat" }
+F.BAN_WORDS = { "honey", "royaljelly", "royal", "jelly", "haste", "treat" }
 function F.isBannedToken(p)
 local c = F.banCache[p]
 if c ~= nil then return c end
 local k = kindOf(p)
 local tex = texOf(p)
 local banned = (k == "honey" or k == "treat")
+local isReward = F.rareItemOf(p) ~= nil or F.otherItemOf(p) ~= nil
+if not banned and not isReward and tex ~= "" then
+for id in string.gmatch(tex, "%d%d%d%d%d+") do
+if F.banTex[id] then banned = true break end
+end
+end
 if not banned and tex ~= "" then
 banned = string.find(tex, HONEY_ID, 1, true) ~= nil or string.find(tex, TREAT_ID, 1, true) ~= nil or string.find(tex, F.HASTE_ID, 1, true) ~= nil
 end
-if not banned and not F.rareItemOf(p) then
+if not banned and not isReward then
 local pool = { squashName(p.Name) }
 for _, v in pairs(p:GetAttributes()) do
 if type(v) == "string" then pool[#pool + 1] = squashName(v) end
@@ -2687,8 +2755,44 @@ end
 if banned then break end
 end
 end
+if banned and not isReward and tex ~= "" then
+for id in string.gmatch(tex, "%d%d%d%d%d+") do F.banTex[id] = true end
+end
 if tex ~= "" then F.banCache[p] = banned end
 return banned
+end
+-- stand next to a token you never want (honey, treat, royal jelly...) and press the button: its texture is banned for good
+function F.banNearest()
+local _, hrp = parts()
+if not hrp then return "no character" end
+local folder = workspace:FindFirstChild("Collectibles")
+if not folder then return "no Collectibles folder in this server" end
+local best, bd
+for _, c in ipairs(folder:GetChildren()) do
+local p = tokenPart(c)
+if p and p.Parent then
+local d = (p.Position - hrp.Position).Magnitude
+if d <= 40 and (not best or d < bd) then best, bd = p, d end
+end
+end
+if not best then return "no token within 40 studs" end
+local tex = texOf(best)
+local added = {}
+for id in string.gmatch(tex, "%d%d%d%d%d+") do
+if not F.banTex[id] then F.banTex[id] = true added[#added + 1] = id end
+end
+if #added == 0 then return "nothing new to ban (" .. (tex ~= "" and tex or "no texture found") .. ")" end
+cfg.bannedTex = (cfg.bannedTex ~= "" and (cfg.bannedTex .. ",") or "") .. table.concat(added, ",")
+F.banCache = setmetatable({}, { __mode = "k" })
+saveCfg()
+return "banned texture " .. table.concat(added, ", ")
+end
+function F.clearBans()
+cfg.bannedTex = ""
+for k in pairs(F.banTex) do F.banTex[k] = nil end
+F.banCache = setmetatable({}, { __mode = "k" })
+saveCfg()
+return "banned list cleared"
 end
 local function tokensNear(center, radius, skipHT, maxDy, dropsOnly)
 local out = {}
@@ -2701,8 +2805,20 @@ local pos = p.Position
 if flat(pos, center) <= radius and math.abs(pos.Y - center.Y) <= (maxDy or 30) and mine(p) then
 local k = kindOf(p)
 local ri = k == "rare" and F.rareItemOf(p)
-if not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat")) then -- loot phases collect every allowed token, not only ones guessed to be drops
-out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil }
+local okTok = not F.isCollecting(p, k == "ability")
+okTok = okTok and not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat"))
+-- drop / reward phases: only rare drops, always-on reward items and unknown burst drops. Ability, attack and baby love tokens are ignored.
+do
+local now2 = os.clock()
+local fs = F.firstSeen[p]
+-- ability tokens wait until seen for a moment (texture loaded) so honey / treat / jelly cannot slip through unclassified
+if okTok and k == "ability" and (not fs or (texOf(p) == "" and now2 - fs < 1.5)) then okTok = false end
+-- ghost tokens (faded leftovers that never disappear)
+if okTok and fs and now2 - fs > 1 and p.Transparency > 0.4 then okTok = false end
+end
+if okTok and dropsOnly then okTok = (k == "rare") or (k == "other") or (k == "ability" and F.burst[p] == true) end
+if okTok then
+out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil, other = (k == "other") or nil }
 end
 end
 end
@@ -2713,9 +2829,11 @@ local function countToken() cfg.session.tokens = (cfg.session.tokens or 0) + 1 e
 -- stick to the token for a moment (it keeps moving) and fire the touch directly if the executor supports it
 function F.touchToken(p, abort, maxd)
 local t0 = os.clock()
+local y0 = p.Position.Y
 F.moving = (F.moving or 0) + 1
 local ok = pcall(function()
 while p.Parent and os.clock() - t0 < 0.7 do
+if p.Position.Y - y0 > 2.5 or F.isCollecting(p, true) then break end
 if not on() or (abort and abort()) then break end
 local _, hrp = parts()
 if not hrp then break end
@@ -2733,44 +2851,63 @@ F.moving = math.max(0, (F.moving or 1) - 1)
 setNoclip(false)
 return not p.Parent
 end
+F.fails = setmetatable({}, { __mode = "k" })
+function F.failBlock(p, secs, lim)
+F.fails[p] = (F.fails[p] or 0) + 1
+block(p, F.fails[p] >= lim and 600 or secs)
+end
 local function collect(tok, abort)
 local p = tok.part
 local _, hrp = parts()
 if not hrp then return false end
 if F.isBannedToken(p) then block(p, 600) return false end
-if tok.pos.Y - hrp.Position.Y > 80 then block(p, 60) return false end
--- during a loot phase (after a sprout / boss kill) and for rare drops, tween instead of walking
-local inLootPhase = os.clock() < (F.lootUntil or 0)
-local walkIt = tok.kind == "ability" and not inLootPhase and not isDrop(p, tok.kind) -- normal ability tokens are walked, everything else is tweened
-local isRare = tok.kind == "rare" or tok.rare
-local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 325, 30, 325)
+local isOther = tok.kind == "other"
+local isRare = tok.kind == "rare" or tok.rare ~= nil
+local isDropTok = isRare or isDrop(p, tok.kind)
+-- drops fall from high up; only skip tokens that are absurdly far above (rewards are followed live while we travel)
+if tok.pos.Y - hrp.Position.Y > (isDropTok and 250 or 80) then block(p, isDropTok and 4 or 60) return false end
+-- rare drops are tweened (fast); always-on reward items and normal ability tokens are walked
+local walkIt = isOther or (tok.kind == "ability" and not isDropTok)
+local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local fastArg = (not walkIt) and tweenSpd or false
 local moveMode = nil
+local function ab() return (not p.Parent) or F.isCollecting(p, tok.kind == "ability") or (abort and abort()) end
 if walkIt then
 moveMode = "walk"
+if isOther then
+F.walkOverride = F.OTHER_WALK
+else
 -- ability tokens: tween instead of walking when not within 10 studs of the field's height
 local z = zoneAt(tok.pos)
 local baseY = z and z.Position.Y or tok.pos.Y
 if math.abs(hrp.Position.Y - baseY) > 10 then moveMode = "tween" fastArg = tweenSpd end
+if moveMode == "walk" then F.walkOverride = math.clamp(tonumber(cfg.tokenWalkSpeed) or 75, 16, 120) end
 end
-if walkIt and moveMode == "walk" then F.walkOverride = math.clamp(tonumber(cfg.tokenWalkSpeed) or 75, 16, 120) end
-local okg, res = pcall(goTo, tok.pos, walkIt and 2 or 1.2, function() return (not p.Parent) or (abort and abort()) end, fastArg, moveMode, p)
+end
+local okg, res = pcall(goTo, tok.pos, walkIt and 2 or 1.2, ab, fastArg, moveMode, p)
 F.walkOverride = nil
 if not okg then error(res, 0) end
 if not p.Parent then countToken() return true end
 if res == "aborted" then return false end
+if isOther and res == "stuck" then
+-- walking got blocked (wall / ledge): finish with a short tween so the item is still collected
+local ok2, r2 = pcall(goTo, tok.pos, 1.2, ab, 150, "tween", p)
+if not ok2 then error(r2, 0) end
+if not p.Parent then countToken() return true end
+if r2 == "aborted" then return false end
+end
 if walkIt then
 task.wait(0.1)
 if not p.Parent then countToken() return true end
 if F.touchToken(p, abort, 6) then countToken() return true end
-block(p, 10)
+F.failBlock(p, isOther and 5 or 10, isOther and 4 or 2)
 return false
 end
 -- drop / reward / rare tween: no waiting here, the next target starts right away (goTo itself yields a frame,
 -- so the touch still registers). A token that is somehow still there is skipped for 2s and retried later.
 if not p.Parent then countToken() return true end
 if F.touchToken(p, abort) then countToken() return true end
-block(p, 2)
+F.failBlock(p, 2, 4)
 return false
 end
 local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly)
@@ -2781,7 +2918,7 @@ if not (t and t.part.Parent and not blockedNow(t.part)) then
 local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly)) do
 local d = (tk.pos - hrp.Position).Magnitude
-if tk.rare then d = d - 1e6 end
+if tk.rare then d = d - 1e6 elseif tk.other then d = d - 5e5 end
 if d < bd then best, bd = tk, d end
 end
 t = best
@@ -3133,8 +3270,23 @@ task.wait(0.15)
 end
 end
 end
+function F.windyDamageOk(p)
+local it = F.damageItemOf(p)
+return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Vicious Bee Impale")
+end
+function F.cocoDamageOk(p)
+local it = F.damageItemOf(p)
+return it ~= nil and (it[1] == "Rage" or it[1] == "Vicious Bee Impale")
+end
 local function combat(t)
 local m = t.m
+local isCoco, isTunnel = t.label == "Coconut Crab", t.label == "Tunnel Bear"
+-- Vicious Bee: no ability / attack tokens unless it is a Gifted one. Windy Bee: only Rage, Focus and Vicious Bee Impale, and only from level 7 up.
+local isVic, isWindy = t.kind == "vic", t.kind == "windy"
+local giftedVic = isVic and string.find(m.Name, "Gifted", 1, true) ~= nil
+local windyHigh = isWindy and (levelInfo(m)) >= 7
+local noAbility = (isVic and not giftedVic) or isWindy
+local dmgAllowed = not isTunnel and not (isVic and not giftedVic) and not (isWindy and not windyHigh)
 local root = rootOf(m)
 if not root then F.lock = nil return end
 F.lock = t
@@ -3194,10 +3346,11 @@ babyLoveRun(m, plat)
 did = true
 end
 end
-if cfg.damageTokens and r then
+-- Tunnel Bear: no attack tokens at all. Coconut Crab: only Rage and Vicious Bee Impale, and only close to the crab.
+if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
-for _, tk in ipairs(tokensNear(r.Position, 45, true, 50)) do
-if tk.kind == "damage" then
+for _, tk in ipairs(tokensNear(r.Position, isCoco and 30 or 45, true, 50)) do
+if tk.kind == "damage" and (not isCoco or F.cocoDamageOk(tk.part)) and (not isWindy or F.windyDamageOk(tk.part)) then
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
 end
@@ -3212,9 +3365,19 @@ end
 end
 if cfg.farmTokens and r then
 local best, bd = nil, 1e9
-for _, tk in ipairs(tokensNear(r.Position, 60, true, 50)) do
+-- Coconut Crab / Tunnel Bear: ability tokens are ignored; rare drops (fast tween section) are taken from anywhere nearby,
+-- other reward items only when they are close to the boss
+for _, tk in ipairs(tokensNear(r.Position, (isCoco or isTunnel) and 150 or 60, true, 50)) do
+local okTk = true
+if isCoco or isTunnel then
+if isCoco then okTk = tk.kind == "rare" else okTk = tk.kind == "rare" or tk.kind == "other" end
+elseif noAbility then
+okTk = tk.kind == "rare" or tk.kind == "other"
+end
+if okTk then
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
+end
 end
 if best then
 did = true
@@ -3274,7 +3437,7 @@ F.sprinkledAt = pos
 F.placeSprinklers(pos, gone)
 return true
 end
-if not sweep(pos, 48, true, gone) then task.wait(0.2) end
+if not sweep(pos, 48, true, gone, 30, true) then task.wait(0.2) end
 return true
 end
 local function lootPhase()
@@ -3556,9 +3719,28 @@ else
 tb.stage, tb.at = 1, os.clock()
 end
 elseif tb.stage == 1 then
-local left = math.max(0, (tonumber(cfg.gatherWait) or 8) - (os.clock() - tb.at))
-setAct("Tunnel Bear", string.format("waiting for bees to gather (%ds)", math.ceil(left)))
-if left <= 0 then tb.stage = 2 else task.wait(0.25) end
+local gw = tonumber(cfg.gatherWait) or 8
+local left = math.max(0, gw - (os.clock() - tb.at))
+-- also wait for a Baby Love token (collected at the converter) before spawning the bear; gives up after 40s extra
+local needBaby = cfg.babyLove and not tb.baby and os.clock() - tb.at < gw + 40
+if needBaby then
+local bt
+for _, tk in ipairs(tokensNear(cp, 80, false, 80)) do
+if tk.kind == "babylove" then bt = tk break end
+end
+if bt then
+setAct("Tunnel Bear", "collecting Baby Love")
+if collect(bt, appeared) then tb.baby = true end
+if flat(hrp.Position, cp) > 4 then goTo(cp, 3, appeared, nil, "tween") end
+return true
+end
+end
+if left <= 0 and not needBaby then
+tb.stage = 2
+else
+setAct("Tunnel Bear", left > 0 and string.format("waiting for bees to gather (%ds)", math.ceil(left)) or "waiting for a Baby Love")
+task.wait(0.25)
+end
 elseif tb.stage == 2 then
 local ent = F.landmark("tunnelEntrance", cp)
 local epos = ent and F.pivotOf(ent)
@@ -3695,7 +3877,7 @@ if not on() or F.pause or interrupt() then break end
 local _, hrp = parts()
 if not hrp then break end
 local best, bd
-for _, tk in ipairs(tokensNear(hrp.Position, 400, false, 150)) do
+for _, tk in ipairs(tokensNear(hrp.Position, 600, false, 200)) do
 if tk.rare then
 local d = (tk.pos - hrp.Position).Magnitude
 if not best or d < bd then best, bd = tk, d end
@@ -3708,6 +3890,107 @@ did = true
 end
 return did
 end
+-- always-on reward items (tickets, berries, seeds, pineapples): walk to the nearest one at 75 st/s, ability tokens are ignored meanwhile
+function F.othersPhase()
+local did = false
+for _ = 1, 60 do
+if not on() or F.pause or interrupt() then break end
+local _, hrp = parts()
+if not hrp then break end
+local best, bd
+for _, tk in ipairs(tokensNear(hrp.Position, 300, false, 150, true)) do
+if tk.other then
+local d = (tk.pos - hrp.Position).Magnitude
+if not best or d < bd then best, bd = tk, d end
+end
+end
+if not best then break end
+local it = F.otherItemOf(best.part)
+setAct("Reward item", it and it[1] or "item")
+collect(best, interrupt)
+did = true
+end
+return did
+end
+-- sprinkler tiers: 1 Basic (1 at once), 2 Silver Soakers (2), 3 Golden Gushers (3), 4 Diamond Drenchers (4), 5 Supreme Saturator (1)
+F.SPR_MAX = { 1, 2, 3, 4, 1 }
+F.SPR_NAMES = { { "supremesaturator", 5 }, { "diamonddrencher", 4 }, { "goldengusher", 3 }, { "silversoaker", 2 }, { "basicsprinkler", 1 } }
+-- best effort: ask the game for the player's stats and look for a sprinkler name; cached for 10 minutes. Returns tier 1-5 or false.
+function F.detectSprinkler()
+if F.sprTier ~= nil and os.clock() - (F.sprTierAt or 0) < 600 then return F.sprTier end
+F.sprTier, F.sprTierAt = false, os.clock()
+local ev = ReplicatedStorage:FindFirstChild("Events")
+local rf = ev and ev:FindFirstChild("RetrievePlayerStats")
+if not (rf and rf:IsA("RemoteFunction")) then return false end
+local done = false
+task.spawn(function()
+local ok, data = pcall(function() return rf:InvokeServer() end)
+if ok and type(data) == "table" then
+local best = 0
+local function walk(t, depth)
+for _, v in pairs(t) do
+if type(v) == "string" then
+local sq = squashName(v)
+for _, e in ipairs(F.SPR_NAMES) do
+if string.find(sq, e[1], 1, true) and e[2] > best then best = e[2] end
+end
+elseif type(v) == "table" and depth < 4 then
+walk(v, depth + 1)
+end
+end
+end
+pcall(walk, data, 0)
+if best > 0 then F.sprTier = best end
+end
+done = true
+end)
+local t0 = os.clock()
+while not done and os.clock() - t0 < 3 do task.wait(0.1) end
+return F.sprTier
+end
+-- stand perfectly still, jump, and fire the placement 80 ms before the top of the jump (right before falling back down).
+-- The apex time is worked out from the humanoid's real jump height / power and the world gravity before jumping, then the
+-- live vertical speed is used to fire at exactly the right moment. No walking happens until the sprinkler is placed.
+F.SPR_LEAD = 0.08
+function F.jumpPlace(cmd, name, abort)
+local _, hrp, hum = parts()
+if not (hrp and hum) then return false end
+hum:Move(Vector3.zero)
+hum:MoveTo(hrp.Position)
+local t0 = os.clock()
+while os.clock() - t0 < 0.6 do
+if not on() or abort() then return false end
+local v = hrp.AssemblyLinearVelocity
+if Vector3.new(v.X, 0, v.Z).Magnitude < 1 and hum.FloorMaterial ~= Enum.Material.Air then break end
+hum:MoveTo(hrp.Position)
+task.wait()
+end
+local g = workspace.Gravity
+local v0 = hum.UseJumpPower and hum.JumpPower or math.sqrt(2 * g * hum.JumpHeight)
+local tApex = v0 / g
+local fireAt = math.max(tApex - F.SPR_LEAD, 0.05)
+local thresh = g * F.SPR_LEAD
+hum.Jump = true
+pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+local tj = os.clock()
+local started = false
+while os.clock() - tj < tApex + 0.4 do
+RunService.Heartbeat:Wait()
+if not on() or abort() then return false end
+local e = os.clock() - tj
+local vy = hrp.AssemblyLinearVelocity.Y
+if vy > 1 then started = true end
+if started and vy <= thresh then break end
+if e >= fireAt + (started and 0.05 or 0.1) then break end
+end
+pcall(function() cmd:FireServer({ Name = name }) end)
+-- wait to land before anything else moves the character
+local t1 = os.clock()
+task.wait(0.15)
+while os.clock() - t1 < 1.5 and hum.FloorMaterial == Enum.Material.Air do task.wait(0.05) end
+task.wait(0.2)
+return true
+end
 function F.placeSprinklers(pos, abort)
 local ev = ReplicatedStorage:FindFirstChild("Events")
 local cmd = ev and ev:FindFirstChild("PlayerActivesCommand")
@@ -3716,17 +3999,25 @@ if not cmd or name == "" then
 F.sprinkNote = "PlayerActivesCommand remote or sprinkler name missing"
 return
 end
-local n = math.clamp(math.floor(tonumber(cfg.sprinklerCount) or 1), 1, 6)
-local OFF = { { 0, 0 }, { 10, 0 }, { -10, 0 }, { 0, 10 }, { 0, -10 }, { 10, 10 } }
+local tier = math.floor(tonumber(cfg.sprinklerTier) or 0)
+if tier < 1 or tier > 5 then tier = F.detectSprinkler() or 1 end
+local n = F.SPR_MAX[tier] or 1
+-- layout is built around the middle of the field the sprout is in
+local zone = zoneAt(pos)
+local center = zone and Vector3.new(zone.Position.X, pos.Y, zone.Position.Z) or pos
+local R = 10
+local OFF
+if n == 1 then OFF = { { 0, 0 } }
+elseif n == 2 then OFF = { { R, 0 }, { -R, 0 } }
+elseif n == 3 then OFF = { { 0, R }, { -R * 0.866, -R * 0.5 }, { R * 0.866, -R * 0.5 } }
+else OFF = { { R, 0 }, { -R, 0 }, { 0, R }, { 0, -R } } end
 for i = 1, n do
 if not on() or abort() then return end
 local o = OFF[i]
 setAct("Sprout", "placing sprinkler " .. i .. "/" .. n)
-goTo(groundBelow(pos + Vector3.new(o[1], 4, o[2])), 2, abort, nil, "walk")
-task.wait(0.3)
-pcall(function() cmd:FireServer({ Name = name }) end)
-F.sprinkNote = "fired '" .. name .. "' x" .. i
-task.wait(0.9)
+goTo(groundBelow(center + Vector3.new(o[1], 4, o[2])), 2, abort, nil, "walk")
+if not F.jumpPlace(cmd, name, abort) then return end
+F.sprinkNote = "fired '" .. name .. "' x" .. i .. " of " .. n .. " (tier " .. tostring(tier) .. ")"
 end
 end
 task.spawn(function()
@@ -3864,6 +4155,7 @@ if not hrp then return end
 local t = findTarget()
 if t then combat(t) return end
 if F.rarePhase() then return end
+if F.othersPhase() then return end
 if tunnelPhase() then return end
 if F.coconutPhase() then return end
 if F.kingPhase() then return end
@@ -5451,7 +5743,8 @@ local cSprSet = card(pSpr)
 addToggle(cSprSet, "Hop for sprouts", "hopSprouts")
 addStepper(cSprSet, "Loot wait (s)", "lootWait", 0, 120, 1)
 addToggle(cSprSet, "Auto place sprinklers", "sproutSprinklers")
-addStepper(cSprSet, "Sprinklers to place", "sprinklerCount", 1, 6, 1)
+addStepper(cSprSet, "Sprinkler tier (0 = auto)", "sprinklerTier", 0, 5, 1)
+addNote(cSprSet, "1 Basic = 1 sprinkler, 2 Silver Soakers = 2, 3 Golden Gushers = 3, 4 Diamond Drenchers = 4, 5 Supreme Saturator = 1. It always places the max for the tier. 0 tries to detect yours.", 56)
 addTextBox(cSprSet, "Sprinkler active name", "sprinklerName", "Sprinkler Builder")
 addToggle(cSprSet, "Auto swing tool", "sproutSwing")
 addToggle(cSprSet, "Skip Sticker sprouts", "skipSticker")
@@ -5770,7 +6063,7 @@ addSlider(cMove, "Ability token walk speed", "tokenWalkSpeed", 16, 120, nil, nil
 addToggle(cMove, "Dodge mobs (walk out + jump)", "mobDodge")
 addSlider(cMove, "Mob attack range", "mobDodgeRange", 8, 60, nil, nil, " st")
 addSlider(cMove, "Loot tween speed (sprout/boss drops)", "lootTweenSpeed", 30, 200, nil, nil, " st/s")
-addSlider(cMove, "Rare drop tween speed", "rareTweenSpeed", 30, 325, nil, nil, " st/s")
+addSlider(cMove, "Rare drop tween speed", "rareTweenSpeed", 30, 400, nil, nil, " st/s")
 addSlider(cMove, "Walk radius (tween when farther)", "walkRadius", 5, 120, nil, nil, " studs")
 local tokNote = addNote(cMove, "Press the button to see which tokens are around you and how they are classified.", 44)
 local ttb = addButton(cMove, "Test token detection", function()
@@ -5778,6 +6071,9 @@ tokNote.Text = RLY.F and RLY.F.tokenReport() or "farm module not ready"
 end)
 ttb.Size = UDim2.new(1, 0, 0, 32)
 RLY.F.lmNote = addNote(cMove, "Press to look for the boss landmarks (lair entrance, Tunnel Bear entrance, Instant Converter, Spirit Bear, fields) in this server.", 44)
+local banNote = addNote(cMove, "Stand next to a honey / treat / royal jelly token and press Ban nearest token so it is never collected again.", 44)
+addButton(cMove, "Ban nearest token", function() banNote.Text = RLY.F.banNearest() end).Size = UDim2.new(1, 0, 0, 32)
+addButton(cMove, "Clear banned tokens", function() banNote.Text = RLY.F.clearBans() end).Size = UDim2.new(1, 0, 0, 32)
 addButton(cMove, "Test boss landmarks", function()
 RLY.F.lmNote.Text = "scanning..."
 task.spawn(function() RLY.F.lmNote.Text = RLY.F.landmarkReport() end)
