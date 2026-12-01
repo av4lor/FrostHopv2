@@ -112,6 +112,7 @@ rareTweenSpeed = 400,
 allOnV1 = false,
 speedV2 = false,
 bannedTex = "",
+customRareTex = "",
 popups = true,
 rareOn = true,
 rareOpen = false,
@@ -1320,6 +1321,13 @@ function RLY.netText()
 if not (cfg.roleMain or cfg.roleAlt) then return "Disconnected" end
 if RLY.linkedLive() then return "Connected (live)" end
 if RLY.net.ok then return "Connected" end
+-- the other account is clearly there: it was seen recently (this is remembered across hops) or its same-PC file is fresh
+if (RLY.dbg.lc or 0) > 0 then return "Connected" end
+if cfg.roleAlt and RLY.mainSeen() then return "Connected" end
+local last = math.max(RLY.net.lastOk or 0, RLY.net.reach or 0)
+if last > 0 and os.time() - last <= 180 then return "Connected" end
+-- a fresh join or one or two failed requests is not a disconnect if the relay has worked before
+if last > 0 and (RLY.net.fails or 0) < 3 then return "Connected" end
 return "Disconnected"
 end
 function RLY.report(kind, detail)
@@ -1429,7 +1437,7 @@ local POLL_MAIN, POLL_ALT = 1, 90
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 RLY.members = S.members
 local RFILE = FOLDER .. "/relay_" .. lp.UserId .. ".json"
-local RST = { hb = 0, poll = 0, day = 0, n = 0, sig = "" }
+local RST = { hb = 0, poll = 0, day = 0, n = 0, sig = "", mainTs = 0, job = "" }
 do
 if canFile and isfile(RFILE) then
 local okR, d = pcall(function() return HttpService:JSONDecode(readfile(RFILE)) end)
@@ -1441,6 +1449,9 @@ local ago = os.time() - RST.hb
 if ago >= 0 and ago < 86400 then S.lastHb = os.clock() - ago end
 local pago = os.time() - RST.poll
 if pago >= 0 and pago < 3600 and not cfg.roleMain then S.lastPoll = os.clock() - pago end
+-- the last good relay contact survives a server hop, so a fresh join does not flash Disconnected
+RLY.net.lastOk = math.max(RST.hb or 0, RST.poll or 0)
+if cfg.roleAlt and RST.mainTs > 0 then RLY.mainTs, RLY.mainJob = RST.mainTs, RST.job ~= "" and RST.job or nil end
 end
 local function saveR() if canFile then pcall(writefile, RFILE, HttpService:JSONEncode(RST)) end end
 local function isNtfy()
@@ -1541,6 +1552,7 @@ end
 if best then
 RLY.mainJob = best.job
 RLY.mainTs = now - math.max(0, sn - best.t)
+if RLY.mainTs > RST.mainTs + 5 or RST.job ~= best.job then RST.mainTs, RST.job = RLY.mainTs, best.job saveR() end
 end
 elseif cfg.roleMain then
 local states = {}
@@ -1570,7 +1582,7 @@ end
 end
 local function result(code)
 if code == 0 then RLY.net.text = "Relay unreachable" return "fail" end
-if code == 429 then RLY.net.text = "Relay busy" return "limited" end
+if code == 429 then RLY.net.reach = os.time() RLY.net.text = "Relay busy" return "limited" end
 if code < 200 or code >= 300 then RLY.net.text = "Relay error " .. tostring(code) return "fail" end
 return "ok"
 end
@@ -1654,10 +1666,10 @@ local hbEvery, capNow = RLY.tune()
 -- (the saved "last heartbeat" time used to survive these changes, so the other account could not see us for ~14 min)
 local cfgSig = (cfg.roleMain and "main|" or "alt|") .. topic .. "|" .. base
 if RST.sig ~= cfgSig then
+if RST.sig ~= "" then RLY.mainJob, RLY.mainTs, RST.mainTs, RST.job = nil, 0, 0, "" end
 RST.sig = cfgSig
 S.last, S.lastPoll = nil, -1e9
 for k in pairs(S.members) do S.members[k] = nil end
-RLY.mainJob, RLY.mainTs = nil, 0
 RLY.kick = true
 S.t0 = clk
 saveR()
@@ -1707,7 +1719,15 @@ else
 if RLY.kick or clk - S.lastHb >= hbNow * S.pace then
 RLY.kick = false
 local r = publishNow(base, topic)
-if r ~= "ok" then RLY.kick = (RLY.myFind ~= nil) RLY.net.ok = false return r end
+if r ~= "ok" then
+RLY.kick = (RLY.myFind ~= nil)
+if clk - S.lastPoll >= pollAlt * S.pace then
+S.lastPoll = clk
+if readNow(base, topic) == "ok" then RLY.net.lastOk = os.time() end
+end
+RLY.net.ok = false
+return r
+end
 S.lastHb = clk
 end
 if clk - S.lastPoll >= pollAlt * S.pace then
@@ -1856,10 +1876,12 @@ local okC, res = pcall(RLY.sync)
 if not okC then res = "fail" end
 if res == "ok" or res == "idle" then
 fails = 0
+RLY.net.fails = 0
 S.okRuns = S.okRuns + 1
 if S.okRuns >= (cfg.roleMain and 150 or 30) and S.pace > 1 then S.pace = math.max(1, S.pace - 0.25) S.okRuns = 0 end
 else
 fails = fails + 1
+RLY.net.fails = fails
 S.okRuns = 0
 if res == "limited" then S.pace = math.min(4, S.pace + 0.5) end
 delay = math.min(cfg.roleMain and 5 or 30, 2 ^ math.min(fails, 5)) + RLY.rng:NextNumber()
@@ -2222,6 +2244,10 @@ elseif was[key] then
 goneAt[key] = now
 end
 was[key] = r[key] ~= nil and r[key] ~= false
+if goneAt[key] == now and RLY.F then
+local secs = ({ vic = math.max(cfg.vicDelay or 0, 8), windy = cfg.windyWait, spr = cfg.lootWait, mondo = cfg.mondoWait, boss = cfg.bossWait })[key]
+RLY.F.lockAbility(secs)
+end
 end
 if r.vic or r.windy or r.spr or r.mondo or r.boss then
 local parts = {}
@@ -2252,6 +2278,7 @@ if saw.spr then wait = math.max(wait, cfg.lootWait) end
 if saw.mondo then wait = math.max(wait, cfg.mondoWait) end
 if saw.boss then wait = math.max(wait, cfg.bossWait) end
 local remain = (lastGone + wait) - now
+if RLY.F and lastGone > 0 then RLY.F.lockAbility(math.max(remain, 0) + 1) end
 if remain <= 0 then
 setStatus("Done, hopping")
 hop()
@@ -2294,7 +2321,7 @@ do
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}, { __mode = "k" }), lootUntil = 0, lootCenter = nil, lootSkip = false,
-planters = 0, platform = nil, excursion = false, lock = nil, tok = nil, planterNote = "", killed = setmetatable({}, { __mode = "k" }), staged = setmetatable({}, { __mode = "k" }), texCache = setmetatable({}, { __mode = "k" }), abilityTex = {}, lastLearn = 0 }
+planters = 0, platform = nil, excursion = false, lock = nil, tok = nil, planterNote = "", killed = setmetatable({}, { __mode = "k" }), staged = setmetatable({}, { __mode = "k" }), texCache = setmetatable({}, { __mode = "k" }) }
 RLY.F = F
 local function parts()
 local c = lp.Character
@@ -2352,6 +2379,24 @@ elseif F.lastWS then
 restoreWalk()
 end
 end)
+-- safety: your own character always stays visible (the camera fades it when it gets pushed inside you while tweening through things)
+do
+local list, forChar, at = {}, nil, 0
+pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
+RunService:BindToRenderStep("FrostHopShowSelf", Enum.RenderPriority.Last.Value, function()
+local c = lp.Character
+if not c or shuttingDown then return end
+if c ~= forChar or os.clock() - at > 1 then
+list, forChar, at = {}, c, os.clock()
+for _, d in ipairs(c:GetDescendants()) do
+if d:IsA("BasePart") or d:IsA("Decal") then list[#list + 1] = d end
+end
+end
+for _, d in ipairs(list) do
+if d.LocalTransparencyModifier ~= 0 then d.LocalTransparencyModifier = 0 end
+end
+end)
+end
 local ncParts = nil
 local function setNoclip(on)
 if on then
@@ -2394,13 +2439,18 @@ local limit = os.clock() + math.max(6, d0 / speed * 1.8 + d0 / 12 + 4)
 local mark, markT, stuck = hrp0.Position, os.clock(), 0
 local targetZone = zoneAt(pos)
 local tvel = nil
+local lowY = nil
 while true do
 if not on() or (abort and abort()) then return "aborted" end
 if F.dodging then task.wait(0.1) return "aborted" end
 local _, hrp, hum = parts()
 if not hrp then return "aborted" end
 -- follow the token live: dropped tokens fall and bob, so the spot seen when it was scanned goes stale
-if track and track.Parent then pos = track.Position end
+if track and track.Parent then
+local tp = track.Position
+lowY = math.min(lowY or tp.Y, tp.Y)
+pos = Vector3.new(tp.X, lowY, tp.Z)
+end
 local d = flat(hrp.Position, pos)
 if d <= stop and math.abs(hrp.Position.Y - pos.Y) < 14 then return "ok" end
 if os.clock() > limit then return "stuck" end
@@ -2490,6 +2540,8 @@ F.otherCache = setmetatable({}, { __mode = "k" })
 function F.otherItemOf(p)
 local c = F.otherCache[p]
 if c ~= nil then return c or nil end
+local byId = F.itemById(p, F.OTHER_ITEMS)
+if byId then F.otherCache[p] = byId return byId end
 local pool = { squashName(p.Name) }
 for _, v in pairs(p:GetAttributes()) do
 if type(v) == "string" then pool[#pool + 1] = squashName(v) end
@@ -2507,12 +2559,89 @@ end
 if F.texCache[p] then F.otherCache[p] = best or false end
 return best
 end
+local function texOf(p)
+local c = F.texCache[p]
+if c ~= nil then return c end
+local t = {}
+if p:IsA("MeshPart") then t[#t + 1] = tostring(p.TextureID) end
+for _, ch in ipairs(p:GetDescendants()) do
+if ch:IsA("Decal") or ch:IsA("Texture") then t[#t + 1] = tostring(ch.Texture)
+elseif ch:IsA("ImageLabel") then t[#t + 1] = tostring(ch.Image)
+elseif ch:IsA("MeshPart") then t[#t + 1] = tostring(ch.TextureID) end
+end
+local k = table.concat(t, " ")
+if k ~= "" then F.texCache[p] = k end
+return k
+end
+-- Tokens in the game are usually all named the same, so the picture (asset id) on them is what identifies the item.
+-- Sources: a few known ids, the game's own item list (EggTypes) and tokens you mark with the button in Settings.
+F.idItem = {}
+F.gameIds = 0
+function F.resetTokenCaches()
+for _, k in ipairs({ "rareCache", "otherCache", "kindCache", "banCache", "damageCache" }) do
+if F[k] then for p in pairs(F[k]) do F[k][p] = nil end end
+end
+end
+F.MARKED = { "Marked token", "rareOn" }
+function F.loadTokenIds()
+local function key(x) return (string.gsub(string.lower(tostring(x)), "[^%w]", "")) end
+local byName = {}
+for _, it in ipairs(F.RARE_ITEMS) do byName[key(it[1])] = it end
+for _, it in ipairs(F.OTHER_ITEMS) do byName[key(it[1])] = it end
+for _, n in ipairs({ "Silver", "Gold", "Diamond", "Star", "Mythic" }) do byName[key(n)] = byName[key(n .. "Egg")] end
+for _, n in ipairs({ "Silver", "Gold", "Diamond", "Mythic" }) do byName[key("Gifted" .. n)] = byName[key("Gifted" .. n .. "Egg")] end
+local known = {
+["2495936060"] = "Blue Extract", ["2495935291"] = "Red Extract", ["2545746569"] = "Oil", ["2584584968"] = "Enzymes",
+["2504978518"] = "Glue", ["2542899798"] = "Glitter", ["3835877932"] = "Tropical Drink",
+}
+for id, n in pairs(known) do F.idItem[id] = byName[key(n)] end
+for id in string.gmatch(tostring(cfg.customRareTex or ""), "%d%d%d%d%d+") do F.idItem[id] = F.MARKED end
+task.spawn(function()
+pcall(function()
+local mod = ReplicatedStorage:WaitForChild("EggTypes", 15)
+local lib = require(mod)
+local types = lib.GetTypes()
+for name, def in pairs(types) do
+if type(def) == "table" then
+local it = byName[key(name)] or (def.DisplayName and byName[key(def.DisplayName)]) or (def.Name and byName[key(def.Name)])
+if it then
+for field, v in pairs(def) do
+local f = string.lower(tostring(field))
+if (string.find(f, "icon", 1, true) or string.find(f, "image", 1, true) or string.find(f, "texture", 1, true) or string.find(f, "decal", 1, true)) and (type(v) == "string" or type(v) == "number") then
+local id = string.match(tostring(v), "%d%d%d%d%d+")
+if id and id ~= "1472135114" and id ~= "2028453802" and F.idItem[id] ~= F.MARKED then
+F.idItem[id] = it
+F.gameIds = F.gameIds + 1
+end
+end
+end
+end
+end
+end
+end)
+F.resetTokenCaches()
+end)
+end
+function F.itemById(p, list)
+for id in string.gmatch(texOf(p), "%d%d%d%d%d+") do
+local it = F.idItem[id]
+if it then
+if it == F.MARKED then if list == F.RARE_ITEMS then return it end
+else
+for _, x in ipairs(list) do if x == it then return it end end
+end
+end
+end
+return nil
+end
 F.rareCache = setmetatable({}, { __mode = "k" })
 -- names from the part itself, its string attributes and its descendants; the longest item name that matches wins
 -- ("Gifted Silver Egg" beats "Silver Egg"); short names (Oil, Glue) must match the whole name
 function F.rareItemOf(p)
 local c = F.rareCache[p]
 if c ~= nil then return c or nil end
+local byId = F.itemById(p, F.RARE_ITEMS)
+if byId then F.rareCache[p] = byId return byId end
 local pool = { squashName(p.Name) }
 for _, v in pairs(p:GetAttributes()) do
 if type(v) == "string" then pool[#pool + 1] = squashName(v) end
@@ -2583,20 +2712,7 @@ end
 end
 return nil
 end
-local function texOf(p)
-local c = F.texCache[p]
-if c ~= nil then return c end
-local t = {}
-if p:IsA("MeshPart") then t[#t + 1] = tostring(p.TextureID) end
-for _, ch in ipairs(p:GetDescendants()) do
-if ch:IsA("Decal") or ch:IsA("Texture") then t[#t + 1] = tostring(ch.Texture)
-elseif ch:IsA("ImageLabel") then t[#t + 1] = tostring(ch.Image)
-elseif ch:IsA("MeshPart") then t[#t + 1] = tostring(ch.TextureID) end
-end
-local k = table.concat(t, " ")
-if k ~= "" then F.texCache[p] = k end
-return k
-end
+F.loadTokenIds()
 -- a token is rare only if it is one of the whitelisted rare reward items in F.RARE_ITEMS
 local function isRareToken(p)
 return F.rareItemOf(p) ~= nil
@@ -2635,12 +2751,9 @@ end
 if tex ~= "" then F.kindCache[p] = k end
 return k
 end
--- a drop is a rare token, or a token with an unknown texture that burst out right after a boss / sprout died.
--- ability, honey, treat and baby love tokens are never drops.
+-- a drop is a rare token. Ability, attack, honey, treat and baby love tokens are never drops.
 local function isDrop(p, k)
-if k == "rare" then return true end
-if k ~= "ability" then return false end
-return F.burst[p] == true and not F.isBannedToken(p)
+return k == "rare"
 end
 -- a token that was just picked up plays a collect animation (floats up, shrinks / fades). Never follow it: track the lowest
 -- height, biggest size and lowest transparency each token had and flag it once it rises, shrinks or fades.
@@ -2654,8 +2767,8 @@ if t.flag then return true end
 if y < t.y then t.y = y end
 if sz > t.sz then t.sz = sz end
 if tr < t.tr then t.tr = tr end
-if (checkRise and y - t.y > 4) or sz < t.sz * 0.6 or tr - t.tr > 0.3 then t.flag = true return true end
-return false
+if sz < t.sz * 0.6 or tr - t.tr > 0.3 then t.flag = true return true end
+return y - t.y > 3
 end)
 return ok and res or false
 end
@@ -2664,29 +2777,20 @@ if c:IsA("BasePart") then return c end
 if c:IsA("Model") then return c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart", true) end
 return nil
 end
-F.firstSeen, F.judged, F.burst = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
-F.wins = {}
-function F.openWin(pos) F.wins[#F.wins + 1] = { t0 = os.clock(), pos = pos } end
--- every token is judged once, a second after it first shows up: if it appeared inside a kill / sprout-end window
--- near that spot and its texture was never seen on a normal token, it is a drop; otherwise its texture is learned as normal
-function F.judgeToken(p)
-if kindOf(p) ~= "ability" or F.isBannedToken(p) then F.judged[p] = true return end
-local tex = texOf(p)
-if tex == "" then return end
-F.judged[p] = true
-local fs = F.firstSeen[p]
-for _, w in ipairs(F.wins) do
-if fs >= w.t0 - 1.5 and fs <= w.t0 + 10 and flat(p.Position, w.pos) <= 70 then
-if not F.abilityTex[tex] then F.burst[p] = true end
-return
-end
-end
-F.abilityTex[tex] = true
+F.firstSeen = setmetatable({}, { __mode = "k" })
+-- Ability lock: from the moment a sprout is destroyed or a boss dies until the loot-before-hop timer ends (and then all the way
+-- through the server hop) nothing except rare drops and reward items may be collected.
+F.lockUntil = 0
+function F.lockAbility(secs) F.lockUntil = math.max(F.lockUntil, os.clock() + (tonumber(secs) or 0)) end
+function F.abilityLocked()
+if hopping then return true end
+if F.lock then return false end -- actively fighting another live target, the hop timer is not running
+return os.clock() < F.lockUntil
 end
 task.spawn(function()
 local lastSprout, missing = nil, 0
 while not shuttingDown do
-task.wait(0.2)
+task.wait(0.1)
 if on() then
 pcall(function()
 local now = os.clock()
@@ -2694,27 +2798,19 @@ local fn = genv.__FH_sproutPos
 if fn then
 local sp = fn()
 if sp then
+if lastSprout and flat(sp, lastSprout) > 30 then F.lockAbility(cfg.lootWait or 20) end
 lastSprout, missing = sp, 0
 elseif lastSprout then
 missing = missing + 1
-if missing >= 2 then F.openWin(lastSprout) lastSprout, missing = nil, 0 end
+F.lockAbility(0.5)
+if missing >= 2 then F.lockAbility(cfg.lootWait or 20) lastSprout, missing = nil, 0 end
 end
-end
-for i = #F.wins, 1, -1 do
-if now - F.wins[i].t0 > 90 then table.remove(F.wins, i) end
 end
 local folder = workspace:FindFirstChild("Collectibles")
 if not folder then return end
 for _, c in ipairs(folder:GetChildren()) do
 local p = tokenPart(c)
-if p then
-local fs = F.firstSeen[p]
-if not fs then
-F.firstSeen[p] = now
-elseif not F.judged[p] and now - fs >= 1 and mine(p) then
-F.judgeToken(p)
-end
-end
+if p and not F.firstSeen[p] then F.firstSeen[p] = now end
 end
 end)
 end
@@ -2787,6 +2883,41 @@ F.banCache = setmetatable({}, { __mode = "k" })
 saveCfg()
 return "banned texture " .. table.concat(added, ", ")
 end
+function F.markNearestRare()
+local _, hrp = parts()
+if not hrp then return "no character" end
+local folder = workspace:FindFirstChild("Collectibles")
+if not folder then return "no Collectibles folder in this server" end
+local best, bd
+for _, c in ipairs(folder:GetChildren()) do
+local p = tokenPart(c)
+if p and p.Parent then
+local d = (p.Position - hrp.Position).Magnitude
+if d <= 40 and (not best or d < bd) then best, bd = p, d end
+end
+end
+if not best then return "no token within 40 studs" end
+local added = {}
+for id in string.gmatch(texOf(best), "%d%d%d%d%d+") do
+if F.idItem[id] ~= F.MARKED then
+F.idItem[id] = F.MARKED
+F.banTex[id] = nil
+added[#added + 1] = id
+end
+end
+if #added == 0 then return "nothing new to mark" end
+cfg.customRareTex = (cfg.customRareTex ~= "" and (cfg.customRareTex .. ",") or "") .. table.concat(added, ",")
+F.resetTokenCaches()
+saveCfg()
+return "marked as rare: " .. table.concat(added, ", ")
+end
+function F.clearMarks()
+cfg.customRareTex = ""
+for id, it in pairs(F.idItem) do if it == F.MARKED then F.idItem[id] = nil end end
+F.resetTokenCaches()
+saveCfg()
+return "marked list cleared"
+end
 function F.clearBans()
 cfg.bannedTex = ""
 for k in pairs(F.banTex) do F.banTex[k] = nil end
@@ -2813,10 +2944,8 @@ local now2 = os.clock()
 local fs = F.firstSeen[p]
 -- ability tokens wait until seen for a moment (texture loaded) so honey / treat / jelly cannot slip through unclassified
 if okTok and k == "ability" and (not fs or (texOf(p) == "" and now2 - fs < 1.5)) then okTok = false end
--- ghost tokens (faded leftovers that never disappear)
-if okTok and fs and now2 - fs > 1 and p.Transparency > 0.4 then okTok = false end
 end
-if okTok and dropsOnly then okTok = (k == "rare") or (k == "other") or (k == "ability" and F.burst[p] == true) end
+if okTok and (dropsOnly or F.abilityLocked()) then okTok = (k == "rare") or (k == "other") end
 if okTok then
 out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil, other = (k == "other") or nil }
 end
@@ -2827,7 +2956,7 @@ return out
 end
 local function countToken() cfg.session.tokens = (cfg.session.tokens or 0) + 1 end
 -- stick to the token for a moment (it keeps moving) and fire the touch directly if the executor supports it
-function F.touchToken(p, abort, maxd)
+function F.touchToken(p, abort, maxd, walk)
 local t0 = os.clock()
 local y0 = p.Position.Y
 F.moving = (F.moving or 0) + 1
@@ -2839,10 +2968,16 @@ local _, hrp = parts()
 if not hrp then break end
 local tp = p.Position
 if (hrp.Position - tp).Magnitude > (maxd or 40) then break end
+if walk then
+local _, _, hum = parts()
+if hum then hum:MoveTo(tp) end
+else
 -- noclip + sit slightly above the token so the legs are never pushed into the floor (that glitches / flings the character)
 setNoclip(true)
-hrp.CFrame = CFrame.new(tp + Vector3.new(0, 1, 0)) * (hrp.CFrame - hrp.CFrame.Position)
+local ty = math.min(tp.Y, y0)
+hrp.CFrame = CFrame.new(tp.X, ty + 1, tp.Z) * (hrp.CFrame - hrp.CFrame.Position)
 hrp.AssemblyLinearVelocity = Vector3.zero
+end
 if firetouchinterest then pcall(function() firetouchinterest(hrp, p, 0) firetouchinterest(hrp, p, 1) end) end
 RunService.Heartbeat:Wait()
 end
@@ -2863,50 +2998,52 @@ if not hrp then return false end
 if F.isBannedToken(p) then block(p, 600) return false end
 local isOther = tok.kind == "other"
 local isRare = tok.kind == "rare" or tok.rare ~= nil
-local isDropTok = isRare or isDrop(p, tok.kind)
+local isDropTok = isRare
 -- drops fall from high up; only skip tokens that are absurdly far above (rewards are followed live while we travel)
 if tok.pos.Y - hrp.Position.Y > (isDropTok and 250 or 80) then block(p, isDropTok and 4 or 60) return false end
--- rare drops are tweened (fast); always-on reward items and normal ability tokens are walked
-local walkIt = isOther or (tok.kind == "ability" and not isDropTok)
+-- during the loot-before-hop timer only rare drops and reward items may be touched
+local protected = isRare or isOther
+if not protected and F.abilityLocked() then return false end
+-- ONLY rare drops (and baby love) are tweened to. Ability tokens and reward items are always walked to.
+-- (attack tokens are tweened only while standing on a boss platform, walking would drop you under the boss)
+local walkIt = not (isRare or tok.kind == "babylove" or (tok.kind == "damage" and F.platform ~= nil))
 local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local fastArg = (not walkIt) and tweenSpd or false
-local moveMode = nil
-local function ab() return (not p.Parent) or F.isCollecting(p, tok.kind == "ability") or (abort and abort()) end
-if walkIt then
-moveMode = "walk"
-if isOther then
-F.walkOverride = F.OTHER_WALK
-else
--- ability tokens: tween instead of walking when not within 10 studs of the field's height
-local z = zoneAt(tok.pos)
-local baseY = z and z.Position.Y or tok.pos.Y
-if math.abs(hrp.Position.Y - baseY) > 10 then moveMode = "tween" fastArg = tweenSpd end
-if moveMode == "walk" then F.walkOverride = math.clamp(tonumber(cfg.tokenWalkSpeed) or 75, 16, 120) end
+local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
+local function halt()
+local _, r, hum = parts()
+if r and hum and not F.dodging then hum:MoveTo(r.Position) end
 end
-end
-local okg, res = pcall(goTo, tok.pos, walkIt and 2 or 1.2, ab, fastArg, moveMode, p)
+if walkIt then F.walkOverride = isOther and F.OTHER_WALK or math.clamp(tonumber(cfg.tokenWalkSpeed) or 75, 16, 120) end
+local okg, res = pcall(goTo, tok.pos, walkIt and 2 or 1.2, ab, fastArg, walkIt and "walk" or nil, p)
 F.walkOverride = nil
 if not okg then error(res, 0) end
 if not p.Parent then countToken() return true end
-if res == "aborted" then return false end
+if res == "aborted" then
+if walkIt then halt() end
+if F.isCollecting(p) then countToken() block(p, 30) return true end
+return false
+end
 if isOther and res == "stuck" then
 -- walking got blocked (wall / ledge): finish with a short tween so the item is still collected
 local ok2, r2 = pcall(goTo, tok.pos, 1.2, ab, 150, "tween", p)
 if not ok2 then error(r2, 0) end
 if not p.Parent then countToken() return true end
 if r2 == "aborted" then return false end
+walkIt = false
 end
 if walkIt then
 task.wait(0.1)
 if not p.Parent then countToken() return true end
-if F.touchToken(p, abort, 6) then countToken() return true end
+local got = F.touchToken(p, ab, 6, true)
+halt()
+if got or F.isCollecting(p) then countToken() block(p, 30) return true end
 F.failBlock(p, isOther and 5 or 10, isOther and 4 or 2)
 return false
 end
 -- drop / reward / rare tween: no waiting here, the next target starts right away (goTo itself yields a frame,
 -- so the touch still registers). A token that is somehow still there is skipped for 2s and retried later.
-if not p.Parent then countToken() return true end
-if F.touchToken(p, abort) then countToken() return true end
+if F.touchToken(p, abort) or F.isCollecting(p) then countToken() block(p, 30) return true end
 F.failBlock(p, 2, 4)
 return false
 end
@@ -3103,10 +3240,10 @@ local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly)
 if got then
 F.lootUntil = math.max(F.lootUntil, os.clock() + 4)
 elseif not tried then
-if flat(hrp.Position, center) > 12 then
-goTo(groundBelow(center + Vector3.new(0, 4, 0)), 8, interrupt)
+if not F.abilityLocked() and flat(hrp.Position, center) > 40 then
+goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
 else
-task.wait(0.25)
+task.wait(0.1)
 end
 end
 end
@@ -3396,7 +3533,7 @@ removePlatform()
 F.lock = nil
 if monsterDead(m) and on() then
 F.killed[m] = true
-F.openWin(lastPos)
+F.lockAbility(lootWaitFor(t.kind))
 if os.clock() - started > 2 then
 cfg.session.kills = (cfg.session.kills or 0) + 1
 cfg.stats.kills = (cfg.stats.kills or 0) + 1
@@ -3411,6 +3548,14 @@ if cfg.farmTokens then lootAround(groundBelow(lastPos), lootWaitFor(t.kind), fal
 end
 end
 
+function F.inZone(zone, p, y)
+if zone then
+local rel = zone.CFrame:PointToObjectSpace(p)
+local hx, hz = math.max(zone.Size.X / 2 - 4, 0), math.max(zone.Size.Z / 2 - 4, 0)
+p = zone.CFrame:PointToWorldSpace(Vector3.new(math.clamp(rel.X, -hx, hx), rel.Y, math.clamp(rel.Z, -hz, hz)))
+end
+return Vector3.new(p.X, y, p.Z)
+end
 local function sproutPhase()
 local fn = genv.__FH_sproutPos
 if not (cfg.hopSprouts and fn) then return false end
@@ -3420,24 +3565,44 @@ if not pos then F.sprinkledAt = nil return false end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Sprouts"
-F.swingUntil = os.clock() + 1.5
 setAct("Sprout", tostring(name) .. " @ " .. nearestField(pos))
 local function gone() local p2 = fn() return p2 == nil end
 F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + (cfg.lootWait or 20), false
-if flat(hrp.Position, pos) > 8 then
--- always tween to the sprout unless already inside its field (up to 10 studs above the field still counts as inside)
 local zone = zoneAt(pos)
-local inField = zone ~= nil and zoneAt(hrp.Position) == zone and (hrp.Position.Y - zone.Position.Y) <= 10
-local res = goTo(groundBelow(pos + Vector3.new(0, 4, 0)), 5, gone, nil, (not inField) and "tween" or nil)
-if res == "stuck" then F.sproutBlock = os.clock() + 20 end
+-- inside the sprout's field (up to 10 studs above it still counts). The sprout itself is solid, so aim beside it, never at its centre.
+local inField = zone == nil or (zoneAt(hrp.Position) == zone and (hrp.Position.Y - zone.Position.Y) <= 10)
+if not inField or flat(hrp.Position, pos) > 45 then
+local dir = Vector3.new(hrp.Position.X - pos.X, 0, hrp.Position.Z - pos.Z)
+dir = dir.Magnitude > 0.1 and dir.Unit or Vector3.new(1, 0, 0)
+local baseY = zone and zone.Position.Y or pos.Y
+local spot = F.inZone(zone, pos + dir * 18, baseY + 12)
+local res = goTo(groundBelow(spot), 5, gone, nil, "tween")
+if res == "stuck" then F.sproutBlock = os.clock() + 5 end
 return true
 end
 if cfg.sproutSprinklers and not (F.sprinkledAt and flat(F.sprinkledAt, pos) <= 25) then
-F.sprinkledAt = pos
-F.placeSprinklers(pos, gone)
+if F.placeSprinklers(pos, gone) then F.sprinkledAt = pos end
 return true
 end
-if not sweep(pos, 48, true, gone, 30, true) then task.wait(0.2) end
+if sweep(pos, 48, true, gone, 30, true) then return true end
+-- nothing to pick up: walk circles around the sprout, inside the field
+F.wander = (F.wander or 0) + 0.8
+local radius = (math.floor(F.wander / 6.3) % 2 == 0) and 16 or 24
+local spot = F.inZone(zone, pos + Vector3.new(math.cos(F.wander) * radius, 0, math.sin(F.wander) * radius), hrp.Position.Y)
+local checkAt, found = 0, false
+local res = goTo(spot, 4, function()
+if os.clock() >= checkAt then
+checkAt = os.clock() + 0.3
+found = interrupt()
+if not found then
+for _, tk in ipairs(tokensNear(pos, 48, true, 30, true)) do
+if tk.rare or tk.other then found = true break end
+end
+end
+end
+return found or gone()
+end, nil, "walk")
+if res ~= "ok" then task.wait(0.1) end
 return true
 end
 local function lootPhase()
@@ -3649,6 +3814,7 @@ F.hiveNote = F.hiveNote == "no free hive yet, waiting" and "no free hive" or "co
 return false
 end
 function F.cleanup()
+pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
 if F.walkConn then pcall(function() F.walkConn:Disconnect() end) F.walkConn = nil end
 setNoclip(false)
 removePlatform()
@@ -3662,8 +3828,6 @@ if not folder then return "workspace.Collectibles NOT FOUND" end
 local n = { ability = 0, honey = 0, treat = 0, rare = 0, babylove = 0, damage = 0 }
 for _, tk in ipairs(tokensNear(hrp.Position, 60, false, 60)) do n[tk.kind] = n[tk.kind] + 1 end
 local drops = #tokensNear(hrp.Position, 60, false, 60, true)
-local learned = 0
-for _ in pairs(F.abilityTex) do learned = learned + 1 end
 local ids, order = {}, {}
 for _, tk in ipairs(tokensNear(hrp.Position, 120, false, 80)) do
 local id = string.match(texOf(tk.part), "%d+") or "none"
@@ -3687,7 +3851,7 @@ end
 local dump = table.concat(lines, "\n")
 print("[FrostHop] token textures nearby:\n" .. dump)
 if canFile then pcall(writefile, FOLDER .. "/tokens_seen.txt", dump) end
-return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, %d baby love, %d attack | %d count as drops | %d ability textures learned (%d parts in Collectibles) | texture IDs printed and saved to FrostHop/tokens_seen.txt", n.ability, n.honey, n.treat, n.rare, n.babylove, n.damage, drops, learned, #folder:GetChildren())
+return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, %d baby love, %d attack | %d count as drops | %d item pictures read from the game (%d parts in Collectibles) | texture IDs printed and saved to FrostHop/tokens_seen.txt", n.ability, n.honey, n.treat, n.rare, n.babylove, n.damage, drops, F.gameIds, #folder:GetChildren())
 end
 -- Tunnel Bear: tween on top of the Instant Converter, wait for the bees, tween into the object named "Tunnel Bear Entrance",
 -- then wait for the boss to actually exist before fighting. If that object is not in the server the chute step is skipped and said so.
@@ -3997,57 +4161,47 @@ local cmd = ev and ev:FindFirstChild("PlayerActivesCommand")
 local name = tostring(cfg.sprinklerName or "")
 if not cmd or name == "" then
 F.sprinkNote = "PlayerActivesCommand remote or sprinkler name missing"
-return
+return true
 end
 local tier = math.floor(tonumber(cfg.sprinklerTier) or 0)
 if tier < 1 or tier > 5 then tier = F.detectSprinkler() or 1 end
 local n = F.SPR_MAX[tier] or 1
--- layout is built around the middle of the field the sprout is in
+-- layout is built around the sprout (the sprout is solid, so nothing is placed at its centre)
 local zone = zoneAt(pos)
-local center = zone and Vector3.new(zone.Position.X, pos.Y, zone.Position.Z) or pos
-local R = 10
+local R = 14
 local OFF
-if n == 1 then OFF = { { 0, 0 } }
+if n == 1 then OFF = { { R, 0 } }
 elseif n == 2 then OFF = { { R, 0 }, { -R, 0 } }
 elseif n == 3 then OFF = { { 0, R }, { -R * 0.866, -R * 0.5 }, { R * 0.866, -R * 0.5 } }
-else OFF = { { R, 0 }, { -R, 0 }, { 0, R }, { 0, -R } } end
+else OFF = { { R, 0 }, { 0, R }, { -R, 0 }, { 0, -R } } end
 for i = 1, n do
-if not on() or abort() then return end
+if not on() or abort() then return false end
+local _, hrp = parts()
+if not hrp then return false end
 local o = OFF[i]
 setAct("Sprout", "placing sprinkler " .. i .. "/" .. n)
-goTo(groundBelow(center + Vector3.new(o[1], 4, o[2])), 2, abort, nil, "walk")
-if not F.jumpPlace(cmd, name, abort) then return end
+local res = goTo(F.inZone(zone, pos + Vector3.new(o[1], 0, o[2]), hrp.Position.Y), 3, abort, nil, "walk")
+if res == "aborted" then return false end
+if not F.jumpPlace(cmd, name, abort) then return false end
 F.sprinkNote = "fired '" .. name .. "' x" .. i .. " of " .. n .. " (tier " .. tostring(tier) .. ")"
 end
+return true
 end
+-- auto swing: whenever a sprout is up and you are next to it, fire the game's collect remote and activate the held tool
 task.spawn(function()
 while not shuttingDown do
-task.wait(0.25)
-if on() and cfg.sproutSwing and F.swingUntil and os.clock() < F.swingUntil then
+task.wait(0.15)
+if on() and cfg.sproutSwing and cfg.hopSprouts then
 pcall(function()
-local c = lp.Character
-local hum = c and c:FindFirstChildOfClass("Humanoid")
-if not hum then return end
-local bp = lp:FindFirstChildOfClass("Backpack")
-local function isSwing(t) return t:IsA("Tool") and string.find(string.lower(t.Name), "swing", 1, true) ~= nil end
-local tool = nil
-for _, t in ipairs(c:GetChildren()) do if isSwing(t) then tool = t break end end
-if not tool and bp then
-for _, t in ipairs(bp:GetChildren()) do if isSwing(t) then tool = t break end end
-end
-if tool and tool.Parent ~= c then
-hum:EquipTool(tool)
-return
-end
-if not tool then
-tool = c:FindFirstChildOfClass("Tool")
-if not tool then
-local t2 = bp and bp:FindFirstChildOfClass("Tool")
-if t2 then hum:EquipTool(t2) end
-return
-end
-end
-tool:Activate()
+local fn = genv.__FH_sproutPos
+local pos = fn and fn()
+local c, hrp = parts()
+if not (pos and c and flat(hrp.Position, pos) <= 60) then return end
+local ev = ReplicatedStorage:FindFirstChild("Events")
+local remote = ev and ev:FindFirstChild("ToolCollect")
+if remote then remote:FireServer() end
+local tool = c:FindFirstChildOfClass("Tool")
+if tool then tool:Activate() end
 end)
 end
 end
@@ -4179,6 +4333,7 @@ F.stepping = false
 if not ok then
 setNoclip(false)
 removePlatform()
+F.lock = nil
 setAct("Error", tostring(err))
 warn("[FrostHop] farm error: " .. tostring(err))
 task.wait(1)
@@ -5437,6 +5592,7 @@ if cfg.roleAlt then return RLY.mainSeen() and "main online" or "main offline" en
 return "-"
 end)
 addStat(cAlt, "Relay", function() return RLY.netText() end)
+addStat(cAlt, "Relay detail", function() return tostring(RLY.net.text or "-") end)
 addStat(cAlt, "Room", function() return tostring(RLY.room() or "-") end)
 addStat(cAlt, "Main-alt joins", function() return tostring(tonumber(cfg.stats.altJoins) or 0) end)
 local keyNote
@@ -5930,6 +6086,8 @@ return d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Smo
 end
 
 local function hide(d, key)
+local me = lp.Character
+if (me and (d == me or d:IsDescendantOf(me))) or d:FindFirstAncestor(lp.Name) then return end
 if d:IsA("BasePart") then
 claim(d, "LocalTransparencyModifier", 1, key)
 elseif d:IsA("Decal") then
@@ -6074,6 +6232,9 @@ RLY.F.lmNote = addNote(cMove, "Press to look for the boss landmarks (lair entran
 local banNote = addNote(cMove, "Stand next to a honey / treat / royal jelly token and press Ban nearest token so it is never collected again.", 44)
 addButton(cMove, "Ban nearest token", function() banNote.Text = RLY.F.banNearest() end).Size = UDim2.new(1, 0, 0, 32)
 addButton(cMove, "Clear banned tokens", function() banNote.Text = RLY.F.clearBans() end).Size = UDim2.new(1, 0, 0, 32)
+local markNote = addNote(cMove, "If a rare token is not picked up: stand next to it (turn farming off) and press Mark nearest as rare.", 44)
+addButton(cMove, "Mark nearest token as rare", function() markNote.Text = RLY.F.markNearestRare() end).Size = UDim2.new(1, 0, 0, 32)
+addButton(cMove, "Clear marked rares", function() markNote.Text = RLY.F.clearMarks() end).Size = UDim2.new(1, 0, 0, 32)
 addButton(cMove, "Test boss landmarks", function()
 RLY.F.lmNote.Text = "scanning..."
 task.spawn(function() RLY.F.lmNote.Text = RLY.F.landmarkReport() end)
