@@ -1646,6 +1646,13 @@ end
 local connecting = (not linked) and clk - S.t0 < 120
 local hbNow = (connecting and RST.n < capNow * 0.6) and math.min(hbEvery, 20) or hbEvery
 local pollAlt = connecting and 5 or POLL_ALT
+if linked and (RLY.dbg.lc or 0) > 0 then
+RLY.net.ok = true
+RLY.net.text = "Connected (same PC)"
+RLY.net.lastOk = os.time()
+apply()
+return "ok"
+end
 if not isNtfy() then
 local sig = stateName() .. "|" .. (RLY.myFind and RLY.myFind.id or "")
 if sig ~= S.sig and clk - S.lastHb >= 20 then S.sig = sig RLY.kick = true end
@@ -1692,45 +1699,99 @@ RLY.net.lastOk = os.time()
 return "ok"
 end
 function RLY.lcPath(low) return FOLDER .. "/lc_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
+function RLY.findsPath(low) return FOLDER .. "/lf_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
+function RLY.rosterPath() return FOLDER .. "/lr_" .. (RLY.room() or "x") .. ".json" end
+RLY.dbg.lc = 0
 function RLY.lcWrite()
 if not canFile or not RLY.ready() then return end
-local okJ, json = pcall(function() return HttpService:JSONEncode({ ts = os.time(), d = payload() }) end)
-if okJ then shWrite(RLY.lcPath(string.lower(lp.Name)), json) end
-end
-function RLY.lcNames()
-local out = {}
-local room = RLY.room()
-if not (canFile and listfiles and room) then return out end
-local ok, files = pcall(listfiles, FOLDER)
-if not ok or type(files) ~= "table" then return out end
 local me = string.lower(lp.Name)
+local now = os.time()
+local okJ, json = pcall(function() return HttpService:JSONEncode({ ts = now, d = payload() }) end)
+if not okJ then return end
+shWrite(RLY.lcPath(me), json)
+-- shared roster file: works even when the executor has no listfiles. Every account rewrites its own entry, so it self-heals.
+local r = shJson(RLY.rosterPath())
+if type(r) ~= "table" then r = {} end
+for k, v in pairs(r) do
+if type(v) ~= "table" or type(v.ts) ~= "number" or now - v.ts > 120 then r[k] = nil end
+end
+r[me] = { ts = now, d = payload() }
+shWrite(RLY.rosterPath(), r)
+-- an alt's finds stay on disk for a while, so a main that hops every 2s cannot miss one
+if cfg.roleAlt and RLY.myFind then
+local fp = RLY.findsPath(me)
+local fl = shJson(fp)
+if type(fl) ~= "table" then fl = {} end
+for k, v in pairs(fl) do
+if type(v) ~= "table" or type(v.ts) ~= "number" or now - v.ts > 120 then fl[k] = nil end
+end
+local f = RLY.myFind
+if not fl[f.id] then
+fl[f.id] = { id = f.id, kind = f.kind, job = f.job, place = f.place, ts = now }
+shWrite(fp, fl)
+end
+end
+end
+-- every other account's latest local record: { low = { ts =, d = } }
+function RLY.lcEntries()
+local out = {}
+if not (canFile and RLY.room()) then return out end
+local me = string.lower(lp.Name)
+local room = RLY.room()
+local function take(low, d)
+if low == me or type(d) ~= "table" or type(d.ts) ~= "number" or type(d.d) ~= "table" then return end
+if not out[low] or d.ts > out[low].ts then out[low] = d end
+end
+if listfiles then
+local ok, files = pcall(listfiles, FOLDER)
+if ok and type(files) == "table" then
 for _, fp in ipairs(files) do
 local n = string.match(string.gsub(tostring(fp), "\\", "/"), "lc_" .. room .. "_([%w_]+)%.json$")
-if n and n ~= me then out[#out + 1] = n end
+if n and n ~= me then take(n, shJson(RLY.lcPath(n))) end
+end
+end
+end
+local r = shJson(RLY.rosterPath())
+if type(r) == "table" then
+for low, d in pairs(r) do take(string.lower(tostring(low)), d) end
 end
 return out
 end
 function RLY.lcMainFresh()
 if not (canFile and cfg.roleAlt) then return false end
-for _, low in ipairs(RLY.lcNames()) do
-local d = shJson(RLY.lcPath(low))
-if d and type(d.ts) == "number" and os.time() - d.ts <= 15 and type(d.d) == "table" and d.d.r == "main" then return true end
+for _, e in pairs(RLY.lcEntries()) do
+if os.time() - e.ts <= 15 and e.d.r == "main" then return true end
 end
 return false
 end
 function RLY.lcRead()
 if not canFile or not RLY.ready() then return end
-local names = RLY.lcNames()
 local now = os.time()
-for _, low in ipairs(names) do
-local d = shJson(RLY.lcPath(low))
-if d and type(d.ts) == "number" and type(d.d) == "table" and now - d.ts <= 60 then
+local n = 0
+for _, e in pairs(RLY.lcEntries()) do
+if now - e.ts <= 60 then
+n = n + 1
 if not srvNow() then S.srvRef, S.srvAt = now, now end
-local okM, msg = pcall(function() return HttpService:JSONEncode(d.d) end)
+local okM, msg = pcall(function() return HttpService:JSONEncode(e.d) end)
 if okM then
 local keep = S.last
-pcall(ingest, { id = "local", event = "message", message = msg, time = srvNow() - (now - d.ts) })
+pcall(ingest, { id = "local", event = "message", message = msg, time = srvNow() - (now - e.ts) })
 S.last = keep
+end
+end
+end
+RLY.dbg.lc = n
+if cfg.roleMain then
+for low, e in pairs(RLY.lcEntries()) do
+local fl = shJson(RLY.findsPath(low))
+if type(fl) == "table" and srvNow() then
+for id, f in pairs(fl) do
+if type(id) == "string" and type(f) == "table" and type(f.job) == "string" and type(f.ts) == "number"
+and now - f.ts <= RLY.FIND_TTL and not S.finds[id] and RLY.KIND[f.kind] then
+S.finds[id] = { id = id, kind = f.kind, job = f.job, place = tonumber(f.place) or 0,
+from = tostring(e.d.n or low), to = "", t = srvNow() - (now - f.ts) }
+end
+end
 end
 end
 end
@@ -2284,7 +2345,7 @@ end
 end
 return nil
 end
-local function goToRun(pos, stop, abort, fast, mode)
+local function goToRun(pos, stop, abort, fast, mode, track)
 stop = stop or 3
 local _, hrp0 = parts()
 if not hrp0 then return "aborted" end
@@ -2300,6 +2361,8 @@ while true do
 if not on() or (abort and abort()) then return "aborted" end
 local _, hrp, hum = parts()
 if not hrp then return "aborted" end
+-- follow the token live: dropped tokens fall and bob, so the spot seen when it was scanned goes stale
+if track and track.Parent then pos = track.Position end
 local d = flat(hrp.Position, pos)
 if d <= stop and math.abs(hrp.Position.Y - pos.Y) < 14 then return "ok" end
 if os.clock() > limit then return "stuck" end
@@ -2339,8 +2402,8 @@ end
 end
 end
 end
-local function goTo(pos, stop, abort, fast, mode)
-local ok, res = pcall(goToRun, pos, stop, abort, fast, mode)
+local function goTo(pos, stop, abort, fast, mode, track)
+local ok, res = pcall(goToRun, pos, stop, abort, fast, mode, track)
 setNoclip(false)
 if not ok then error(res, 0) end
 return res
@@ -2614,6 +2677,22 @@ end
 return out
 end
 local function countToken() cfg.session.tokens = (cfg.session.tokens or 0) + 1 end
+-- stick to the token for a moment (it keeps moving) and fire the touch directly if the executor supports it
+function F.touchToken(p, abort)
+local t0 = os.clock()
+while p.Parent and os.clock() - t0 < 0.7 do
+if not on() or (abort and abort()) then break end
+local _, hrp = parts()
+if not hrp then break end
+local tp = p.Position
+if (hrp.Position - tp).Magnitude > 40 then break end
+hrp.CFrame = CFrame.new(tp) * (hrp.CFrame - hrp.CFrame.Position)
+hrp.AssemblyLinearVelocity = Vector3.zero
+if firetouchinterest then pcall(function() firetouchinterest(hrp, p, 0) firetouchinterest(hrp, p, 1) end) end
+RunService.Heartbeat:Wait()
+end
+return not p.Parent
+end
 local function collect(tok, abort)
 local p = tok.part
 local _, hrp = parts()
@@ -2633,24 +2712,20 @@ local z = zoneAt(tok.pos)
 local baseY = z and z.Position.Y or tok.pos.Y
 if math.abs(hrp.Position.Y - baseY) > 10 then moveMode = "tween" end
 end
-local res = goTo(tok.pos, walkIt and 2 or 1.2, function() return (not p.Parent) or (abort and abort()) end, fastArg, moveMode)
+local res = goTo(tok.pos, walkIt and 2 or 1.2, function() return (not p.Parent) or (abort and abort()) end, fastArg, moveMode, p)
 if not p.Parent then countToken() return true end
 if res == "aborted" then return false end
 if walkIt then
 task.wait(0.1)
 if not p.Parent then countToken() return true end
+if F.touchToken(p, abort) then countToken() return true end
 block(p, 10)
 return false
 end
 -- drop / reward / rare tween: no waiting here, the next target starts right away (goTo itself yields a frame,
 -- so the touch still registers). A token that is somehow still there is skipped for 2s and retried later.
 if not p.Parent then countToken() return true end
-local _, h2 = parts()
-if h2 then
-h2.CFrame = CFrame.new(tok.pos) * (h2.CFrame - h2.CFrame.Position)
-h2.AssemblyLinearVelocity = Vector3.zero
-end
-if not p.Parent then countToken() return true end
+if F.touchToken(p, abort) then countToken() return true end
 block(p, 2)
 return false
 end
@@ -4872,7 +4947,7 @@ local act = lbl(r, { Position = UDim2.new(0, 16, 0, 24), Size = UDim2.new(1, -16
 accRows[i] = { row = r, dot = dot, nm = nm, st = st, act = act }
 end
 addStat(cAcc, "Relay", function() return RLY.netText() end)
-addStat(cAcc, "Relay debug", function() return "sent " .. RLY.dbg.pub .. " | read " .. RLY.dbg.poll .. " (" .. RLY.dbg.got .. " msgs)" end)
+addStat(cAcc, "Relay debug", function() return "sent " .. RLY.dbg.pub .. " | read " .. RLY.dbg.poll .. " (" .. RLY.dbg.got .. " msgs) | local " .. RLY.dbg.lc .. " | room " .. tostring(RLY.room()) end)
 local function ago(sec)
 if not sec then return "never" end
 if sec < 90 then return math.floor(sec) .. "s ago" end
@@ -4940,8 +5015,9 @@ hoverFx(b, C.btn, st)
 pressFx(b)
 return b
 end
-local genBtn = keyBtn("Generate key", UDim2.new(0, 0, 0, 0), UDim2.new(0.62, -4, 1, 0))
-local newBtn = keyBtn("New key", UDim2.new(0.62, 4, 0, 0), UDim2.new(0.38, -4, 1, 0))
+local genBtn = keyBtn("Generate key", UDim2.new(0, 0, 0, 0), UDim2.new(0.38, -4, 1, 0))
+local newBtn = keyBtn("New key", UDim2.new(0.38, 2, 0, 0), UDim2.new(0.28, -4, 1, 0))
+local autoBtn = keyBtn("Use auto", UDim2.new(0.66, 2, 0, 0), UDim2.new(0.34, -2, 1, 0))
 local function finishKey(k, why, isNew)
 if not k then
 keyNote.Text = "Could not make a key, try again."
@@ -4956,6 +5032,14 @@ local copied = setclipboard and pcall(setclipboard, k)
 keyNote.Text = (isNew and "New key " or "Your key ") .. k
 .. (copied and " copied. Paste it into the Paste key box on your other accounts (any device or network)." or ". Type it into your other accounts (any device or network).")
 end
+autoBtn.MouseButton1Click:Connect(function()
+cfg.roomKey = ""
+cfg.myKey = ""
+lastGood = ""
+keyBox.Text = ""
+saveCfg()
+keyNote.Text = "Automatic pairing on (room " .. tostring(RLY.room()) .. "). Do the same on every account."
+end)
 genBtn.MouseButton1Click:Connect(function() finishKey(RLY.myKey(false)) end)
 newBtn.MouseButton1Click:Connect(function()
 local k, why = RLY.myKey(true)
