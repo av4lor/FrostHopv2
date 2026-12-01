@@ -108,6 +108,7 @@ mobDodgeRange = 22,
 tweenSpeed = 12,
 lootTweenSpeed = 200,
 rareTweenSpeed = 325,
+allOnV1 = false,
 popups = true,
 rareOn = true,
 rareOpen = false,
@@ -162,6 +163,15 @@ end
 end
 loadCfg()
 cfg.checkTime = math.clamp(math.floor(tonumber(cfg.checkTime) or 5), 1, 60)
+-- one-time: switch every token / drop option on and use the max tween speed (you can turn things off again afterwards)
+cfg.rareTweenSpeed = math.clamp(tonumber(cfg.rareTweenSpeed) or 325, 30, 325)
+if not cfg.allOnV1 then
+for k in pairs(cfg) do
+if string.find(k, "^rare%u") then cfg[k] = true end
+end
+cfg.rareOn, cfg.damageTokens, cfg.farmTokens, cfg.babyLove = true, true, true, true
+cfg.allOnV1 = true
+end
 local SESSION_GRACE = 240
 local shuttingDown = false
 local function sessionTick()
@@ -2704,9 +2714,9 @@ if F.isBannedToken(p) then block(p, 600) return false end
 if tok.pos.Y - hrp.Position.Y > 80 then block(p, 60) return false end
 -- during a loot phase (after a sprout / boss kill) and for rare drops, tween instead of walking
 local inLootPhase = os.clock() < (F.lootUntil or 0)
-local walkIt = not (inLootPhase or tok.kind == "babylove" or tok.kind == "damage" or tok.kind == "rare" or tok.rare or isDrop(p, tok.kind))
+local walkIt = false -- every token is tweened
 local isRare = tok.kind == "rare" or tok.rare
-local fastArg = (not walkIt) and ((isRare and math.clamp(tonumber(cfg.rareTweenSpeed) or 325, 30, 400)) or true) or false
+local fastArg = math.clamp(tonumber(cfg.rareTweenSpeed) or 325, 30, 325)
 local moveMode = nil
 if walkIt then
 moveMode = "walk"
@@ -3171,7 +3181,7 @@ end
 end
 if cfg.farmTokens and r then
 local best, bd = nil, 1e9
-for _, tk in ipairs(tokensNear(r.Position, 28, true, 34)) do
+for _, tk in ipairs(tokensNear(r.Position, 60, true, 50)) do
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
 end
@@ -3809,14 +3819,14 @@ if lootPhase() then return end
 if F.mondoPhase() then return end
 setAct("Idle", "")
 if cfg.farmTokens then
-if not sweep(hrp.Position, 40, false, nil) then task.wait(0.25) end
+if not sweep(hrp.Position, 90, false, nil) then task.wait(0.25) end
 else
 task.wait(0.25)
 end
 end
 task.spawn(function()
 while not shuttingDown do
-task.wait(0.1)
+task.wait()
 if on() and parts() and not F.pause and not F.dodging then
 F.stepping = true
 local ok, err = pcall(step)
@@ -5703,7 +5713,7 @@ addSlider(cMove, "Tween speed", "tweenSpeed", 1, 40)
 addToggle(cMove, "Dodge mobs (walk out + jump)", "mobDodge")
 addSlider(cMove, "Mob attack range", "mobDodgeRange", 8, 60, nil, nil, " st")
 addSlider(cMove, "Loot tween speed (sprout/boss drops)", "lootTweenSpeed", 30, 200, nil, nil, " st/s")
-addSlider(cMove, "Rare drop tween speed", "rareTweenSpeed", 30, 400, nil, nil, " st/s")
+addSlider(cMove, "Rare drop tween speed", "rareTweenSpeed", 30, 325, nil, nil, " st/s")
 addSlider(cMove, "Walk radius (tween when farther)", "walkRadius", 5, 120, nil, nil, " studs")
 local tokNote = addNote(cMove, "Press the button to see which tokens are around you and how they are classified.", 44)
 local ttb = addButton(cMove, "Test token detection", function()
