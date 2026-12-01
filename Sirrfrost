@@ -101,6 +101,7 @@ fpsHideMarks = true,
 farmOn = true,
 autoClaimHive = true,
 walkSteps = 2,
+fieldWalk = true,
 farmTokens = true,
 walkRadius = 30,
 tokenWalkSpeed = 75,
@@ -122,6 +123,7 @@ rareStarJelly = true, rareMagicBean = true, rarePurplePotion = true, rareSuperSm
 rareSilverEgg = true, rareGoldEgg = true, rareDiamondEgg = true, rareGiftedSilverEgg = true, rareGiftedGoldEgg = true,
 rareGiftedDiamondEgg = true, rareStarEgg = true, rareMythicEgg = true, rareGiftedMythicEgg = true, rareChooseAMythicEgg = true,
 rareTicket = true, rareTropicalDrink = true, rareSmoothDice = true, rareLoadedDice = true,
+rareMoonCharm = true, rareBlueberry = true, rareStrawberry = true, rarePineapple = true, rareSunflowerSeed = true,
 sproutSprinklers = true,
 sproutSwing = true,
 sprinklerCount = 1,
@@ -210,6 +212,43 @@ task.spawn(function()
 local GS = game:GetService("GuiService")
 local BSS_PLACE = 1537690962
 local t0, errSince = os.clock(), nil
+local earlyTried = {}
+local function earlyFollow()
+if not (cfg.roleMain and canFile and listfiles) then return end
+local okL, files = pcall(listfiles, FOLDER)
+if not okL or type(files) ~= "table" then return end
+local joined = {}
+local jp = FOLDER .. "/joined_" .. lp.UserId .. ".json"
+if isfile(jp) then
+local okJ, jd = pcall(function() return HttpService:JSONDecode(readfile(jp)) end)
+if okJ and type(jd) == "table" then joined = jd end
+end
+local roomKey = string.lower((string.gsub(tostring(cfg.roomKey or ""), "[^%w]", "")))
+local now, best = os.time(), nil
+for _, fp in ipairs(files) do
+local p = string.gsub(tostring(fp), "\\", "/")
+local nm = string.match(p, "(lf_[%w_]+)%.json$")
+if nm and (#roomKey < 6 or string.find(nm, "lf_" .. roomKey .. "_", 1, true)) then
+local okR, d = pcall(function() return HttpService:JSONDecode(readfile(fp)) end)
+if okR and type(d) == "table" then
+for _, f in pairs(d) do
+if type(f) == "table" and type(f.job) == "string" and type(f.ts) == "number" and tonumber(f.place) == BSS_PLACE
+and now - f.ts <= 90 and f.job ~= game.JobId and not (type(joined[f.job]) == "number" and now - joined[f.job] < 600)
+and (not earlyTried[f.job] or os.clock() - earlyTried[f.job] >= 6) then
+if not best or f.ts > best.ts then best = f end
+end
+end
+end
+end
+end
+if best and not (cfg.followJob == best.job and os.time() - (tonumber(cfg.followAt) or 0) < 8) then
+earlyTried[best.job] = os.clock()
+cfg.followJob, cfg.followAt = best.job, os.time()
+pcall(TeleportService.TeleportCancel, TeleportService)
+task.wait(0.15)
+pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, best.job, lp)
+end
+end
 local function loadingError()
 local ok, m = pcall(function() return GS:GetErrorMessage() end)
 if ok and type(m) == "string" and m ~= "" then return m end
@@ -253,6 +292,7 @@ if ready then return end
 if not cfg.enabled then
 t0, errSince = os.clock(), nil
 else
+if os.clock() - t0 >= 1.5 then pcall(earlyFollow) end
 if loadingError() then errSince = errSince or os.clock() else errSince = nil end
 local stuckFor = tonumber(cfg.loadStuck) or 20
 local isStuck = stuckFor > 0 and os.clock() - t0 > stuckFor
@@ -1189,7 +1229,7 @@ DEFAULT_URL = "https://ntfy.sh",
 dbg = { pub = "-", poll = "-", got = 0 },
 }
 do
-local ONLINE_FOR, FIND_TTL = 300, 60
+local ONLINE_FOR, FIND_TTL = 300, 90
 RLY.FIND_TTL = FIND_TTL
 local KEY_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 local function trim(s) return (string.gsub(tostring(s or ""), "^%s*(.-)%s*$", "%1")) end
@@ -1337,6 +1377,8 @@ kind = kind, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = st
 }
 RLY.urgent = true
 RLY.kick = true
+pcall(RLY.lcWrite)
+pcall(function() if RLY.lcMainFresh() and RLY.myFind then RLY.sentFind = RLY.myFind.id end end)
 end
 function RLY.clearFind()
 if RLY.myFind and RLY.myFind.job == game.JobId then
@@ -1347,27 +1389,53 @@ end
 function RLY.mainHere()
 return RLY.mainJob == game.JobId and os.time() - RLY.mainTs <= ONLINE_FOR
 end
+RLY.JOINED_FILE = FOLDER .. "/joined_" .. lp.UserId .. ".json"
+RLY.joined = {}
+do
+local d = canFile and shJson(RLY.JOINED_FILE) or nil
+if type(d) == "table" then
+for k, v in pairs(d) do if type(v) == "number" and os.time() - v < 600 then RLY.joined[k] = v end end
+end
+end
+function RLY.joinedHas(job)
+local t = RLY.joined[job]
+return t ~= nil and os.time() - t < 600
+end
+function RLY.markJoined(job)
+if not job or job == "" then return end
+local now = os.time()
+RLY.joined[job] = now
+for k, v in pairs(RLY.joined) do if now - v >= 600 then RLY.joined[k] = nil end end
+if canFile then pcall(writefile, RLY.JOINED_FILE, HttpService:JSONEncode(RLY.joined)) end
+end
+-- a find stays in the list for the whole 90s and is retried until the main has joined that server (or it expires)
 function RLY.takeJob()
 local now, best = os.time(), nil
 for id, f in pairs(RLY.pending) do
-if now - f.ts > FIND_TTL or RLY.handled[id] then
+if now - f.ts > FIND_TTL then
 RLY.pending[id] = nil
-elseif f.job == game.JobId or isSeen(f.job) then
-RLY.handled[id] = true; RLY.pending[id] = nil
+elseif f.job == game.JobId then
+RLY.markJoined(f.job); RLY.pending[id] = nil
+elseif RLY.joinedHas(f.job) then
+RLY.pending[id] = nil
 elseif not best or f.ts > best.ts then
 best = f
 end
 end
 if not best then return nil end
-for id, f in pairs(RLY.pending) do
-if f.job == best.job then RLY.handled[id] = true; RLY.pending[id] = nil end
-end
 return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind, ts = best.ts }
+end
+-- true when find f should replace the current hop target s: nothing chosen yet, a random server, or an older alt find.
+-- Alt finds always win over random servers, and a newer find always wins over an older one.
+function RLY.better(f, s)
+if not f then return false end
+if not s or not s.fromAlt then return true end
+return f.id ~= s.id and (f.ts or 0) > (s.ts or 0)
 end
 function RLY.hasFind()
 local now = os.time()
 for id, f in pairs(RLY.pending) do
-if now - f.ts <= FIND_TTL and not RLY.handled[id] and f.job ~= game.JobId and not isSeen(f.job) then return true end
+if now - f.ts <= FIND_TTL and f.job ~= game.JobId and not RLY.joinedHas(f.job) then return true end
 end
 return false
 end
@@ -1437,7 +1505,7 @@ local POLL_MAIN, POLL_ALT = 1, 90
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 RLY.members = S.members
 local RFILE = FOLDER .. "/relay_" .. lp.UserId .. ".json"
-local RST = { hb = 0, poll = 0, day = 0, n = 0, sig = "", mainTs = 0, job = "" }
+local RST = { hb = 0, poll = 0, day = 0, n = 0, sig = "", mainTs = 0, job = "", mem = {} }
 do
 if canFile and isfile(RFILE) then
 local okR, d = pcall(function() return HttpService:JSONDecode(readfile(RFILE)) end)
@@ -1453,7 +1521,28 @@ if pago >= 0 and pago < 3600 and not cfg.roleMain then S.lastPoll = os.clock() -
 RLY.net.lastOk = math.max(RST.hb or 0, RST.poll or 0)
 if cfg.roleAlt and RST.mainTs > 0 then RLY.mainTs, RLY.mainJob = RST.mainTs, RST.job ~= "" and RST.job or nil end
 end
-local function saveR() if canFile then pcall(writefile, RFILE, HttpService:JSONEncode(RST)) end end
+do
+local nowT = os.time()
+for low, m in pairs(RST.mem) do
+if type(low) == "string" and type(m) == "table" and type(m.t) == "number" and nowT - m.t < 7200
+and (m.role == "main" or m.role == "alt") and type(m.name) == "string" then
+S.members[low] = { name = m.name, role = m.role, to = "", job = tostring(m.job or ""), state = tostring(m.state or ""),
+t = m.t, act = tostring(m.act or ""), hops = 0 }
+end
+end
+if next(S.members) then S.srvRef, S.srvAt = nowT, nowT end
+end
+local function saveR()
+if not canFile then return end
+local mem, n = {}, 0
+for low, m in pairs(S.members) do
+n = n + 1
+if n > 12 then break end
+mem[low] = { name = m.name, role = m.role, job = m.job, state = m.state, t = m.t, act = string.sub(m.act or "", 1, 40) }
+end
+RST.mem = mem
+pcall(writefile, RFILE, HttpService:JSONEncode(RST))
+end
 local function isNtfy()
 local b = RLY.base()
 return b ~= nil and string.find(string.lower(b), "ntfy.sh", 1, true) ~= nil
@@ -1572,7 +1661,7 @@ local age = sn - f.t
 local a = string.lower(f.from)
 if RLY.KIND[f.kind] and states[a] and age <= FIND_TTL then
 states[a].text = "Found " .. RLY.KIND[f.kind]
-if not RLY.handled[id] and not RLY.pending[id] and f.place == game.PlaceId then
+if not RLY.pending[id] and f.place == game.PlaceId and f.job ~= game.JobId and not RLY.joinedHas(f.job) then
 RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind }
 end
 end
@@ -1855,14 +1944,14 @@ if fid ~= lastFind or os.clock() - lastWrite >= 4 then
 lastFind, lastWrite = fid, os.clock()
 pcall(RLY.lcWrite)
 if fid and RLY.sentFind ~= fid and pcall(RLY.lcMainFresh) and RLY.lcMainFresh() then
-task.delay(1.5, function()
+task.delay(0.2, function()
 if RLY.myFind and RLY.myFind.id == fid then RLY.sentFind = fid end
 end)
 end
 end
 pcall(RLY.lcRead)
 end
-task.wait(1)
+task.wait(0.4)
 end
 end)
 task.spawn(function()
@@ -1913,7 +2002,7 @@ saveCfg()
 saveRewards()
 task.spawn(function()
 while hopping do
-if not skipPre and not (nextServer and nextServer.fromAlt) and not (cfg.roleMain and RLY.hasFind()) and RLY.F and RLY.F.beforeHop then pcall(RLY.F.beforeHop, function() return hopping and not shuttingDown end) end
+if not skipPre and not (nextServer and nextServer.fromAlt) and not (cfg.roleMain and RLY.hasFind()) and RLY.F and RLY.F.beforeHop then pcall(RLY.F.beforeHop, function() return hopping and not shuttingDown and not (cfg.roleMain and RLY.hasFind()) end) end
 local s = cfg.roleMain and RLY.takeJob() or nil
 if not s then
 s = nextServer
@@ -1925,9 +2014,9 @@ setStatus("Finding a server...")
 s = pickServer()
 if not s and hopping and (tonumber(cfg.maxPing) or 0) <= 0 then s = { random = true, playing = "any" } end
 end
-if cfg.roleMain and hopping and not (s and s.fromAlt) then
+if cfg.roleMain and hopping then
 local f = RLY.takeJob()
-if f then s = f end
+if RLY.better(f, s) then s = f end
 end
 if s and hopping then
 if s.id then markSeen(s.id) end
@@ -1945,10 +2034,11 @@ if not sent then tpFailed = true end
 local t0 = os.clock()
 while hopping and not tpFailed do
 local e = os.clock() - t0
-if cfg.roleMain and not s.fromAlt and not tpBusy then
+if cfg.roleMain then
 local f = RLY.takeJob()
-if f then
+if RLY.better(f, s) then
 pcall(TeleportService.TeleportCancel, TeleportService)
+tpBusy = false
 task.wait(0.15)
 s = f
 markSeen(s.id)
@@ -1976,7 +2066,7 @@ break
 end
 if tpBusy then
 if e >= 60 then break end
-elseif e >= 15 then
+elseif e >= (s.fromAlt and 6 or 15) then
 break
 end
 task.wait(0.25)
@@ -2015,7 +2105,11 @@ while recovering and not shuttingDown and cfg.enabled do
 n = n + 1
 pcall(TeleportService.TeleportCancel, TeleportService)
 local srv
-if n % 3 ~= 0 then
+if cfg.roleMain then
+local okF, f = pcall(RLY.takeJob)
+if okF and f then srv = f end
+end
+if not srv and n % 3 ~= 0 then
 local ok, res = pcall(pickServer)
 if ok then srv = res end
 end
@@ -2114,6 +2208,7 @@ rescanSprouts()
 if not alive() then return end
 local r = scan()
 local followed = cfg.followJob ~= "" and cfg.followJob == game.JobId and os.time() - (tonumber(cfg.followAt) or 0) < 180
+if cfg.roleMain then pcall(RLY.markJoined, game.JobId) end
 if followed and cfg.roleMain then
 cfg.stats.altJoins = (tonumber(cfg.stats.altJoins) or 0) + 1
 saveCfg()
@@ -2201,7 +2296,7 @@ RLY.report(tgt, tdet)
 if cfg.altKeepHopping then
 setStatus("Sending " .. RLY.KIND[tgt] .. " to the main...")
 local tw = os.clock()
-while alive() and RLY.myFind and RLY.sentFind ~= RLY.myFind.id and os.clock() - tw < 15 do task.wait(0.1) end
+while alive() and RLY.myFind and RLY.sentFind ~= RLY.myFind.id and os.clock() - tw < 5 do task.wait(0.1) end
 if not alive() then return end
 local delivered = RLY.myFind and RLY.sentFind == RLY.myFind.id
 setStatus(RLY.KIND[tgt] .. (delivered and " sent to the main, hopping on" or " could not be sent, hopping on"))
@@ -2553,9 +2648,10 @@ F.RARE_ITEMS = {
 { "Star Egg", "rareStarEgg" }, { "Mythic Egg", "rareMythicEgg" }, { "Gifted Mythic Egg", "rareGiftedMythicEgg" },
 { "Choose-A-Mythic Egg", "rareChooseAMythicEgg" },
 { "Ticket", "rareTicket" }, { "Tropical Drink", "rareTropicalDrink" }, { "Smooth Dice", "rareSmoothDice" }, { "Loaded Dice", "rareLoadedDice" },
+{ "Moon Charm", "rareMoonCharm" }, { "Blueberry", "rareBlueberry" }, { "Strawberry", "rareStrawberry" }, { "Pineapple", "rarePineapple" }, { "Sunflower Seed", "rareSunflowerSeed" },
 }
 -- always-on reward items: walked to (never tweened), no settings. Add more names here if you want more.
-F.OTHER_ITEMS = { { "Blueberry" }, { "Strawberry" }, { "Pineapple" }, { "Sunflower Seed" } }
+F.OTHER_ITEMS = {}
 F.OTHER_WALK = 75
 F.otherCache = setmetatable({}, { __mode = "k" })
 function F.otherItemOf(p)
@@ -2886,7 +2982,7 @@ F.banTex = {}
 for id in string.gmatch(tostring(cfg.bannedTex or ""), "%d%d%d%d%d+") do F.banTex[id] = true end
 F.HASTE_ID = "65867881"
 F.JELLY_ID = "1471882621"
-F.BAN_WORDS = { "honey", "royaljelly", "royal", "jelly", "haste", "treat" }
+F.BAN_WORDS = { "honey", "royaljelly", "royal", "jelly", "haste", "treat", "ghost" }
 function F.isBannedToken(p)
 local c = F.banCache[p]
 if c ~= nil then return c end
@@ -3038,7 +3134,7 @@ do
 local now2 = os.clock()
 local fs = F.firstSeen[p]
 -- ability tokens wait until seen for a moment (texture loaded) so honey / treat / jelly cannot slip through unclassified
-if okTok and k == "ability" and (not fs or (texOf(p) == "" and now2 - fs < 1.5)) then okTok = false end
+if okTok and k == "ability" and (not fs or (texOf(p) == "" and now2 - fs < 4)) then okTok = false end
 end
 if okTok and (dropsOnly or F.abilityLocked()) then okTok = (k == "rare") or (k == "other") end
 if okTok then
@@ -3667,7 +3763,7 @@ local function gone() local p2 = fn() return p2 == nil end
 F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + (cfg.lootWait or 20), false
 local zone = zoneAt(pos)
 -- inside the sprout's field (up to 10 studs above it still counts). The sprout itself is solid, so aim beside it, never at its centre.
-local inField = zone == nil or (zoneAt(hrp.Position) == zone and (hrp.Position.Y - zone.Position.Y) <= 10)
+local inField = zone == nil or (zoneAt(hrp.Position) == zone and (hrp.Position.Y - zone.Position.Y) <= 40)
 if not inField or flat(hrp.Position, pos) > 45 then
 local dir = Vector3.new(hrp.Position.X - pos.X, 0, hrp.Position.Z - pos.Z)
 dir = dir.Magnitude > 0.1 and dir.Unit or Vector3.new(1, 0, 0)
@@ -3678,10 +3774,14 @@ if res == "stuck" then F.sproutBlock = os.clock() + 5 end
 return true
 end
 if cfg.sproutSprinklers and not (F.sprinkledAt and flat(F.sprinkledAt, pos) <= 25) then
-if F.placeSprinklers(pos, gone) then F.sprinkledAt = pos end
+if F.placeSprinklers(pos, gone) then F.sprinkledAt = pos F.sprTries = 0
+else
+F.sprTries = (F.sprTries or 0) + 1
+if F.sprTries >= 3 then F.sprinkledAt = pos F.sprTries = 0 end
+end
 return true
 end
-if sweep(pos, 48, true, gone, 30, true) then return true end
+if sweep(pos, 60, true, gone, 30, false) then return true end
 -- nothing to pick up: walk circles around the sprout, inside the field
 F.wander = (F.wander or 0) + 0.8
 local radius = (math.floor(F.wander / 6.3) % 2 == 0) and 16 or 24
@@ -4423,11 +4523,58 @@ end
 end)
 end
 end)
+function F.sproutFirst()
+if not (cfg.hopSprouts and cfg.sproutSprinklers) then return false end
+local fn = genv.__FH_sproutPos
+local pos = fn and fn()
+if not pos then return false end
+if F.sprinkledAt and flat(F.sprinkledAt, pos) <= 25 then return false end
+return sproutPhase()
+end
+F.wp, F.wpUntil = nil, 0
+function F.fieldWalk(hrp)
+local zone = zoneAt(hrp.Position)
+if not zone then
+local fz = workspace:FindFirstChild("FlowerZones")
+local best, bd
+if fz then
+for _, z in ipairs(fz:GetChildren()) do
+if z:IsA("BasePart") then
+local d = flat(z.Position, hrp.Position)
+if not bd or d < bd then best, bd = z, d end
+end
+end
+end
+if not best then return false end
+setAct("Walking field", "heading to " .. best.Name)
+goTo(groundBelow(best.Position + Vector3.new(0, 6, 0)), 6, interrupt, nil, "tween")
+return true
+end
+setAct("Walking field", zone.Name)
+local hx, hz = math.max(zone.Size.X / 2 - 6, 1), math.max(zone.Size.Z / 2 - 6, 1)
+if not F.wp or flat(hrp.Position, F.wp) < 4 or os.clock() > F.wpUntil then
+local w = zone.CFrame:PointToWorldSpace(Vector3.new((math.random() * 2 - 1) * hx, 0, (math.random() * 2 - 1) * hz))
+F.wp = Vector3.new(w.X, hrp.Position.Y, w.Z)
+F.wpUntil = os.clock() + 8
+end
+local checkAt = 0
+local res = goTo(F.wp, 3, function()
+if interrupt() then return true end
+if os.clock() >= checkAt then
+checkAt = os.clock() + 0.3
+if #tokensNear(hrp.Position, 90, true, 30) > 0 then return true end
+end
+return false
+end, nil, "walk")
+if res ~= "ok" then F.wp = nil end
+return true
+end
 local function step()
 local _, hrp = parts()
 if not hrp then return end
 local t = findTarget()
 if t then combat(t) return end
+if F.sproutFirst() then return end
 if F.rarePhase() then return end
 if F.othersPhase() then return end
 if tunnelPhase() then return end
@@ -4438,10 +4585,10 @@ if lootPhase() then return end
 if F.mondoPhase() then return end
 setAct("Idle", "")
 if cfg.farmTokens then
-if not sweep(hrp.Position, 90, false, nil) then task.wait(0.25) end
-else
-task.wait(0.25)
+if sweep(hrp.Position, 90, false, nil) then return end
 end
+if cfg.fieldWalk ~= false and F.fieldWalk(hrp) then return end
+task.wait(0.25)
 end
 task.spawn(function()
 while not shuttingDown do
@@ -5635,6 +5782,7 @@ addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
 local cFarm = card(pMain, "Farming")
 addToggle(cFarm, "Auto farm (walk / tween)", "farmOn")
 addToggle(cFarm, "Collect my tokens", "farmTokens")
+addToggle(cFarm, "Walk around field", "fieldWalk")
 addToggle(cFarm, "Auto claim hive", "autoClaimHive")
 addStat(cFarm, "Hive", function() local F = RLY.F return (F and F.hiveNote) or "-" end)
 addStat(cFarm, "Activity", function()
