@@ -2382,6 +2382,8 @@ end)
 -- safety: your own character always stays visible (the camera fades it when it gets pushed inside you while tweening through things)
 do
 local list, forChar, at = {}, nil, 0
+local seen = setmetatable({}, { __mode = "k" })
+local warned = false
 pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
 RunService:BindToRenderStep("FrostHopShowSelf", Enum.RenderPriority.Last.Value, function()
 local c = lp.Character
@@ -2393,7 +2395,13 @@ if d:IsA("BasePart") or d:IsA("Decal") then list[#list + 1] = d end
 end
 end
 for _, d in ipairs(list) do
-if d.LocalTransparencyModifier ~= 0 then d.LocalTransparencyModifier = 0 end
+local part = d:IsA("BasePart")
+local tr = d.Transparency
+if seen[d] == nil or tr < seen[d] then seen[d] = tr end
+local fixed = nil
+if part and d.LocalTransparencyModifier ~= 0 then d.LocalTransparencyModifier = 0 fixed = "LocalTransparencyModifier" end
+if tr >= 0.99 and seen[d] < 0.99 then d.Transparency = seen[d] fixed = "Transparency" end
+if fixed and not warned then warned = true warn("[FrostHop] restored visibility: " .. d:GetFullName() .. " (" .. fixed .. ")") end
 end
 end)
 end
@@ -2415,6 +2423,11 @@ for _, d in ipairs(ncParts) do if d.Parent then d.CanCollide = true end end
 ncParts = nil
 end
 end
+F.ncConn = RunService.Stepped:Connect(function()
+if ncParts then
+for _, d in ipairs(ncParts) do d.CanCollide = false end
+end
+end)
 local function zoneAt(pos)
 local fz = workspace:FindFirstChild("FlowerZones")
 if not fz then return nil end
@@ -2440,6 +2453,8 @@ local mark, markT, stuck = hrp0.Position, os.clock(), 0
 local targetZone = zoneAt(pos)
 local tvel = nil
 local lowY = nil
+local forceTween = false
+local floorAt, floorVal = nil, nil
 while true do
 if not on() or (abort and abort()) then return "aborted" end
 if F.dodging then task.wait(0.1) return "aborted" end
@@ -2456,12 +2471,18 @@ if d <= stop and math.abs(hrp.Position.Y - pos.Y) < 14 then return "ok" end
 if os.clock() > limit then return "stuck" end
 local inTarget = targetZone ~= nil and zoneAt(hrp.Position) == targetZone
 local useTween
-if fast or mode == "tween" then useTween = true
+-- walking only works inside the target's field (walls and ledges surround them): from outside, tween in first
+local outside = targetZone ~= nil and (not inTarget or hrp.Position.Y - pos.Y > 10 or pos.Y - hrp.Position.Y > 10)
+if fast or mode == "tween" or forceTween or outside then useTween = true
 elseif mode == "walk" then useTween = false
 else useTween = d > walkR and not inTarget end
 if useTween then
 setNoclip(true)
-local goal = Vector3.new(pos.X, pos.Y + (fast and 0.5 or 3), pos.Z)
+-- aim at standing height above the floor: never into the ground and never up into the air
+if not floorAt or (floorAt - pos).Magnitude > 1 then floorAt, floorVal = pos, F.floorY(pos) end
+local goalY = pos.Y + (fast and 0.5 or 3)
+if floorVal and math.abs(pos.Y - floorVal) <= 14 then goalY = floorVal + F.standHeight() end
+local goal = Vector3.new(pos.X, goalY, pos.Z)
 local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
 setNoclip(true)
 local cur = hrp.Position
@@ -2491,7 +2512,7 @@ if os.clock() - markT >= 0.7 then
 if (hrp.Position - mark).Magnitude < 0.8 then
 stuck = stuck + 1
 hum.Jump = true
-if stuck >= 4 then hum:MoveTo(hrp.Position) return "stuck" end
+if stuck >= 2 then forceTween, stuck = true, 0 limit = os.clock() + 8 end
 else
 stuck = 0
 end
@@ -2510,7 +2531,7 @@ if not ok then error(res, 0) end
 return res
 end
 
-local HONEY_ID, TREAT_ID = "1472135114", "2028453802"
+local HONEY_ID, TREAT_ID = "1472135114", "2028574353"
 local OWNER_KEYS = { "PlayerName", "Owner", "OwnerName", "OwnerId", "UserId", "Player" }
 local function mine(p)
 for _, k in ipairs(OWNER_KEYS) do
@@ -2583,6 +2604,8 @@ if F[k] then for p in pairs(F[k]) do F[k][p] = nil end end
 end
 end
 F.MARKED = { "Marked token", "rareOn" }
+F.LISTED = { "Listed rare", "rareOn" }
+F.gameBan = {}
 function F.loadTokenIds()
 local function key(x) return (string.gsub(string.lower(tostring(x)), "[^%w]", "")) end
 local byName = {}
@@ -2594,7 +2617,13 @@ local known = {
 ["2495936060"] = "Blue Extract", ["2495935291"] = "Red Extract", ["2545746569"] = "Oil", ["2584584968"] = "Enzymes",
 ["2504978518"] = "Glue", ["2542899798"] = "Glitter", ["3835877932"] = "Tropical Drink",
 }
+known["1674871631"], known["2028453802"], known["1952796032"] = "Ticket", "Blueberry", "Pineapple"
+known["1952740625"], known["1952682401"] = "Strawberry", "Sunflower Seed"
 for id, n in pairs(known) do F.idItem[id] = byName[key(n)] end
+-- ids a public farming script lists as rare tokens (it gives no item names for them)
+for id in string.gmatch("6077173317 8277901755 2863468407 8055428094 8054996680 5144657109 4935580111 3030569073 2319943273 2028603146 1471848094 1471849394 1471850677 4520739302 8277778300 8277780065 8277781666 8277783113 1987253833 1987257040 1987255318 6134473023 2863122826 8310376128 2306224708 2529092020 2676715441", "%d+") do
+F.idItem[id] = F.idItem[id] or F.LISTED
+end
 for id in string.gmatch(tostring(cfg.customRareTex or ""), "%d%d%d%d%d+") do F.idItem[id] = F.MARKED end
 task.spawn(function()
 pcall(function()
@@ -2603,13 +2632,23 @@ local lib = require(mod)
 local types = lib.GetTypes()
 for name, def in pairs(types) do
 if type(def) == "table" then
+local k = key(name)
+if k == "honey" or k == "treat" or k == "royaljelly" then
+for field, v in pairs(def) do
+local f = string.lower(tostring(field))
+if (string.find(f, "icon", 1, true) or string.find(f, "image", 1, true) or string.find(f, "texture", 1, true) or string.find(f, "decal", 1, true)) and (type(v) == "string" or type(v) == "number") then
+local id = string.match(tostring(v), "%d%d%d%d%d+")
+if id then F.gameBan[id] = true F.idItem[id] = nil end
+end
+end
+end
 local it = byName[key(name)] or (def.DisplayName and byName[key(def.DisplayName)]) or (def.Name and byName[key(def.Name)])
 if it then
 for field, v in pairs(def) do
 local f = string.lower(tostring(field))
 if (string.find(f, "icon", 1, true) or string.find(f, "image", 1, true) or string.find(f, "texture", 1, true) or string.find(f, "decal", 1, true)) and (type(v) == "string" or type(v) == "number") then
 local id = string.match(tostring(v), "%d%d%d%d%d+")
-if id and id ~= "1472135114" and id ~= "2028453802" and F.idItem[id] ~= F.MARKED then
+if id and id ~= "1472135114" and id ~= "2028574353" and F.idItem[id] ~= F.MARKED then
 F.idItem[id] = it
 F.gameIds = F.gameIds + 1
 end
@@ -2626,7 +2665,7 @@ function F.itemById(p, list)
 for id in string.gmatch(texOf(p), "%d%d%d%d%d+") do
 local it = F.idItem[id]
 if it then
-if it == F.MARKED then if list == F.RARE_ITEMS then return it end
+if it == F.MARKED or it == F.LISTED then if list == F.RARE_ITEMS then return it end
 else
 for _, x in ipairs(list) do if x == it then return it end end
 end
@@ -2767,6 +2806,8 @@ if t.flag then return true end
 if y < t.y then t.y = y end
 if sz > t.sz then t.sz = sz end
 if tr < t.tr then t.tr = tr end
+-- a collected token tips over; live tokens stay upright
+if math.abs(p.Orientation.Z) > 1 then return true end
 if sz < t.sz * 0.6 or tr - t.tr > 0.3 then t.flag = true return true end
 return y - t.y > 3
 end)
@@ -2781,6 +2822,17 @@ F.firstSeen = setmetatable({}, { __mode = "k" })
 -- Ability lock: from the moment a sprout is destroyed or a boss dies until the loot-before-hop timer ends (and then all the way
 -- through the server hop) nothing except rare drops and reward items may be collected.
 F.lockUntil = 0
+-- every different token picture ever seen is written to FrostHop/token_log.txt with how it was classified
+F.logged, F.logLines = {}, {}
+F.noTouch = setmetatable({}, { __mode = "k" })
+function F.logToken(p)
+local tex = texOf(p)
+if tex == "" or F.logged[tex] then return end
+F.logged[tex] = true
+local it = F.rareItemOf(p) or F.otherItemOf(p)
+F.logLines[#F.logLines + 1] = tex .. " | " .. (F.isBannedToken(p) and "banned" or kindOf(p)) .. (it and (" | " .. it[1]) or "") .. " | name=" .. p.Name
+if canFile then pcall(writefile, FOLDER .. "/token_log.txt", table.concat(F.logLines, "\n")) end
+end
 function F.lockAbility(secs) F.lockUntil = math.max(F.lockUntil, os.clock() + (tonumber(secs) or 0)) end
 function F.abilityLocked()
 if hopping then return true end
@@ -2810,7 +2862,18 @@ local folder = workspace:FindFirstChild("Collectibles")
 if not folder then return end
 for _, c in ipairs(folder:GetChildren()) do
 local p = tokenPart(c)
-if p and not F.firstSeen[p] then F.firstSeen[p] = now end
+if p then
+if not F.firstSeen[p] then
+F.firstSeen[p] = now
+elseif now - F.firstSeen[p] > 0.2 and F.isBannedToken then
+if F.isBannedToken(p) then
+if p.CanTouch then p.CanTouch = false F.noTouch[p] = true end
+elseif F.noTouch[p] then
+p.CanTouch, F.noTouch[p] = true, nil
+end
+F.logToken(p)
+end
+end
 end
 end)
 end
@@ -2822,6 +2885,7 @@ F.banCache = setmetatable({}, { __mode = "k" })
 F.banTex = {}
 for id in string.gmatch(tostring(cfg.bannedTex or ""), "%d%d%d%d%d+") do F.banTex[id] = true end
 F.HASTE_ID = "65867881"
+F.JELLY_ID = "1471882621"
 F.BAN_WORDS = { "honey", "royaljelly", "royal", "jelly", "haste", "treat" }
 function F.isBannedToken(p)
 local c = F.banCache[p]
@@ -2830,6 +2894,11 @@ local k = kindOf(p)
 local tex = texOf(p)
 local banned = (k == "honey" or k == "treat")
 local isReward = F.rareItemOf(p) ~= nil or F.otherItemOf(p) ~= nil
+if not isReward then
+for id in string.gmatch(tex, "%d%d%d%d%d+") do
+if id == F.JELLY_ID or F.gameBan[id] then banned = true break end
+end
+end
 if not banned and not isReward and tex ~= "" then
 for id in string.gmatch(tex, "%d%d%d%d%d+") do
 if F.banTex[id] then banned = true break end
@@ -2925,6 +2994,27 @@ F.banCache = setmetatable({}, { __mode = "k" })
 saveCfg()
 return "banned list cleared"
 end
+function F.floorY(pos)
+local rp = RaycastParams.new()
+rp.FilterType = Enum.RaycastFilterType.Exclude
+rp.RespectCanCollide = true
+local ex = {}
+for _, pl in ipairs(Players:GetPlayers()) do if pl.Character then ex[#ex + 1] = pl.Character end end
+for _, n in ipairs({ "Monsters", "Collectibles", "Bees", "Particles" }) do
+local f = workspace:FindFirstChild(n)
+if f then ex[#ex + 1] = f end
+end
+if F.platform then ex[#ex + 1] = F.platform end
+rp.FilterDescendantsInstances = ex
+local hit = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -400, 0), rp)
+return hit and hit.Position.Y or nil
+end
+-- height of the character's centre above the floor
+function F.standHeight()
+local _, hrp, hum = parts()
+if hrp and hum and hum.HipHeight > 0 then return hum.HipHeight + hrp.Size.Y / 2 end
+return 3
+end
 local function tokensNear(center, radius, skipHT, maxDy, dropsOnly)
 local out = {}
 local folder = workspace:FindFirstChild("Collectibles")
@@ -2936,7 +3026,12 @@ local pos = p.Position
 if flat(pos, center) <= radius and math.abs(pos.Y - center.Y) <= (maxDy or 30) and mine(p) then
 local k = kindOf(p)
 local ri = k == "rare" and F.rareItemOf(p)
-local okTok = not F.isCollecting(p, k == "ability")
+local okTok = not F.isCollecting(p) and p.Transparency <= 0.5
+-- a reward still falling from the sky is picked up once it is near the ground
+if okTok and (k == "rare" or k == "other") then
+local fy = F.floorY(pos)
+if fy and pos.Y - fy > 12 then okTok = false end
+end
 okTok = okTok and not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat"))
 -- drop / reward phases: only rare drops, always-on reward items and unknown burst drops. Ability, attack and baby love tokens are ignored.
 do
@@ -2974,8 +3069,10 @@ if hum then hum:MoveTo(tp) end
 else
 -- noclip + sit slightly above the token so the legs are never pushed into the floor (that glitches / flings the character)
 setNoclip(true)
-local ty = math.min(tp.Y, y0)
-hrp.CFrame = CFrame.new(tp.X, ty + 1, tp.Z) * (hrp.CFrame - hrp.CFrame.Position)
+local ty = math.min(tp.Y, y0) + 1
+local fy = F.floorY(tp)
+if fy and tp.Y - fy <= 14 then ty = fy + F.standHeight() end
+hrp.CFrame = CFrame.new(tp.X, ty, tp.Z) * (hrp.CFrame - hrp.CFrame.Position)
 hrp.AssemblyLinearVelocity = Vector3.zero
 end
 if firetouchinterest then pcall(function() firetouchinterest(hrp, p, 0) firetouchinterest(hrp, p, 1) end) end
@@ -3814,6 +3911,7 @@ F.hiveNote = F.hiveNote == "no free hive yet, waiting" and "no free hive" or "co
 return false
 end
 function F.cleanup()
+if F.ncConn then pcall(function() F.ncConn:Disconnect() end) F.ncConn = nil end
 pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
 if F.walkConn then pcall(function() F.walkConn:Disconnect() end) F.walkConn = nil end
 setNoclip(false)
@@ -4089,7 +4187,13 @@ if not (rf and rf:IsA("RemoteFunction")) then return false end
 local done = false
 task.spawn(function()
 local ok, data = pcall(function() return rf:InvokeServer() end)
-if ok and type(data) == "table" then
+if ok and type(data) == "table" and type(data.EquippedSprinkler) == "string" then
+local sq = squashName(data.EquippedSprinkler)
+for _, e in ipairs(F.SPR_NAMES) do
+if string.find(sq, e[1], 1, true) then F.sprTier = e[2] break end
+end
+end
+if ok and type(data) == "table" and not F.sprTier then
 local best = 0
 local function walk(t, depth)
 for _, v in pairs(t) do
@@ -4134,13 +4238,20 @@ local v0 = hum.UseJumpPower and hum.JumpPower or math.sqrt(2 * g * hum.JumpHeigh
 local tApex = v0 / g
 local fireAt = math.max(tApex - F.SPR_LEAD, 0.05)
 local thresh = g * F.SPR_LEAD
+local oldPower, oldHeight = hum.JumpPower, hum.JumpHeight
+if F.bigJump then
+if hum.UseJumpPower then hum.JumpPower = 70 else hum.JumpHeight = 12.5 end
+v0 = hum.UseJumpPower and hum.JumpPower or math.sqrt(2 * g * hum.JumpHeight)
+tApex = v0 / g
+fireAt = math.max(tApex - F.SPR_LEAD, 0.05)
+end
 hum.Jump = true
 pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
 local tj = os.clock()
 local started = false
 while os.clock() - tj < tApex + 0.4 do
 RunService.Heartbeat:Wait()
-if not on() or abort() then return false end
+if not on() or abort() then hum.JumpPower, hum.JumpHeight = oldPower, oldHeight return false end
 local e = os.clock() - tj
 local vy = hrp.AssemblyLinearVelocity.Y
 if vy > 1 then started = true end
@@ -4148,6 +4259,7 @@ if started and vy <= thresh then break end
 if e >= fireAt + (started and 0.05 or 0.1) then break end
 end
 pcall(function() cmd:FireServer({ Name = name }) end)
+if F.bigJump then hum.JumpPower, hum.JumpHeight = oldPower, oldHeight end
 -- wait to land before anything else moves the character
 local t1 = os.clock()
 task.wait(0.15)
@@ -4180,9 +4292,13 @@ local _, hrp = parts()
 if not hrp then return false end
 local o = OFF[i]
 setAct("Sprout", "placing sprinkler " .. i .. "/" .. n)
-local res = goTo(F.inZone(zone, pos + Vector3.new(o[1], 0, o[2]), hrp.Position.Y), 3, abort, nil, "walk")
+local spot = F.inZone(zone, pos + Vector3.new(o[1], 0, o[2]), zone and zone.Position.Y or pos.Y)
+local res = goTo(spot, 3, abort, nil, "tween")
 if res == "aborted" then return false end
+task.wait(0.15)
+F.bigJump = n > 1
 if not F.jumpPlace(cmd, name, abort) then return false end
+task.wait(0.8)
 F.sprinkNote = "fired '" .. name .. "' x" .. i .. " of " .. n .. " (tier " .. tostring(tier) .. ")"
 end
 return true
@@ -4201,7 +4317,11 @@ local ev = ReplicatedStorage:FindFirstChild("Events")
 local remote = ev and ev:FindFirstChild("ToolCollect")
 if remote then remote:FireServer() end
 local tool = c:FindFirstChildOfClass("Tool")
-if tool then tool:Activate() end
+if tool then
+local click = tool:FindFirstChild("ClickEvent")
+if click then click:FireServer() end
+tool:Activate()
+end
 end)
 end
 end
@@ -4210,7 +4330,7 @@ end)
 -- until the bees kill it. Bosses are left to their own logic.
 F.dodging = false
 F.dodgeIgnore = setmetatable({}, { __mode = "k" })
-F.DODGE_SKIP = { "vicious", "windy", "mondo", "coconut", "coco crab", "tunnel bear", "king beetle" }
+F.DODGE_SKIP = { "stump", "snail", "vicious", "windy", "mondo", "coconut", "coco crab", "tunnel bear", "king beetle" }
 function F.isBossMob(m)
 local n = string.lower(m.Name)
 for _, w in ipairs(F.DODGE_SKIP) do
@@ -6184,6 +6304,8 @@ end,
 }
 
 local function handle(d, key)
+local me = lp.Character
+if me and (d == me or d:IsDescendantOf(me)) then return end
 if alive and cfg[key] and d.Parent then pcall(handlers[key], d) end
 end
 
