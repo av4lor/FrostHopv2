@@ -139,11 +139,66 @@ tunnelHp = 25,
 cocoAbove = 5,
 babyLoveId = "",
 autoPlanters = false,
-planterPreset = "Blue",
-harvestAfterTime = true,
+planterMethod = "Nectar",
+planterPreset = "Custom",
+harvestAtPct = true,
+harvestAt = 100,
+harvestAfterTime = false,
+harvestHours = 1,
+nectarComforting = true, nectarComfortingPri = 1, nectarComfortingMin = 18, nectarHrsComforting = 0, nectarAtComforting = 0,
+nectarMotivating = true, nectarMotivatingPri = 2, nectarMotivatingMin = 18, nectarHrsMotivating = 0, nectarAtMotivating = 0,
+nectarSatisfying = true, nectarSatisfyingPri = 3, nectarSatisfyingMin = 12, nectarHrsSatisfying = 0, nectarAtSatisfying = 0,
+nectarRefreshing = true, nectarRefreshingPri = 2, nectarRefreshingMin = 12, nectarHrsRefreshing = 0, nectarAtRefreshing = 0,
+nectarInvigorating = false, nectarInvigoratingPri = 5, nectarInvigoratingMin = 16, nectarHrsInvigorating = 0, nectarAtInvigorating = 0,
+planterCycle = 1,
+fieldCycle = 1,
+planterTimes = {},
+planterNA = {},
+plantV3 = false,
 session = { secs = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 },
 stats = { vics = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, altJoins = 0 },
 }
+-- planter and field data (nectar bonuses from the wiki; "once" planters are one-time use and off by default)
+do
+local PLANTER_DATA = {
+{ name = "Paper", hours = 1, once = true, all = 0.75 },
+{ name = "Ticket", hours = 2, once = true, all = 2 },
+{ name = "Sticker", hours = 3, once = true, all = 2 },
+{ name = "Festive", hours = 4, once = true, all = 3 },
+{ name = "Plastic", hours = 2 },
+{ name = "Candy", hours = 4, nectar = { Motivating = 1.2 } },
+{ name = "Red Clay", hours = 6, fav = "Red", nectar = { Satisfying = 1.2, Invigorating = 1.2 } },
+{ name = "Blue Clay", hours = 6, fav = "Blue", nectar = { Refreshing = 1.2, Comforting = 1.2 } },
+{ name = "Tacky", hours = 8, fav = "Start", nectar = { Satisfying = 1.25, Comforting = 1.25 } },
+{ name = "Pesticide", hours = 10, fav = "Start", nectar = { Satisfying = 1.3, Motivating = 1.3 } },
+{ name = "Heat-Treated", hours = 12, fav = "Red", nectar = { Invigorating = 1.4, Motivating = 1.4 } },
+{ name = "Hydroponic", hours = 12, fav = "Blue", nectar = { Refreshing = 1.4, Comforting = 1.4 } },
+{ name = "Petal", hours = 14, fav = "White", nectar = { Satisfying = 1.5, Comforting = 1.5 } },
+{ name = "Planter of Plenty", hours = 16, all = 1.5 },
+}
+local FIELD_DATA = {
+{ name = "Sunflower Field", color = "White", nectar = "Satisfying", start = true },
+{ name = "Dandelion Field", color = "White", nectar = "Comforting", start = true },
+{ name = "Mushroom Field", color = "Red", nectar = "Motivating", start = true },
+{ name = "Blue Flower Field", color = "Blue", nectar = "Refreshing", start = true },
+{ name = "Clover Field", color = "White", nectar = "Invigorating", start = true },
+{ name = "Spider Field", color = "White", nectar = "Motivating" },
+{ name = "Bamboo Field", color = "Blue", nectar = "Comforting" },
+{ name = "Strawberry Field", color = "Red", nectar = "Refreshing" },
+{ name = "Pumpkin Patch", color = "White", nectar = "Satisfying" },
+{ name = "Cactus Field", color = "White", nectar = "Invigorating" },
+{ name = "Pine Tree Forest", color = "Blue", nectar = "Comforting" },
+{ name = "Rose Field", color = "Red", nectar = "Motivating" },
+{ name = "Mountain Top Field", color = "White", nectar = "Invigorating" },
+{ name = "Pepper Patch", color = "Red", nectar = "Invigorating" },
+{ name = "Coconut Field", color = "White", nectar = "Refreshing" },
+{ name = "Pineapple Patch", color = "White", nectar = "Satisfying" },
+{ name = "Stump Field", color = "Blue", nectar = "Motivating" },
+}
+genv.__FH_PD = { planters = PLANTER_DATA, fields = FIELD_DATA }
+for _, P in ipairs(PLANTER_DATA) do cfg["plAllow" .. (string.gsub(P.name, "[^%w]", ""))] = not P.once end
+for _, f in ipairs(FIELD_DATA) do cfg["fldAllow" .. (string.gsub(f.name, "[^%w]", ""))] = true end
+end
 local function loadCfg()
 local path = readPath(CFG_FILE, OLD_CFG_FILE)
 if not path then return end
@@ -158,6 +213,12 @@ if type(v[i]) ~= "string" then break end
 list[#list + 1] = string.sub(v[i], 1, 24)
 end
 if #list > 0 then cfg.altNames = list end
+elseif k == "planterTimes" or k == "planterNA" then
+local t = {}
+for sk, sv in pairs(v) do
+if type(sk) == "string" and type(sv) == "number" then t[sk] = sv end
+end
+cfg[k] = t
 elseif type(v) == "table" then
 for sk, sv in pairs(v) do
 if type(cfg[k][sk]) == type(sv) then cfg[k][sk] = sv end
@@ -169,6 +230,14 @@ end
 end
 end
 loadCfg()
+-- planters v3: harvest at percentage is the default again, the old "harvest ready planters" switch is gone
+if not cfg.plantV3 then
+cfg.harvestAfterTime = false
+cfg.harvestAtPct = true
+cfg.planterPreset = "Custom"
+cfg.plantV3 = true
+end
+if cfg.planterMethod ~= "Manual" and cfg.planterMethod ~= "Nectar" and cfg.planterMethod ~= "Cycles" then cfg.planterMethod = "Nectar" end
 cfg.checkTime = math.clamp(math.floor(tonumber(cfg.checkTime) or 5), 1, 60)
 -- one-time: switch every token / drop option on and use the max tween speed (you can turn things off again afterwards)
 if not cfg.speedV2 then cfg.rareTweenSpeed = 400 cfg.speedV2 = true end
@@ -739,6 +808,404 @@ local lines = { r.root and string.format("yours/assumed yours: %d | ready (100%%
 for _, e in ipairs(r.list) do lines[#lines + 1] = e[1] .. (e[3] and " [owner unknown; treated as yours]" or "") .. " | " .. tostring(e[4] or "?") .. " | growth " .. (e[2] and (string.format("%.1f", e[2]) .. "%") or "NOT FOUND") end
 local report = table.concat(lines, "\n")
 print("[FrostHop] planter check:\n" .. report)
+return report
+end
+end
+-- ===== Planters v3: reads the game's own planter data, knows planter / nectar / field facts, tracks nectar =====
+do
+local RS = game:GetService("ReplicatedStorage")
+local function sq(x) return (string.gsub(string.lower(tostring(x)), "[^%w]", "")) end
+PLT.sq = sq
+local joinClock = os.clock()
+PLT.PLANTERS = genv.__FH_PD.planters
+PLT.FIELDS = genv.__FH_PD.fields
+PLT.NECTARS = { "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }
+PLT.METHODS = { "Manual", "Nectar", "Cycles" }
+PLT.PRESETS = { "Custom", "Best Nectar", "Blue", "Red", "White", "All" }
+function PLT.plKey(name) return "plAllow" .. (string.gsub(name, "[^%w]", "")) end
+function PLT.fldKey(name) return "fldAllow" .. (string.gsub(name, "[^%w]", "")) end
+function PLT.fieldInfo(name)
+local s2 = sq(name)
+for _, f in ipairs(PLT.FIELDS) do if sq(f.name) == s2 then return f end end
+return nil
+end
+function PLT.nectarOfField(name)
+local f = name and PLT.fieldInfo(name)
+return f and f.nectar or nil
+end
+-- the planter table entry for a game planter type name ("BlueClay", "Blue Clay Planter", "The Planter Of Plenty"...)
+function PLT.byType(t)
+local s2 = sq(t)
+if s2 == "" then return nil end
+local best, bl
+for _, P in ipairs(PLT.PLANTERS) do
+local n = sq(P.name)
+if s2 == n or s2 == n .. "planter" or s2 == "the" .. n or s2 == "the" .. n .. "planter" or string.find(s2, n, 1, true) then
+if not best or #n > bl then best, bl = P, #n end
+end
+end
+return best
+end
+function PLT.mult(P, nectar)
+if not P then return 1 end
+return P.all or (P.nectar and P.nectar[nectar]) or 1
+end
+-- true when the planter grows faster in that field (red / blue / white flowers, or the starting zone)
+function PLT.favours(P, f)
+if not (P and P.fav and f) then return false end
+if P.fav == "Start" then return f.start == true end
+return f.color == P.fav
+end
+function PLT.setAllowed(planterFn, fieldFn)
+for _, P in ipairs(PLT.PLANTERS) do cfg[PLT.plKey(P.name)] = planterFn(P) and true or false end
+for _, f in ipairs(PLT.FIELDS) do cfg[PLT.fldKey(f.name)] = fieldFn(f) and true or false end
+saveCfg()
+end
+function PLT.applyPreset(name)
+cfg.planterPreset = name
+if name == "All" then
+PLT.setAllowed(function(P) return not P.once end, function() return true end)
+elseif name == "Best Nectar" then
+PLT.setAllowed(function(P) return not P.once and (P.all ~= nil or P.nectar ~= nil) end, function() return true end)
+elseif name == "Blue" or name == "Red" or name == "White" then
+PLT.setAllowed(function(P) return not P.once end, function(f) return f.color == name end)
+else
+saveCfg()
+end
+end
+
+-- nectar level estimate in hours: the game does not expose it, so each harvest adds an estimate and it drains in real time
+function PLT.nectarHours(N)
+local hrs = tonumber(cfg["nectarHrs" .. N]) or 0
+local at = tonumber(cfg["nectarAt" .. N]) or 0
+if at <= 0 then return 0 end
+return math.max(0, hrs - (os.time() - at) / 3600)
+end
+function PLT.addNectar(N, h)
+local cur = PLT.nectarHours(N)
+cfg["nectarHrs" .. N] = math.min(48, cur + h)
+cfg["nectarAt" .. N] = os.time()
+saveCfg()
+end
+function PLT.onHarvest(e)
+local N = e.nectar
+if N and e.P then PLT.addNectar(N, 0.4 * e.P.hours * PLT.mult(e.P, N) * math.clamp((e.pct or 100) / 100, 0.1, 1)) end
+cfg.planterTimes[tostring(e.id)] = nil
+end
+
+-- ===== reading the game's planters =====
+local function ups(f)
+local g = (debug and debug.getupvalues) or getupvalues
+if type(g) ~= "function" or type(f) ~= "function" then return nil end
+local ok, r = pcall(g, f)
+return (ok and type(r) == "table") and r or nil
+end
+local function isPlMap(t)
+if type(t) ~= "table" then return false end
+local n = 0
+for _, v in pairs(t) do
+if type(v) == "table" and v.GrowthPercent ~= nil then return true end
+n = n + 1
+if n > 40 then break end
+end
+return false
+end
+function PLT.module()
+if PLT._mod ~= nil then return PLT._mod or nil end
+local m = RS:FindFirstChild("LocalPlanters")
+local ok, r = pcall(function() return m and require(m) end)
+PLT._mod = (ok and type(r) == "table") and r or false
+return PLT._mod or nil
+end
+-- the table the game keeps its planters in (growth, owner flag, type, id). It is a live table, so it is found once and kept.
+function PLT.table()
+if PLT._tbl and PLT._tblAt and os.clock() - PLT._tblAt < 60 then return PLT._tbl end
+local mod = PLT.module()
+if not mod then return nil end
+local found
+for _, v in pairs(mod) do if isPlMap(v) then found = v break end end
+if not found then
+local fns = {}
+if type(mod.LoadPlanter) == "function" then fns[1] = mod.LoadPlanter end
+for _, v in pairs(mod) do if type(v) == "function" and v ~= mod.LoadPlanter then fns[#fns + 1] = v end end
+local first = fns[1] and ups(fns[1])
+if first and type(first[4]) == "table" and (isPlMap(first[4]) or next(first[4]) == nil) then found = first[4] end
+if not found then
+for _, f in ipairs(fns) do
+local u = ups(f)
+if u then for _, v in pairs(u) do if isPlMap(v) then found = v break end end end
+if found then break end
+end
+end
+end
+PLT._tbl, PLT._tblAt = found, found and os.clock() or nil
+return found
+end
+local function ownerGuess(e)
+for _, k in ipairs({ "Owner", "OwnerId", "OwnerUserId", "OwnerName", "UserId", "PlayerName", "Player" }) do
+local v = e[k]
+if v ~= nil then
+if typeof(v) == "Instance" then return v == lp end
+if type(v) == "number" then return v == lp.UserId end
+if type(v) == "string" then
+local x = string.lower(v)
+return x == string.lower(lp.Name) or x == string.lower(lp.DisplayName) or x == tostring(lp.UserId)
+end
+end
+end
+return nil
+end
+function PLT.modelFor(e)
+if e._m and e._m.Parent then return e._m end
+local raw = e.raw
+if raw then
+for _, k in ipairs({ "Model", "PlanterModel", "Planter", "Pot", "Instance", "Object" }) do
+local v = raw[k]
+if typeof(v) == "Instance" then e._m = v return v end
+end
+end
+local root = workspace:FindFirstChild("Planters")
+if not root then return nil end
+local tsq = sq(e.type)
+local byName
+for _, m in ipairs(root:GetChildren()) do
+if m:IsA("Model") or m:IsA("BasePart") then
+for _, key in ipairs({ "ActorID", "PlanterID", "ID", "Id" }) do
+local a = m:GetAttribute(key)
+if a == nil then
+local c = m:FindFirstChild(key)
+if c and c:IsA("ValueBase") then a = c.Value end
+end
+if a ~= nil and tostring(a) == tostring(e.id) then e._m = m return m end
+end
+if not byName and tsq ~= "" and string.find(sq(m.Name), tsq, 1, true) and PLT.ownerOf and PLT.ownerOf(m, root) == true then byName = m end
+end
+end
+e._m = byName
+return byName
+end
+PLT.posCache = {}
+-- a planter always sits in or right next to a flower field; anything else is a bad reading and is never walked to
+function PLT.sane(p)
+if typeof(p) ~= "Vector3" or p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then return false end
+if math.abs(p.Y) > 1500 then return false end
+local fz = workspace:FindFirstChild("FlowerZones")
+if not fz then return true end
+local any = false
+for _, z in ipairs(fz:GetChildren()) do
+if z:IsA("BasePart") then
+any = true
+local rel = z.CFrame:PointToObjectSpace(p)
+local dx = math.max(math.abs(rel.X) - z.Size.X / 2, 0)
+local dz = math.max(math.abs(rel.Z) - z.Size.Z / 2, 0)
+if math.sqrt(dx * dx + dz * dz) <= 100 and math.abs(p.Y - z.Position.Y) <= 120 then return true end
+end
+end
+return not any
+end
+function PLT.posOf(e)
+local c = PLT.posCache[e.key]
+if c then return c end
+local cands = {}
+local raw = e.raw
+if raw then
+for _, k in ipairs({ "Pos", "Position", "Origin", "Location", "CFrame", "SoilPosition" }) do
+local v = raw[k]
+if typeof(v) == "Vector3" then cands[#cands + 1] = v elseif typeof(v) == "CFrame" then cands[#cands + 1] = v.Position end
+end
+end
+local m = PLT.modelFor(e)
+if m then
+local ok, p = pcall(function()
+local soil = m:FindFirstChild("Soil", true)
+if soil and soil:IsA("BasePart") then return soil.Position end
+if m:IsA("Model") then return m:GetPivot().Position end
+return m.Position
+end)
+if ok and typeof(p) == "Vector3" then cands[#cands + 1] = p end
+end
+local pos
+for _, p in ipairs(cands) do
+if PLT.sane(p) then pos = p break end
+end
+if pos then PLT.posCache[e.key] = pos end
+return pos
+end
+function PLT.fieldAt(pos)
+local fz = workspace:FindFirstChild("FlowerZones")
+if fz then
+for _, z in ipairs(fz:GetChildren()) do
+if z:IsA("BasePart") then
+local rel = z.CFrame:PointToObjectSpace(pos)
+if math.abs(rel.X) <= z.Size.X / 2 and math.abs(rel.Z) <= z.Size.Z / 2 then return z.Name end
+end
+end
+end
+local ok, f = pcall(nearestField, pos)
+if ok and f and f ~= "?" then return f end
+return nil
+end
+function PLT.ready()
+local t = PLT.table()
+if t then
+if next(t) ~= nil then return true end
+return os.clock() - joinClock >= 12
+end
+return workspace:FindFirstChild("Planters") ~= nil and os.clock() - joinClock >= 8
+end
+-- true while the planter data may still be loading after joining a server and a placement could follow
+function PLT.loading()
+local t = PLT.table()
+return t ~= nil and next(t) == nil and os.clock() - joinClock < 12
+end
+local function finish(ent)
+ent.P = PLT.byType(ent.type)
+ent.name = ent.P and ent.P.name or ent.type
+ent.pos = PLT.posOf(ent)
+ent.field = ent.pos and PLT.fieldAt(ent.pos) or nil
+ent.nectar = ent.field and PLT.nectarOfField(ent.field) or nil
+return ent
+end
+-- your planters only: { key, id, type, name, pct (0-100), pos, field, nectar, P, raw }
+function PLT.entries(force)
+local now = os.clock()
+if not force and PLT._ec and now - (PLT._ecAt or 0) < 0.5 then return PLT._ec end
+local list = {}
+local t = PLT.table()
+if t then
+PLT.mode = "game"
+for key, e in pairs(t) do
+if type(e) == "table" and e.GrowthPercent ~= nil then
+local mine = e.IsMine
+if mine == nil then mine = ownerGuess(e) end
+if mine == true then
+local g = tonumber(e.GrowthPercent) or 0
+local id = e.ActorID or key
+list[#list + 1] = finish({ key = "pl:" .. tostring(id), id = id, type = tostring(e.Type or e.PlanterType or "?"), pct = math.clamp(g <= 1.0001 and g * 100 or g, 0, 100), raw = e })
+end
+end
+end
+else
+-- the game's planter data could not be read (executor without getupvalues): fall back to the planter models, yours only
+PLT.mode = "models"
+local root = workspace:FindFirstChild("Planters")
+if root and PLT.ownerOf and PLT.growthOf then
+for _, m in ipairs(root:GetChildren()) do
+if (m:IsA("Model") or m:IsA("BasePart")) and PLT.ownerOf(m, root) == true then
+local g = PLT.growthOf(m)
+list[#list + 1] = finish({ key = "pl:" .. m:GetFullName(), id = m, type = m.Name, pct = g or 0, unknownPct = g == nil, _m = m })
+end
+end
+end
+end
+table.sort(list, function(a, b) return tostring(a.key) < tostring(b.key) end)
+PLT._ec, PLT._ecAt = list, now
+return list
+end
+function PLT.has(id)
+for _, e in ipairs(PLT.entries(true)) do if e.id == id then return true end end
+return false
+end
+-- first time each planter is seen (survives hops), so "harvest after X hours" has an age to go by
+function PLT.noteSeen(entries)
+local changed, present = false, {}
+for _, e in ipairs(entries) do
+local k = tostring(e.id)
+present[k] = true
+if cfg.planterTimes[k] == nil then cfg.planterTimes[k] = os.time() changed = true end
+end
+if PLT.ready() then
+for k in pairs(cfg.planterTimes) do
+if not present[k] then cfg.planterTimes[k] = nil changed = true end
+end
+end
+if changed then saveCfg() end
+end
+function PLT.ageOf(e)
+local t = tonumber(cfg.planterTimes[tostring(e.id)])
+if t then return math.max(0, os.time() - t) end
+return e.P and (e.pct / 100) * e.P.hours * 3600 or 0
+end
+
+-- ===== names the game wants when placing a planter =====
+function PLT.gameKeys()
+if PLT._gk then return PLT._gk end
+local gk = {}
+local m = RS:FindFirstChild("PlanterTypes")
+local ok, mod = pcall(function() return m and require(m) end)
+if ok and type(mod) == "table" then
+local function take(t)
+if type(t) == "table" then for k in pairs(t) do if type(k) == "string" then gk[sq(k)] = k end end end
+end
+local okT, types = pcall(function() return mod.GetTypes and mod.GetTypes() end)
+if okT then take(types) end
+-- also read the tables the game keeps inside GetTypes (other scripts take the planter names from there), merged with the above
+if type(mod.GetTypes) == "function" then
+local u = ups(mod.GetTypes)
+if u then for _, v in pairs(u) do take(v) end end
+end
+end
+PLT._gk = gk
+return gk
+end
+-- every name worth trying, best guess first
+function PLT.placeNames(P)
+local gk = PLT.gameKeys()
+local s2 = sq(P.name)
+local key = gk[s2] or gk["the" .. s2]
+if not key then
+for k, v in pairs(gk) do if string.find(k, s2, 1, true) or string.find(s2, k, 1, true) then key = v break end end
+end
+local names, seen = {}, {}
+local function add(n) if n and not seen[n] then seen[n] = true names[#names + 1] = n end end
+pcall(function()
+for _, e in ipairs(PLT.entries()) do
+if e.P == P and e.type and e.type ~= "?" then add(e.type .. " Planter") end
+end
+end)
+if key then
+if string.find(string.lower(key), "planter$") then add(key) else add(key .. " Planter") end
+add(key)
+end
+add(P.name .. " Planter")
+add(P.name)
+add("The " .. P.name .. " Planter")
+add("The " .. P.name)
+add((string.gsub(P.name, " of ", " Of ")) .. " Planter")
+return names
+end
+
+-- ===== debug text for the Planters tab =====
+function PLT.debugReport()
+local lines = {}
+local hasUp = (debug and type(debug.getupvalues) == "function") or type(getupvalues) == "function"
+lines[#lines + 1] = "LocalPlanters: " .. tostring(PLT.module() ~= nil) .. " | getupvalues: " .. tostring(hasUp) .. " | source: " .. tostring(PLT.mode or "?")
+local t = PLT.table()
+if t then
+local n = 0
+for k, e in pairs(t) do
+n = n + 1
+if type(e) == "table" and n <= 6 then
+local bits = {}
+for kk, vv in pairs(e) do
+local tv = type(vv)
+if tv == "string" or tv == "number" or tv == "boolean" then bits[#bits + 1] = tostring(kk) .. "=" .. tostring(vv)
+else bits[#bits + 1] = tostring(kk) .. ":" .. (typeof(vv) or tv) end
+if #bits >= 12 then break end
+end
+lines[#lines + 1] = "entry " .. tostring(k) .. " { " .. table.concat(bits, ", ") .. " }"
+end
+end
+lines[#lines + 1] = "planters in game table: " .. n
+else
+lines[#lines + 1] = "planter table not found"
+end
+for _, e in ipairs(PLT.entries(true)) do
+lines[#lines + 1] = string.format("MINE %s | %s%% | field %s | pos %s | model %s", e.name, e.unknownPct and "?" or string.format("%.1f", e.pct), tostring(e.field), e.pos and "yes" or "no", PLT.modelFor(e) and "yes" or "no")
+end
+for _, N in ipairs(PLT.NECTARS) do lines[#lines + 1] = N .. " nectar (estimate): " .. string.format("%.1fh", PLT.nectarHours(N)) end
+local report = table.concat(lines, "\n")
+print("[FrostHop] planter debug:\n" .. report)
 return report
 end
 end
@@ -2057,7 +2524,7 @@ setStatus("Alt find expired, skipping it")
 task.wait(0.1)
 break
 end
-if force > 0 and e >= force and not s.fromAlt then
+if force > 0 and e >= math.max(force, 10) and not tpBusy and not s.fromAlt then
 pcall(TeleportService.TeleportCancel, TeleportService)
 if s.fromAlt then nextServer, nextServerAt = s, os.clock() end
 setStatus("Hop took over " .. force .. "s, forcing it")
@@ -2536,6 +3003,7 @@ return nil
 end
 local function goToRun(pos, stop, abort, fast, mode, track)
 stop = stop or 3
+if not F.sanePos(pos) then return "stuck" end
 local _, hrp0 = parts()
 if not hrp0 then return "aborted" end
 local d0 = flat(hrp0.Position, pos)
@@ -2615,6 +3083,34 @@ mark, markT = hrp.Position, os.clock()
 end
 end
 end
+end
+-- the playable map is the area around the flower fields; targets far outside it are bad readings, never travel there
+F.mapBox, F.mapBoxAt = nil, 0
+function F.sanePos(p)
+if typeof(p) ~= "Vector3" or p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then return false end
+if p.Y < -150 or p.Y > 900 then return false end
+if os.clock() - F.mapBoxAt > 30 or not F.mapBox then
+F.mapBoxAt = os.clock()
+local fz = workspace:FindFirstChild("FlowerZones")
+if fz then
+local x0, x1, z0, z1
+for _, z in ipairs(fz:GetChildren()) do
+if z:IsA("BasePart") then
+local px, pz = z.Position.X, z.Position.Z
+x0 = x0 and math.min(x0, px) or px
+x1 = x1 and math.max(x1, px) or px
+z0 = z0 and math.min(z0, pz) or pz
+z1 = z1 and math.max(z1, pz) or pz
+end
+end
+if x0 and #fz:GetChildren() >= 10 then F.mapBox = { x0, x1, z0, z1 } end
+end
+end
+if PLT.sane(p) and workspace:FindFirstChild("FlowerZones") then return true end
+local b = F.mapBox
+if not b then return math.abs(p.X) < 5000 and math.abs(p.Z) < 5000 end
+local M = 500
+return p.X >= b[1] - M and p.X <= b[2] + M and p.Z >= b[3] - M and p.Z <= b[4] + M
 end
 F.moving = 0
 local function goTo(pos, stop, abort, fast, mode, track)
@@ -3810,44 +4306,7 @@ lootAround(F.lootCenter, math.max(F.lootUntil - os.clock(), 1), false, true)
 return true
 end
 
-local FIELD_SETS = {
-Blue = { "blue flower", "bamboo", "pine tree", "stump" },
-Red = { "strawberry", "mushroom", "rose", "pepper" },
-White = { "sunflower", "dandelion", "pineapple", "pumpkin", "coconut", "cactus", "clover", "spider" },
-}
-F.presets = { "Blue", "Red", "White", "All" }
-local function fieldOk(pos)
-local set = FIELD_SETS[cfg.planterPreset]
-if not set then return true end
-local f = string.lower(tostring(nearestField(pos)))
-for _, w in ipairs(set) do
-if string.find(f, w, 1, true) then return true end
-end
-return false
-end
-local function planterList()
-local out = {}
-local root = workspace:FindFirstChild("Planters")
-if not (root and PLT.ownerOf and PLT.growthOf) then return out end
-local seen = {}
-local function visit(node)
-for _, ch in ipairs(node:GetChildren()) do
-if ch:IsA("Model") then
-if not seen[ch] then
-seen[ch] = true
-if PLT.ownerOf(ch, root) == true then
-local ok, cf = pcall(function() return ch:GetPivot() end)
-if ok then out[#out + 1] = { m = ch, g = PLT.growthOf(ch), pos = cf.Position, name = ch.Name } end
-end
-end
-elseif ch:IsA("Folder") then
-visit(ch)
-end
-end
-end
-visit(root)
-return out
-end
+-- ===== planters: auto collect (harvest) and auto place =====
 local function interact(model)
 local fired = false
 for _, d in ipairs(model:GetDescendants()) do
@@ -3861,60 +4320,278 @@ end
 end
 return fired
 end
-local function planterRound(aliveFn)
-for _, pl in ipairs(planterList()) do
-if pl.g and pl.g >= 99.99 and pl.m.Parent and not blockedNow(pl.m) and fieldOk(pl.pos) then
-setAct("Planter", "harvesting " .. pl.name)
-local res = goTo(groundBelow(pl.pos + Vector3.new(0, 4, 0)), 5, function() return not aliveFn() end)
-if res ~= "ok" then block(pl.m, 120) F.planterNote = "could not reach " .. pl.name return true end
-local fired = interact(pl.m)
+-- harvest rules from the settings: at a growth percentage and / or after a number of hours
+function F.planterTp(pos)
+if not F.sanePos(pos) then return false end
+local _, hrp = parts()
+if not hrp then return false end
+setNoclip(false)
+hrp.CFrame = CFrame.new(pos) * (hrp.CFrame - hrp.CFrame.Position)
+hrp.AssemblyLinearVelocity = Vector3.zero
+hrp.AssemblyAngularVelocity = Vector3.zero
+task.wait(0.4)
+return parts() ~= nil
+end
+function F.planterDue(e)
+if e.unknownPct then return false end
+if cfg.harvestAtPct and e.pct >= math.clamp(tonumber(cfg.harvestAt) or 100, 1, 100) - 0.01 then return true end
+if cfg.harvestAfterTime and PLT.ageOf(e) >= (tonumber(cfg.harvestHours) or 1) * 3600 then return true end
+return false
+end
+-- true / false when your inventory lists that planter, nil when it cannot be told
+function F.ownedPlanter(P)
+if not F._inv or os.clock() - (F._invAt or 0) > 5 then
+F._inv, F._invAt = readInventory() or false, os.clock()
+end
+local eggs = F._inv
+if type(eggs) ~= "table" then return nil end
+local base = PLT.sq(P.name)
+local want = { [base .. "planter"] = true, ["the" .. base .. "planter"] = true }
+if string.find(base, "plenty", 1, true) then want["the" .. base] = true end
+local found = false
+for k, v in pairs(eggs) do
+if type(k) == "string" and want[PLT.sq(k)] then
+found = true
+if type(v) == "number" and v > 0 then return true end
+end
+end
+if found then return false end
+return nil
+end
+function F.allowedPlanters()
+local out, now = {}, os.time()
+for _, P in ipairs(PLT.PLANTERS) do
+if cfg[PLT.plKey(P.name)] and (tonumber(cfg.planterNA[P.name]) or 0) <= now and F.ownedPlanter(P) ~= false then out[#out + 1] = P end
+end
+return out
+end
+function F.allowedFields(occ)
+local out = {}
+local fz = workspace:FindFirstChild("FlowerZones")
+if not fz then return out end
+for _, f in ipairs(PLT.FIELDS) do
+if cfg[PLT.fldKey(f.name)] and not occ[PLT.sq(f.name)] and fz:FindFirstChild(f.name) then out[#out + 1] = f end
+end
+return out
+end
+-- what to place next: { P = planter, field = field name }
+function F.planCandidates(entries)
+local free = 3 - #entries
+if free <= 0 then return {} end
+local method = cfg.planterMethod
+local occ = {}
+for _, e in ipairs(entries) do if e.field then occ[PLT.sq(e.field)] = true end end
+local out = {}
+if method == "Manual" then
+local r = F.replant
+if r and r.P and r.field and not occ[PLT.sq(r.field)] and (tonumber(cfg.planterNA[r.P.name]) or 0) <= os.time() then
+out[1] = { P = r.P, field = r.field, replant = true }
+end
+return out
+end
+local planters = F.allowedPlanters()
+if #planters == 0 then return out end
+if method == "Cycles" then
+local fields = F.allowedFields(occ)
+if #fields == 0 then return out end
+local pi, fi = tonumber(cfg.planterCycle) or 1, tonumber(cfg.fieldCycle) or 1
+for i = 1, math.min(free, #fields) do
+out[#out + 1] = { P = planters[((pi + i - 2) % #planters) + 1], field = fields[((fi + i - 2) % #fields) + 1].name, cycle = true }
+end
+return out
+end
+-- Nectar: nectars that are below their minimum, most important first
+local need = {}
+for _, N in ipairs(PLT.NECTARS) do
+if cfg["nectar" .. N] then
+local min = tonumber(cfg["nectar" .. N .. "Min"]) or 12
+local lvl = PLT.nectarHours(N)
+local covered = false
+for _, e in ipairs(entries) do if e.nectar == N then covered = true end end
+if lvl < min and not covered then
+need[#need + 1] = { N = N, pri = tonumber(cfg["nectar" .. N .. "Pri"]) or 3, lack = min - lvl }
+end
+end
+end
+table.sort(need, function(a, b)
+if a.pri ~= b.pri then return a.pri < b.pri end
+return a.lack > b.lack
+end)
+local used = {}
+for _, nd in ipairs(need) do
+if #out >= free then break end
+local ranked = {}
+for _, P in ipairs(planters) do ranked[#ranked + 1] = P end
+table.sort(ranked, function(a, b)
+local ma, mb = PLT.mult(a, nd.N), PLT.mult(b, nd.N)
+if ma ~= mb then return ma > mb end
+return a.hours > b.hours
+end)
+local fields = {}
+for _, f in ipairs(F.allowedFields(occ)) do
+if f.nectar == nd.N and not used[f.name] then fields[#fields + 1] = f end
+end
+if #fields > 0 then
+local P = ranked[1]
+table.sort(fields, function(a, b) return (PLT.favours(P, a) and 1 or 0) > (PLT.favours(P, b) and 1 or 0) end)
+out[#out + 1] = { P = P, field = fields[1].name, N = nd.N }
+used[fields[1].name] = true
+end
+end
+return out
+end
+function F.harvestPlanter(e, aliveFn)
+setAct("Planter", "harvesting " .. e.name)
+setStatus("Harvesting planter: " .. e.name)
+local abort = function() return not aliveFn() end
+if e.pos then
+local hres = goTo(groundBelow(e.pos + Vector3.new(0, 4, 0)), 4, function() return not aliveFn() end, 150, "tween")
+if hres == "aborted" then return false end
+if hres ~= "ok" and not F.planterTp(e.pos + Vector3.new(0, 4, 0)) then block(e.key, 120) F.planterNote = "could not reach " .. e.name return false end
+end
+local ev = ReplicatedStorage:FindFirstChild("Events")
+local collect = ev and ev:FindFirstChild("PlanterModelCollect")
+local function gone() return not PLT.has(e.id) end
+if collect then pcall(function() collect:FireServer(e.id) end) end
 local t0 = os.clock()
-while aliveFn() and pl.m.Parent and os.clock() - t0 < 4 do
-local g = PLT.growthOf(pl.m)
-if g and g < 5 then break end
-task.wait(0.25)
+while aliveFn() and os.clock() - t0 < 4 and not gone() do task.wait(0.25) end
+if not gone() then
+local m = PLT.modelFor(e)
+if m then interact(m) end
+t0 = os.clock()
+while aliveFn() and os.clock() - t0 < 3 and not gone() do task.wait(0.25) end
 end
-if pl.m.Parent and (PLT.growthOf(pl.m) or 100) >= 99.99 then
-block(pl.m, 180)
-F.planterNote = pl.name .. (fired and " did not respond to harvest" or " has no harvest prompt")
-return true
+if not gone() then
+block(e.key, 180)
+F.planterNote = e.name .. " did not respond to harvest"
+return false
 end
+PLT.onHarvest(e)
 cfg.session.planters = (cfg.session.planters or 0) + 1
 F.planters = F.planters + 1
-F.planterNote = "harvested " .. pl.name
+F.planterNote = "harvested " .. e.name .. (e.field and (" in " .. e.field) or "")
+if cfg.planterMethod == "Manual" and e.P and e.field then F.replant = { P = e.P, field = e.field } end
+if e.pos then
 local t1 = os.clock()
 while aliveFn() and os.clock() - t1 < 6 do
-if not sweep(pl.pos, 40, false, nil) then task.wait(0.2) end
+if not sweep(e.pos, 40, false, nil) then task.wait(0.2) end
 end
-if cfg.autoPlanters then
+end
+saveCfg()
+return true
+end
+function F.placePlanter(c, entries, aliveFn)
+local fz = workspace:FindFirstChild("FlowerZones")
+local zone = fz and fz:FindFirstChild(c.field)
+if not (zone and zone:IsA("BasePart")) then return false end
+local abort = function() return not aliveFn() end
+setAct("Planter", "placing " .. c.P.name .. " in " .. c.field)
+setStatus("Placing planter: " .. c.P.name .. " in " .. c.field)
+for _, e in ipairs(PLT.entries(true)) do
+if e.field and PLT.sq(e.field) == PLT.sq(c.field) then F.planterNote = c.field .. " already has a planter" return false end
+end
+local spot = groundBelow(Vector3.new(zone.Position.X, zone.Position.Y + 8, zone.Position.Z))
+local res = goTo(spot, 3, abort, 150, "tween")
+if res == "aborted" then return false end
+if res ~= "ok" and not F.planterTp(spot + Vector3.new(0, 4, 0)) then F.planterNote = "could not reach " .. c.field return false end
+task.wait(0.35)
 local ev = ReplicatedStorage:FindFirstChild("Events")
 local cmd = ev and ev:FindFirstChild("PlayerActivesCommand")
-if cmd then
-pcall(function() cmd:FireServer({ Name = pl.name }) end)
-task.wait(1.5)
-local back = false
-for _, n in ipairs(planterList()) do if flat(n.pos, pl.pos) < 12 then back = true end end
-F.planterNote = back and ("replanted " .. pl.name) or ("replant sent for " .. pl.name .. " (not confirmed)")
+if not cmd then F.planterNote = "PlayerActivesCommand not found" return false end
+local before = {}
+for _, e in ipairs(PLT.entries(true)) do before[tostring(e.id)] = true end
+local function plCount() local r = workspace:FindFirstChild("Planters") return r and #r:GetChildren() or 0 end
+local beforeN = plCount()
+local names = PLT.placeNames(c.P)
+while #names > 4 do table.remove(names) end
+local placed, seenModel
+for _, nm in ipairs(names) do
+if not aliveFn() then return false end
+pcall(function() cmd:FireServer({ Name = nm }) end)
+local t0 = os.clock()
+while aliveFn() and os.clock() - t0 < 4 do
+task.wait(0.25)
+for _, e in ipairs(PLT.entries(true)) do
+if not before[tostring(e.id)] then placed = e break end
+end
+if not placed and plCount() > beforeN then seenModel = true end
+if placed or seenModel then break end
+end
+if placed or seenModel then break end
+end
+if placed or seenModel then
+F.plFail = F.plFail or {}
+F.plFail[c.P.name] = nil
+if placed then cfg.planterTimes[tostring(placed.id)] = os.time() end
+if c.cycle then
+cfg.planterCycle = (tonumber(cfg.planterCycle) or 1) + 1
+cfg.fieldCycle = (tonumber(cfg.fieldCycle) or 1) + 1
+end
+if c.replant then F.replant = nil end
+F.planterNote = "placed " .. c.P.name .. " in " .. c.field
+saveCfg()
+return true
+end
+-- not placed: skip it briefly; only after 3 misses in a row is it treated as not owned for half an hour
+F.plFail = F.plFail or {}
+F.plFail[c.P.name] = (F.plFail[c.P.name] or 0) + 1
+cfg.planterNA[c.P.name] = os.time() + (F.plFail[c.P.name] >= 3 and 1800 or 300)
+if c.replant then F.replant = nil end
+F.planterNote = c.P.name .. " not placed, tried: " .. table.concat(names, " / ")
+saveCfg()
+return false
+end
+-- one planter action per call (harvest or place); returns true while there is more to do
+function F.planterRound(aliveFn)
+if not cfg.autoPlanters then return false end
+if not PLT.ready() then
+if PLT.loading() and cfg.planterMethod ~= "Manual" and #F.allowedPlanters() > 0 and aliveFn() then
+setAct("Planter", "waiting for planter data")
+task.wait(0.5)
+return true
+end
+return false
+end
+local entries = PLT.entries(true)
+PLT.noteSeen(entries)
+for _, e in ipairs(entries) do
+if F.planterDue(e) and not blockedNow(e.key) then
+F.harvestPlanter(e, aliveFn)
+return true
 end
 end
+if #entries < 3 and (F.placeTries or 0) < 8 then
+local cands = F.planCandidates(entries)
+if cands[1] then
+F.placeTries = (F.placeTries or 0) + 1
+F.placePlanter(cands[1], entries, aliveFn)
 return true
 end
 end
 return false
 end
 function F.beforeHop(aliveFn)
-if cfg.roleAlt or not (cfg.farmOn and cfg.enabled and (cfg.harvestAfterTime or cfg.autoPlanters)) then return end
+if cfg.roleAlt or not (cfg.farmOn and cfg.enabled and cfg.autoPlanters) then return end
 F.pause = true
+setStatus("Checking planters...")
 local w = os.clock()
 while F.stepping and os.clock() - w < 5 do task.wait(0.1) end
+F.placeTries = 0
 local t0 = os.clock()
+local done, cancelled = false, false
+local function alive() return not cancelled and aliveFn() end
+task.spawn(function()
 local ok, err = pcall(function()
-while aliveFn() and os.clock() - t0 < 60 and parts() do
-if not planterRound(aliveFn) then break end
+while alive() and os.clock() - t0 < 40 and parts() do
+if not F.planterRound(alive) then break end
 end
 end)
-F.pause = false
 if not ok then warn("[FrostHop] planter error: " .. tostring(err)) end
+done = true
+end)
+while not done and os.clock() - t0 < 45 do task.wait(0.1) end
+cancelled = true
+F.pause = false
 end
 
 function F.ensureHive(aliveFn)
@@ -4513,9 +5190,9 @@ pcall(function()
 local _, hrp, hum = parts()
 if not (hrp and hum) then safe = nil return end
 if (F.moving or 0) <= 0 then setNoclip(false) end
-if hum.Health > 0 and hum.FloorMaterial ~= Enum.Material.Air then
+if hum.Health > 0 and hum.FloorMaterial ~= Enum.Material.Air and F.sanePos(hrp.Position) then
 safe = hrp.Position
-elseif safe and on() and hrp.Position.Y < safe.Y - 80 then
+elseif safe and on() and (hrp.Position.Y < safe.Y - 80 or not F.sanePos(hrp.Position)) then
 setNoclip(false)
 hrp.AssemblyLinearVelocity = Vector3.zero
 hrp.CFrame = CFrame.new(safe + Vector3.new(0, 5, 0))
@@ -6269,48 +6946,141 @@ footer(pBoss)
 end
 do
 addStatusCard(pPlant)
-local cPlStats = card(pPlant, "Your planters")
-local cPlSet = card(pPlant, "Settings")
-local plCache = { t = -10, r = nil }
-local function plRead()
-if os.clock() - plCache.t > 1 then plCache.t, plCache.r = os.clock(), PLT.read() end
-return plCache.r
-end
-addStat(cPlStats, "Placed / ready", function() return PLT.summary() end)
-for i = 1, 3 do
-local r = row(cPlStats, 34)
-local nameL = lbl(r, { Size = UDim2.new(0.7, -4, 1, 0), Text = "Planter " .. i, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
-local infoL = lbl(r, {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.3, -4, 1, 0),
-Text = "-", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
+-- card with a clickable header (down arrow = open, left arrow = closed), same look as the other cards
+local function collapsible(page, title, startOpen)
+local f = new("Frame", {
+Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
+BorderSizePixel = 0, LayoutOrder = nextOrder(page),
+}, page)
+round(f, 14)
+stroke(f, C.line, 1, 0.35)
+pad(f, 4, 14, 4, 14)
+listLayout(f, 0)
+local head = new("TextButton", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = nextOrder(f) }, f)
+lbl(head, { Size = UDim2.new(1, -30, 1, 0), Text = title, Font = Enum.Font.GothamBold, TextSize = 14 })
+local arrow = lbl(head, {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 24, 1, 0),
+Text = startOpen and "▼" or "◀", TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.dim, Font = Enum.Font.GothamBold,
 })
-live[#live + 1] = function()
-local e = plRead().list[i]
-if not e then
-nameL.Text, infoL.Text = "Planter " .. i, "empty"
-return
+local body = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(f), Visible = startOpen }, f)
+listLayout(body, 0)
+head.MouseButton1Click:Connect(function()
+body.Visible = not body.Visible
+arrow.Text = body.Visible and "▼" or "◀"
+end)
+return body
 end
-nameL.Text = tostring(e[1]) .. " (" .. tostring(e[4] or "?") .. ")"
-local g = e[2]
-infoL.Text = g and (g >= 99.99 and "READY" or string.format("%.1f%%", g)) or "?%"
+-- dropdown button; onPick(option) is called when one is chosen
+local function dropdown(c, getLabel, options, onPick)
+local box = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(c) }, c)
+listLayout(box, 4)
+local head = new("TextButton", {
+Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = 1,
+}, box)
+round(head, 10)
+local st = stroke(head, C.line, 1, 0.2)
+hoverFx(head, C.btn, st)
+pressFx(head)
+local txt = lbl(head, { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -40, 1, 0), Text = getLabel(), Font = Enum.Font.GothamBold, TextSize = 14 })
+local arrow = lbl(head, {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.new(0, 20, 1, 0),
+Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.GothamBold,
+})
+local list = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.deep, BorderSizePixel = 0, Visible = false, LayoutOrder = 2 }, box)
+round(list, 10)
+pad(list, 4, 6, 4, 6)
+listLayout(list, 2)
+local function refresh() txt.Text = getLabel() end
+for i, opt in ipairs(options) do
+local b = new("TextButton", {
+Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Text = "  " .. opt, Font = Enum.Font.GothamBold, TextSize = 14,
+TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, LayoutOrder = i,
+}, list)
+b.MouseButton1Click:Connect(function()
+list.Visible = false
+arrow.Text = "▼"
+onPick(opt)
+refresh()
+end)
 end
+head.MouseButton1Click:Connect(function()
+list.Visible = not list.Visible
+arrow.Text = list.Visible and "▲" or "▼"
+end)
+return refresh, list
 end
-addStat(cPlStats, "Planters harvested", function() return fmt(cfg.session.planters or 0) end)
-addStat(cPlStats, "Last action", function() local F = RLY.F return (F and F.planterNote ~= "") and F.planterNote or "-" end)
-addToggle(cPlSet, "Harvest ready planters", "harvestAfterTime")
-addToggle(cPlSet, "Auto planters (replant)", "autoPlanters")
-do
-local presetBtn
-presetBtn = addButton(cPlSet, "Preset: " .. tostring(cfg.planterPreset), function()
-local list = RLY.F and RLY.F.presets or { "Blue" }
-local idx = 1
-for i, v in ipairs(list) do if v == cfg.planterPreset then idx = i end end
-cfg.planterPreset = list[(idx % #list) + 1]
-presetBtn.Text = "Preset: " .. cfg.planterPreset
+
+-- Planters: Auto Planters + Method
+local cMain = collapsible(pPlant, "Planters", true)
+addToggle(cMain, "Auto Planters", "autoPlanters")
+dropdown(cMain, function() return "Method: " .. tostring(cfg.planterMethod) end, PLT.METHODS, function(m)
+cfg.planterMethod = m
 saveCfg()
 end)
-presetBtn.Size = UDim2.new(1, 0, 0, 32)
+
+-- Planter Timers (live)
+local cTim = collapsible(pPlant, "Planter Timers", true)
+for i = 1, 3 do
+local r = row(cTim, 26)
+local l = lbl(r, { Size = UDim2.new(1, 0, 1, 0), Text = "", TextSize = 14, TextTruncate = Enum.TextTruncate.AtEnd })
+live[#live + 1] = function()
+local e = PLT.entries()[i]
+if e then
+local nm = e.name
+if not string.find(string.lower(nm), "planter", 1, true) then nm = nm .. " Planter" end
+l.Text = string.format("%s: %s%s", nm, e.unknownPct and "?%" or string.format("%.1f%%", e.pct), e.field and (" (" .. e.field .. ")") or "")
+elseif i == 1 then
+l.Text = (PLT.mode == "models" or PLT.table()) and "No planters placed" or "Planter data not found (see Planter debug)"
+else
+l.Text = ""
 end
+end
+end
+
+-- Nectar: presets, allowed planters / fields, harvest rules and the five nectars
+local cNec = collapsible(pPlant, "Nectar", false)
+local allowRefresh = {}
+local presetRefresh
+local function customNow()
+if cfg.planterPreset ~= "Custom" then
+cfg.planterPreset = "Custom"
+saveCfg()
+if presetRefresh then presetRefresh() end
+end
+end
+presetRefresh = dropdown(cNec, function() return "Preset: " .. tostring(cfg.planterPreset) end, PLT.PRESETS, function(name)
+PLT.applyPreset(name)
+for _, rf in ipairs(allowRefresh) do rf(true) end
+end)
+do
+local _, list = dropdown(cNec, function() return "Allowed Planters" end, { }, function() end)
+for _, P in ipairs(PLT.PLANTERS) do
+allowRefresh[#allowRefresh + 1] = addToggle(list, P.name .. (P.once and " (one-time)" or ""), PLT.plKey(P.name), customNow)
+end
+local _, list2 = dropdown(cNec, function() return "Allowed Fields" end, { }, function() end)
+for _, f in ipairs(PLT.FIELDS) do
+allowRefresh[#allowRefresh + 1] = addToggle(list2, f.name, PLT.fldKey(f.name), customNow)
+end
+end
+addToggle(cNec, "Harvest At Percentage", "harvestAtPct")
+addSlider(cNec, "Harvest At", "harvestAt", 1, 100)
+addToggle(cNec, "Harvest After Time", "harvestAfterTime")
+addSlider(cNec, "Time To Harvest (hours)", "harvestHours", 1, 24)
+for _, N in ipairs(PLT.NECTARS) do
+addToggle(cNec, "Farm " .. N .. " Nectar", "nectar" .. N)
+addSlider(cNec, "Priority", "nectar" .. N .. "Pri", 1, 5)
+addSlider(cNec, "Minimum (hours)", "nectar" .. N .. "Min", 1, 28)
+end
+addNote(cNec, "Priority 1 is more important", 24)
+
+local cSt = card(pPlant, "Status")
+addStat(cSt, "Planters harvested", function() return fmt(cfg.session.planters or 0) end)
+addStat(cSt, "Last action", function() local F = RLY.F return (F and F.planterNote ~= "") and F.planterNote or "-" end)
+local dbgNote = addNote(cSt, "Press the button to see what the script reads from your planters.", 150)
+dbgNote.TextXAlignment = Enum.TextXAlignment.Left
+dbgNote.TextYAlignment = Enum.TextYAlignment.Top
+local dbgBtn = addButton(cSt, "Planter debug", function() dbgNote.Text = PLT.debugReport() end)
+dbgBtn.Size = UDim2.new(1, 0, 0, 32)
 footer(pPlant)
 end
 ;(function()
@@ -6655,6 +7425,7 @@ pcall(saveRewards)
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown == shutdown then genv.__FROSTHOP = nil end
 end
 genv.__FROSTHOP = { shutdown = shutdown }
+
 conns[#conns + 1] = UserInputService.InputBegan:Connect(function(i, processed)
 if processed then return end
 local ok, kc = pcall(function() return Enum.KeyCode[cfg.hideKey] end)
