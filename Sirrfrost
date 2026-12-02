@@ -4024,16 +4024,38 @@ if F.touchToken(p, abort) or F.isCollecting(p) then countToken() block(p, 30) re
 F.failBlock(p, 2, 4)
 return false
 end
+-- reward priority: 1 is picked first. Red Extract and Blue Extract share one rank. Items that are not in the list (the four eggs
+-- Silver, Gold, Diamond, Gifted Silver) go last. Within one rank the token that has been on the ground longest (closest to
+-- despawning) is picked first. Distance is not used for this choice.
+F.REWARD_GROUPS = {
+{ "Gifted Mythic Egg" }, { "Mythic Egg" }, { "Choose-A-Mythic Egg" }, { "Gifted Gold Egg" }, { "Gifted Diamond Egg" },
+{ "Star Egg" }, { "Super Smoothie" }, { "Purple Potion" }, { "Atomic Treat" }, { "Star Jelly" }, { "Magic Bean" },
+{ "Glue" }, { "Glitter" }, { "Blue Extract", "Red Extract" }, { "Oil" }, { "Enzymes" }, { "Ticket" }, { "Tropical Drink" },
+{ "Smooth Dice" }, { "Loaded Dice" }, { "Moon Charm" }, { "Blueberry" }, { "Strawberry" }, { "Pineapple" }, { "Sunflower Seed" },
+{ "Silver Egg" }, { "Gold Egg" }, { "Diamond Egg" }, { "Gifted Silver Egg" },
+}
+F.REWARD_RANK = {}
+for i, g in ipairs(F.REWARD_GROUPS) do
+for _, n in ipairs(g) do F.REWARD_RANK[n] = i end
+end
+function F.rewardScore(tk)
+local rank = 100 -- other (always-on) reward items come after every rare item
+if tk.rare then
+local ri = F.rareItemOf(tk.part)
+rank = (ri and F.REWARD_RANK[ri[1]]) or 99
+end
+local fs = F.firstSeen[tk.part] or os.clock()
+return rank * 1e8 + fs
+end
 local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly)
 local _, hrp = parts()
 if not hrp then return false, false end
 local t = F.tok
 if not (t and t.part.Parent and not blockedNow(t.part)) then
-local best, bd = nil, 1e9
+local best, bd = nil, 1e18
 for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly)) do
-local d = (tk.pos - hrp.Position).Magnitude
-if tk.rare then d = d - 1e6 elseif tk.other then d = d - 5e5 end
-if d < bd then best, bd = tk, d end
+local sc = F.rewardScore(tk)
+if sc < bd then best, bd = tk, sc end
 end
 t = best
 F.tok = t
