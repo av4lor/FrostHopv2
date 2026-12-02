@@ -4637,25 +4637,46 @@ local ground = groundBelow(root.Position)
 local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
 local _, hrpT = parts()
--- Tunnel Bear: never walk to the ground under it (that is where it hits). The tunnel walk already ended next to its spawn,
--- so the platform goes up above it from there.
+-- Tunnel Bear: no walk to the ground under it. Its branch below rises to the set height first, then moves forward to it.
 if not isTunnel then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
 local plat
 if isCoco then plat = makeCocoPlatform(m)
-else
-local extra = 0
-if isTunnel then
--- Tunnel Bear: the platform top sits 3 studs ABOVE the top of the bear (it has to be above the head, the old
--- formula put it below it), no ceiling check (the tunnel has a roof), and you are put on it at once
+elseif isTunnel then
+-- Tunnel Bear: 1) rise straight up until you are "Studs above Coco head" (cocoAbove) above the top of the bear,
+-- 2) move forward until you are over it, 3) only then put the platform there and stand on it. Never walked to at ground level.
 local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
 local up = okB and (bcf.Position.Y + bsize.Y / 2 - root.Position.Y) or 8
-extra = math.clamp(up + 3 - 5, 5, 30)
+local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
+local rise = root.Position.Y + up + gap + F.standHeight() + 0.2
+local spd = travelSpd or 400
+local function moveAir(target)
+setNoclip(true)
+while on() and not monsterDead(m) do
+local _, h = parts()
+if not h then break end
+local cur = h.Position
+local delta = target - cur
+local d = delta.Magnitude
+if d <= 0.8 then break end
+local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+local np = cur + delta.Unit * math.min(d, spd * dt)
+h.CFrame = CFrame.new(np) * (h.CFrame - h.CFrame.Position)
+h.AssemblyLinearVelocity = Vector3.zero
 end
-plat = makePlatform(m, extra, false, isTunnel)
-if plat and isTunnel then F.snapToPlat(plat) end
+setNoclip(false)
+end
+local _, h0 = parts()
+if h0 then moveAir(Vector3.new(h0.Position.X, rise, h0.Position.Z)) end
+local rr = rootOf(m)
+if rr and not monsterDead(m) then moveAir(Vector3.new(rr.Position.X, rise, rr.Position.Z)) end
+if monsterDead(m) then F.lock = nil return end
+plat = makePlatform(m, math.max(0, up + gap - 5), false, true)
+if plat then F.snapToPlat(plat) end
+else
+plat = makePlatform(m, 0, false, false)
 end
 if not plat then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
 -- Tunnel Bear: wait 1s after it spawns (you are already up on the platform) before the attack loop starts
@@ -7534,7 +7555,7 @@ addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addSlider(cBossSet, "Coconut Crab HP", "cocoHp", 20, 500, nil, nil, " HP", 100)
 addSlider(cBossSet, "Tunnel Bear HP", "tunnelHp", 10, 50, nil, nil, " HP", 100)
 addToggle(cBossSet, "Baby Love token", "babyLove")
-addStepper(cBossSet, "Studs above Coco head", "cocoAbove", 1, 20, 1)
+addStepper(cBossSet, "Studs above Coco / Tunnel head", "cocoAbove", 1, 20, 1)
 addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
 addStepper(cBossSet, "Loot wait (s)", "mondoWait", 0, 120, 1)
 local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is alive to see if it is detected.", 80)
