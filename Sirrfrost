@@ -4549,6 +4549,7 @@ end
 -- Baby Love: whenever one is on the field it is fast-tweened to and collected (any fight, sprout, idle), by texture id 1472256444
 function F.babyGrab(center, abort, plat)
 if not cfg.babyLove or hopping then return false end
+if F.tb and (F.tb.baby or (F.tb.stage or 0) >= 2) then return false end
 local _, hrp = parts()
 if not hrp then return false end
 F.babyOK = true
@@ -4563,7 +4564,8 @@ end
 if not best then return false end
 setAct("Baby Love", "collecting")
 F.excursion = plat ~= nil
-collect(best, abort)
+local gotIt = collect(best, abort)
+if gotIt and F.tb then F.tb.baby = true end
 F.excursion = false
 if plat and F.cocoPlatform == plat then F.snapToPlat(plat) end
 return true
@@ -5300,7 +5302,7 @@ elseif tb.stage == 1 then
 local gw = tonumber(cfg.gatherWait) or 8
 local left = math.max(0, gw - (os.clock() - tb.at))
 -- Baby Love: fast tween to it, collect it, come back to the corner. Never waited for.
-if cfg.babyLove and tb.babyTries < 15 then
+if cfg.babyLove and not tb.baby and tb.babyTries < 3 then
 local found, got = F.babyAtConverter(cp, appeared)
 if found then
 tb.babyTries = tb.babyTries + 1
@@ -5312,7 +5314,7 @@ end
 end
 -- Baby Love comes first: the trip down the tunnel only starts once it is collected (and the bees have gathered).
 -- If none ever shows up it gives up after 30s extra so the bear still gets spawned.
-local needBaby = cfg.babyLove and not tb.baby and tb.babyTries < 15 and (os.clock() - tb.at) < gw + 30
+local needBaby = cfg.babyLove and not tb.baby and tb.babyTries < 3 and (os.clock() - tb.at) < gw + 30
 if left <= 0 and not needBaby then
 tb.stage, tb.at = 2, os.clock()
 else
@@ -5328,7 +5330,7 @@ if epos then wps[#wps + 1] = epos end
 local wt = F.landmark("whiteTunnel", epos or cp)
 local wpos = wt and F.pivotOf(wt)
 if wpos and (not epos or (wpos - epos).Magnitude > 6) then wps[#wps + 1] = wpos end
-tb.wps, tb.wi = wps, 1
+tb.wps, tb.wi, tb.wat = wps, 1, os.clock()
 if #wps == 0 then
 F.tunnelNote = "no Tunnel Bear Entrance / White Tunnel object in this server, waiting at the converter"
 else
@@ -5339,7 +5341,17 @@ local wp = tb.wps[tb.wi]
 if wp then
 setAct("Tunnel Bear", tb.wi >= #tb.wps and "going down the tunnel" or "entering the tunnel")
 local res = goTo(wp, 3, appeared, spd, "tween")
-if res == "ok" or res == "stuck" then tb.wi = tb.wi + 1 end
+if res == "ok" or res == "stuck" then
+tb.wi, tb.wat = tb.wi + 1, os.clock()
+elseif os.clock() - (tb.wat or os.clock()) > 12 then
+-- the tween keeps getting cut off: jump straight to the waypoint so the trip cannot hang
+local _, h3 = parts()
+if h3 and not appeared() then
+h3.CFrame = CFrame.new(wp + Vector3.new(0, 3, 0))
+h3.AssemblyLinearVelocity = Vector3.zero
+end
+tb.wi, tb.wat = tb.wi + 1, os.clock()
+end
 else
 tb.stage, tb.at = 3, os.clock()
 F.tbDoneAt = os.clock()
@@ -5349,7 +5361,7 @@ local waited = os.clock() - tb.at
 -- the bear did not spawn: go back out and down the tunnel again (twice at most)
 if waited > 14 and tb.retries < 2 and tb.wps and #tb.wps > 0 then
 tb.retries = tb.retries + 1
-tb.stage, tb.wi = 2, 1
+tb.stage, tb.wi, tb.wat = 2, 1, os.clock()
 return true
 end
 setAct("Tunnel Bear", string.format("down the tunnel, waiting for it to spawn (%ds)", math.floor(waited)))
