@@ -730,7 +730,8 @@ local h = c2 and c2:FindFirstChild("HumanoidRootPart")
 if r and h and (r.Position - h.Position).Magnitude > 250 then res = false end
 end
 end
-BOSS.owner[m] = res
+-- cache only a definite answer (the owner attribute, or armed and yours): a 'not armed / too far' result is checked again later
+if says ~= nil or res then BOSS.owner[m] = res end
 return res
 end
 -- the boss that is alive AND yours (nil when it belongs to someone else)
@@ -3982,7 +3983,7 @@ local protected = isRare or isOther or tok.kind == "babylove"
 if not protected and F.abilityLocked() then return false end
 -- ONLY rare drops (and baby love) are tweened to. Ability tokens and reward items are always walked to.
 -- (attack tokens are tweened only while standing on a boss platform, walking would drop you under the boss)
-local walkIt = not (isRare or tok.kind == "babylove" or (tok.kind == "damage" and F.platform ~= nil))
+local walkIt = not (isRare or tok.kind == "babylove" or F.fastRewards or (tok.kind == "damage" and F.platform ~= nil))
 local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -4652,7 +4653,7 @@ while on() and not monsterDead(m) and os.clock() - tw < 3 do
 setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
-F.tunnelOver(m)
+setNoclip(true)
 else
 plat = makePlatform(m, 0, false, false)
 end
@@ -4666,12 +4667,12 @@ F.preAt = os.clock()
 if F.sproutUp() or (t.kind ~= "vic" and findTarget(t.kind == "windy" and 3 or 4)) then break end
 end
 local r = rootOf(m)
-if isTunnel and r and flat(hrp.Position, r.Position) > 4 and os.clock() - (F.tbOverAt or 0) > 1 then
-F.tbOverAt = os.clock()
-F.tunnelOver(m)
-end
 if r then lastPos = r.Position end
 local did = false
+if isTunnel and r then
+F.tunnelHold(m)
+did = true
+end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
 lastHpAt = os.clock()
@@ -4749,6 +4750,10 @@ did = true
 end
 if not did then task.wait(0.15) end
 end
+local _, hrpNow = parts()
+if isTunnel and not monsterDead(m) and not hrpNow then F.tunnelDeathAt = os.clock() F.tb, F.tunnelStart = nil, nil end
+if isTunnel and on() then F.tunnelMove(F.TB_SPOT) end
+if isTunnel then setNoclip(false) end
 removePlatform()
 F.lock = nil
 -- gone while still healthy = it despawned, it was not killed: no "killed" message, no loot wait, go straight back to the next attempt
@@ -4770,7 +4775,11 @@ end
 saveCfg()
 if F.popup and cfg.popups then pcall(F.popup, t.label .. " killed") end
 end
-if cfg.farmTokens then lootAround(groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind), false, true) end
+if cfg.farmTokens then
+F.fastRewards = isTunnel
+lootAround(groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind), false, true)
+F.fastRewards = false
+end
 end
 end
 
@@ -5322,11 +5331,33 @@ F.tunnelMove(Vector3.new(h.Position.X, alt, h.Position.Z), true)
 local r2 = rootOf(m)
 if r2 then F.tunnelMove(Vector3.new(r2.Position.X, alt, r2.Position.Z)) end
 end
+-- Tunnel Bear: noclip tween (one frame per call) to the exact spot directly above its head: top of the bear plus the
+-- "Studs above Coco / Tunnel head" value plus standing height. Follows the bear while it moves.
+function F.tunnelHold(m)
+local _, h = parts()
+local r = rootOf(m)
+if not (h and r) then return end
+local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
+local up = okB and (bcf.Position.Y + bsize.Y / 2 - r.Position.Y) or 8
+local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
+local goal = Vector3.new(r.Position.X, r.Position.Y + up + gap + F.standHeight(), r.Position.Z)
+local cur = h.Position
+local delta = goal - cur
+local d = delta.Magnitude
+local spd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
+local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+if d > 0.05 then
+local np = cur + delta.Unit * math.min(d, spd * dt)
+h.CFrame = CFrame.new(np) * (h.CFrame - h.CFrame.Position)
+end
+h.AssemblyLinearVelocity = Vector3.zero
+end
 local function tunnelPhase()
 if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
 if not cfg.killTunnel then return false end
 local b = tunnelDef()
-if not b or BOSS.alive(b) then F.tb = nil F.attempt.tunnel = os.clock() return false end
+if F.tunnelDeathAt and b and not BOSS.alive(b) then F.tunnelDeathAt = nil end
+if not b or (BOSS.alive(b) and not F.tunnelDeathAt) then F.tb = nil F.attempt.tunnel = os.clock() return false end
 if F.tunnelQuiet and os.clock() < F.tunnelQuiet then return false end
 local _, state = BOSS.timer(b)
 if state == "cooldown" then F.tunnelStart, F.tb = nil, nil return false end
@@ -5389,6 +5420,7 @@ setAct("Tunnel Bear", "noclip tween to the spawn spot")
 if F.tunnelMove(F.TB_SPOT) then
 tb.stage, tb.at = 3, os.clock()
 F.tbDoneAt = os.clock()
+F.tunnelDeathAt = nil
 end
 else
 local waited = os.clock() - tb.at
@@ -5851,7 +5883,7 @@ if not hrp then return end
 if F.babyGrab(nil, nil, nil) then return end
 if sproutPhase() then return end
 local t = findTargetCached()
-if t then combat(t) return end
+if t and not (F.tunnelDeathAt and t.label == "Tunnel Bear") then combat(t) return end
 if F.sproutFirst() then return end
 if F.rarePhase() then return end
 if F.othersPhase() then return end
