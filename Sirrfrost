@@ -33,7 +33,8 @@ FHK.autoQueued = false
 FHK.queueAuto = function()
 if FHK.autoQueued or FHK.SCRIPT_URL == "" or not FHK.queueTp then return end
 FHK.autoQueued = true
-pcall(FHK.queueTp, "if isfile and isfile(\"" .. FHK.AUTOLOAD_OFF .. "\") then return end loadstring(game:HttpGet(\"" .. FHK.SCRIPT_URL .. "\"))()")
+local waitLoad = (FHK.cfgRef and not FHK.cfgRef.roleMain) and "if not game:IsLoaded() then game.Loaded:Wait() end " or ""
+pcall(FHK.queueTp, "if isfile and isfile(\"" .. FHK.AUTOLOAD_OFF .. "\") then return end " .. waitLoad .. "loadstring(game:HttpGet(\"" .. FHK.SCRIPT_URL .. "\"))()")
 end
 FHK.setAutoLoadFlag = function(on)
 if not FHK.canFile then return end
@@ -270,6 +271,12 @@ end
 cfg.rareOn, cfg.damageTokens, cfg.farmTokens, cfg.babyLove = true, true, true, true
 cfg.allOnV1 = true
 end
+if not cfg.loadStuckV2 then cfg.loadStuck = 40 cfg.loadStuckV2 = true end
+-- LEAN MODE: an account set to "Alt account (search only)" only joins servers, looks for Vicious Bee / Windy Bee / Sprouts and reports them.
+-- When it is on, none of the farming code is loaded: no walking / tweening / token collecting, no boss or planter code, no hive claiming,
+-- no mob dodge, no reward polling, no snow / shimmer animations. The role is read from the saved config, so it takes effect from the next server.
+local LEAN = cfg.roleAlt == true
+FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
 local shuttingDown = false
 FHK.sessionTick = function()
@@ -531,7 +538,7 @@ end
 return bad
 end
 local BOSS, PLT = {}, {}
-do
+if not LEAN then -- boss module (not loaded in lean mode)
 function BOSS.minute() return os.date("!*t", os.time()).min end
 function BOSS.window() return BOSS.minute() < 15 end
 function BOSS.onlyMondo() return cfg.hopMondo and not (cfg.hopVic or cfg.hopWindy or cfg.hopSprouts or cfg.hopBosses) end
@@ -585,7 +592,7 @@ if hasWord(ch.Name, b.looseWords) then spCache[b.key] = ch return ch end
 end
 end
 end
-if not spFallbackAt[b.key] or now - spFallbackAt[b.key] > 60 then
+if not spFallbackAt[b.key] or now - spFallbackAt[b.key] > 180 then
 spFallbackAt[b.key] = now
 for _, d in ipairs(workspace:GetDescendants()) do
 if (d:IsA("Model") or d:IsA("BasePart")) and hasWord(d.Name, b.spawnWords) and d:FindFirstChildWhichIsA("TextLabel", true) then
@@ -599,7 +606,7 @@ end
 local altCache, altAt = {}, {}
 function BOSS.altLabels(b)
 local now = os.clock()
-if altAt[b.key] and now - altAt[b.key] < 30 then
+if altAt[b.key] and now - altAt[b.key] < 120 then
 local out = {}
 for _, l in ipairs(altCache[b.key] or {}) do if l.Parent then out[#out + 1] = l end end
 altCache[b.key] = out
@@ -634,7 +641,7 @@ end
 if found then return total end
 return nil
 end
-function BOSS.timer(b)
+function BOSS.timerRaw(b)
 local inst = BOSS.spawner(b)
 local pool = {}
 if inst then
@@ -663,6 +670,15 @@ end
 if not anyLabel then return nil, "unknown", nil end
 return nil, "ready", seenText
 end
+local tmCache = {}
+function BOSS.timer(b)
+local c = tmCache[b.key]
+local now = os.clock()
+if c and now - c.at < 1 then return c[1], c[2], c[3] end
+local a, st, tx = BOSS.timerRaw(b)
+tmCache[b.key] = { a, st, tx, at = now }
+return a, st, tx
+end
 function BOSS.alive(b)
 local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
@@ -671,15 +687,56 @@ if hasWord(m.Name, b.words) and not genv.__FH_dead(m) then return m end
 end
 return nil
 end
+-- Ownership: a boss counts as yours only if it appeared while your own spawn routine for that boss was running (armed),
+-- and you were close to it. A boss somebody else spawned (or one already there when you joined) is never fought.
+-- If the game itself says who owns the boss (an Owner-type attribute or value), that wins.
+BOSS.armed = {}
+BOSS.owner = setmetatable({}, { __mode = "k" })
+BOSS.OWNER_KEYS = { "Owner", "OwnerName", "OwnerId", "OwnerUserId", "SpawnedBy", "Summoner", "PlayerName", "Player", "UserId" }
+function BOSS.arm(b) BOSS.armed[b.key] = os.clock() end
+function BOSS.ownerSays(m)
+local mine = { string.lower(lp.Name), string.lower(lp.DisplayName), tostring(lp.UserId) }
+local function check(v)
+if v == nil or type(v) == "boolean" then return nil end
+if typeof(v) == "Instance" then v = v.Name end
+local x = string.lower(tostring(v))
+if x == "" or x == "nil" or x == "0" then return nil end
+for _, n in ipairs(mine) do if x == n then return true end end
+return false
+end
+for _, k in ipairs(BOSS.OWNER_KEYS) do
+local r = check(m:GetAttribute(k))
+if r ~= nil then return r end
+local ch = m:FindFirstChild(k)
+if ch and (ch:IsA("StringValue") or ch:IsA("IntValue") or ch:IsA("NumberValue") or ch:IsA("ObjectValue")) then
+r = check(ch.Value)
+if r ~= nil then return r end
+end
+end
+return nil
+end
+function BOSS.mine(b, m)
+local c = BOSS.owner[m]
+if c ~= nil then return c end
+local says = BOSS.ownerSays(m)
+local res = says
+if res == nil then
+local t = BOSS.armed[b.key]
+res = t ~= nil and os.clock() - t < 12
+if res then
+local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
+local c2 = lp.Character
+local h = c2 and c2:FindFirstChild("HumanoidRootPart")
+if r and h and (r.Position - h.Position).Magnitude > 250 then res = false end
+end
+end
+BOSS.owner[m] = res
+return res
+end
+-- the boss that is alive AND yours (nil when it belongs to someone else)
 function BOSS.aliveMine(b)
-local monsters = workspace:FindFirstChild("Monsters")
-if not monsters then return nil end
-for _, m in ipairs(monsters:GetChildren()) do
-if hasWord(m.Name, b.words) and not genv.__FH_dead(m) then
-local chk = BOSS.mineCheck
-if not chk or chk(b, m) then return m end
-end
-end
+local m = BOSS.alive(b)
+if m and BOSS.mine(b, m) then return m end
 return nil
 end
 local function fmtLeft(s)
@@ -691,7 +748,8 @@ return sec .. "s"
 end
 function BOSS.statusText(b)
 if not cfg[b.cfgKey] then return "Off" end
-if BOSS.alive(b) then return "Alive" end
+local am = BOSS.alive(b)
+if am then return BOSS.mine(b, am) and "Alive" or "Alive (not yours)" end
 local secs, state = BOSS.timer(b)
 if state == "ready" then return "Can spawn now" end
 if state == "cooldown" then return "Can spawn in " .. fmtLeft(secs) end
@@ -701,9 +759,11 @@ function BOSS.findBoss()
 if not cfg.hopBosses then return nil end
 for _, b in ipairs(BOSS.LIST) do
 if cfg[b.cfgKey] then
-if BOSS.alive(b) then return { name = b.label, alive = true } end
+if BOSS.aliveMine(b) then return { name = b.label, alive = true } end
+if not BOSS.alive(b) then
 local _, state = BOSS.timer(b)
 if state == "ready" then return { name = b.label, alive = false } end
+end
 end
 end
 return nil
@@ -720,7 +780,14 @@ end
 return table.concat(lines, "\n")
 end
 end
-do
+if LEAN then -- the run loop still calls these four; an alt never hops for bosses
+BOSS.window = function() return false end
+BOSS.onlyMondo = function() return false end
+BOSS.untilText = function() return "-" end
+BOSS.find = function() return nil end
+BOSS.findBoss = function() return nil end
+end
+if not LEAN then -- planter reader (not loaded in lean mode)
 local GROW_WORDS = { "growth", "percent", "progress", "grown" }
 local function hasWord(name)
 local n = string.lower(name)
@@ -840,7 +907,7 @@ return report
 end
 end
 -- ===== Planters v3: reads the game's own planter data, knows planter / nectar / field facts, tracks nectar =====
-do
+if not LEAN then -- planters v3 (not loaded in lean mode)
 local RS = game:GetService("ReplicatedStorage")
 local function sq(x) return (string.gsub(string.lower(tostring(x)), "[^%w]", "")) end
 PLT.sq = sq
@@ -1312,8 +1379,6 @@ local text = table.concat(lines, "\n")
 print("[FrostHop] " .. word .. " check:\n" .. text)
 return counted, text
 end
-local considerSprout, rescanSprouts, sproutActive, sproutReport
-do
 local sproutSet = {}
 local patLower = string.lower(cfg.sproutPattern)
 FHK.BLOCK = { "spawn", "summon", "debug", "generator", "dispenser", "machine", "template", "emitter", "statue" }
@@ -1367,14 +1432,14 @@ end
 local function isSproutClass(d)
 return d:IsA("Model") or d:IsA("BasePart")
 end
-function considerSprout(d)
+local function considerSprout(d)
 if patLower ~= "" and isSproutClass(d) then
 if nameEndsWithPattern(d.Name) then
 sproutSet[d] = true
 end
 end
 end
-function rescanSprouts()
+local function rescanSprouts()
 patLower = string.lower(cfg.sproutPattern)
 sproutSet = {}
 local n = 0
@@ -1388,7 +1453,7 @@ local function sproutFolderChildren()
 local f = workspace:FindFirstChild("Sprouts")
 return f and f:GetChildren() or {}
 end
-function sproutActive()
+local function sproutActive()
 for d in pairs(sproutSet) do
 if d:IsDescendantOf(workspace) then
 if sproutValid(d) then return d.Name end
@@ -1417,7 +1482,7 @@ end
 return nil
 end
 genv.__FH_sproutPos = FHK.RLY_SPROUT_POS
-function sproutReport()
+local function sproutReport()
 local counted, ignored = {}, {}
 local function add(d)
 if d:IsDescendantOf(workspace) then
@@ -1434,12 +1499,11 @@ if isSproutClass(c) and not sproutSet[c] then add(c) end
 end
 return counted, ignored
 end
-end
 local conns = {}
 conns[#conns + 1] = workspace.DescendantAdded:Connect(considerSprout)
 local rewards = { init = false, last = {}, earned = {} }
-local function saveRewards()
-if not FHK.canFile then return end
+local function saveRewards(force)
+if not FHK.canFile or (LEAN and not force) then return end
 pcall(writefile, FHK.REW_FILE, HttpService:JSONEncode({ init = rewards.init, last = rewards.last, earned = rewards.earned }))
 end
 local rewPath = FHK.readPath(FHK.REW_FILE, FHK.OLD_REW_FILE)
@@ -1573,8 +1637,6 @@ local ok, res = pcall(function() return game:HttpGet(url) end)
 if ok then return res, 200 end
 return nil, nil
 end
-local shWrite, shJson, tryClaim, fetchShared
-do
 local SH_SERVERS = FHK.FOLDER .. "/shared_servers.json"
 local SH_LOCK = FHK.FOLDER .. "/shared_lock.txt"
 FHK.SH_BACK = FHK.FOLDER .. "/shared_backoff.json"
@@ -1588,11 +1650,11 @@ if not FHK.canFile then return nil end
 local ok, r = pcall(readfile, path)
 if ok and type(r) == "string" and r ~= "" then return r end
 end
-function shWrite(path, v)
+local function shWrite(path, v)
 if not FHK.canFile then return end
 pcall(writefile, path, type(v) == "string" and v or HttpService:JSONEncode(v))
 end
-function shJson(path)
+local function shJson(path)
 local raw = shRead(path)
 if not raw then return nil end
 local ok, d = pcall(function() return HttpService:JSONDecode(raw) end)
@@ -1608,7 +1670,7 @@ if not ts then return false end
 if os.time() - tonumber(ts) > claimTTL() then return false end
 return uid ~= MY_ID
 end
-function tryClaim(id)
+local function tryClaim(id)
 if not FHK.canFile then return true end
 if isClaimedByOther(id) then return false end
 shWrite(claimPath(id), MY_ID .. ":" .. os.time())
@@ -1645,7 +1707,7 @@ end
 return nil, limited and 429 or nil
 end
 FHK.SLOT = {}
-function fetchShared()
+local function fetchShared()
 local nowt = os.time()
 local cached = shJson(SH_SERVERS) or memCache
 if cached and cached.t and cached.s and #cached.s > 0 and nowt - cached.t < FHK.CACHE_TTL then return cached.s end
@@ -1723,7 +1785,6 @@ task.spawn(pruneClaims)
 return list
 end
 return stale
-end
 end
 local function pickServer()
 local list = fetchShared()
@@ -2424,6 +2485,13 @@ end
 end
 -- every other account's latest local record: { low = { ts =, d = } }
 function RLY.lcEntries()
+local nowc = os.clock()
+if RLY.lcCache and nowc - (RLY.lcCacheAt or 0) < 0.6 then return RLY.lcCache end
+local res = RLY.lcEntriesRaw()
+RLY.lcCache, RLY.lcCacheAt = res, nowc
+return res
+end
+function RLY.lcEntriesRaw()
 local out = {}
 if not (FHK.canFile and RLY.room()) then return out end
 local me = string.lower(lp.Name)
@@ -2504,7 +2572,7 @@ end
 end
 pcall(RLY.lcRead)
 end
-task.wait(0.4)
+task.wait(cfg.roleMain and 0.5 or 1)
 end
 end)
 task.spawn(function()
@@ -2965,7 +3033,7 @@ cfg.session = { secs = 0, alive = os.time(), vics = 0, gifted = 0, sprouts = 0, 
 rewards.earned = {}
 rewards.srv = {}
 saveCfg()
-saveRewards()
+saveRewards(true)
 end
 local refreshControls
 local function setEnabled(v)
@@ -2981,7 +3049,7 @@ end
 end
 local C
 do
-do
+if not LEAN then -- farming module (not loaded in lean mode)
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}, { __mode = "k" }), lootUntil = 0, lootCenter = nil, lootSkip = false,
@@ -3074,12 +3142,58 @@ if fixed and not warned then warned = true warn("[FrostHop] restored visibility:
 end
 end)
 end
-local ncParts = nil
+local ncParts, ncChar, ncFail = nil, nil, 0
+-- everything that must not count as "solid" when checking whether the character is stuck inside the map
+local function ncExcludeList()
+local ex = {}
+for _, pl in ipairs(Players:GetPlayers()) do if pl.Character then ex[#ex + 1] = pl.Character end end
+for _, n in ipairs({ "Monsters", "Collectibles", "Particles", "Bees", "Planters" }) do
+local f = workspace:FindFirstChild(n)
+if f then ex[#ex + 1] = f end
+end
+if F.platform then ex[#ex + 1] = F.platform end
+return ex
+end
+-- true when a body-sized box at pos overlaps a collidable part (a wall, the floor, a roof)
+function F.inSolid(pos)
+local op = OverlapParams.new()
+op.FilterType = Enum.RaycastFilterType.Exclude
+op.RespectCanCollide = true
+op.FilterDescendantsInstances = ncExcludeList()
+local hits = workspace:GetPartBoundsInBox(CFrame.new(pos), Vector3.new(2.2, 3.6, 1.6), op)
+for _, h in ipairs(hits) do if h.CanCollide then return true end end
+return false
+end
+-- if the character is inside geometry, move it to the nearest free spot (sideways first, then up). Returns false if none was found.
+function F.unstick(hrp)
+local p = hrp.Position
+if not F.inSolid(p) then return true end
+local cands = {}
+for _, dy in ipairs({ 3, 6, 10, 16, 24, 36, 60 }) do cands[#cands + 1] = Vector3.new(0, dy, 0) end
+for _, r in ipairs({ 4, 8, 14 }) do
+for a = 0, 7 do
+local ang = a * math.pi / 4
+local off = Vector3.new(math.cos(ang) * r, 0, math.sin(ang) * r)
+cands[#cands + 1] = off
+cands[#cands + 1] = off + Vector3.new(0, 4, 0)
+end
+end
+table.sort(cands, function(a, b) return a.Magnitude < b.Magnitude end)
+for _, off in ipairs(cands) do
+if not F.inSolid(p + off) then
+hrp.CFrame = CFrame.new(p + off) * (hrp.CFrame - hrp.CFrame.Position)
+hrp.AssemblyLinearVelocity = Vector3.zero
+return true
+end
+end
+return false
+end
 local function setNoclip(on)
 if on then
-if not ncParts then
-ncParts = {}
 local c = lp.Character
+if ncParts and ncChar ~= c then ncParts = nil end
+if not ncParts then
+ncParts, ncChar = {}, c
 if c then
 for _, d in ipairs(c:GetDescendants()) do
 if d:IsA("BasePart") and d.CanCollide then ncParts[#ncParts + 1] = d end
@@ -3088,8 +3202,24 @@ end
 end
 for _, d in ipairs(ncParts) do d.CanCollide = false end
 elseif ncParts then
+-- never switch collision back on while the body is inside a wall or the floor: that is what trapped / flung the character
+local c = lp.Character
+local hrp = c and c:FindFirstChild("HumanoidRootPart")
+if hrp and ncChar == c then
+local ok, free = pcall(F.unstick, hrp)
+if ok and not free then
+ncFail = ncFail + 1
+if ncFail >= 8 and F.lastSafe then
+hrp.CFrame = CFrame.new(F.lastSafe + Vector3.new(0, 5, 0))
+hrp.AssemblyLinearVelocity = Vector3.zero
+ncFail = 0
+end
+return
+end
+end
+ncFail = 0
 for _, d in ipairs(ncParts) do if d.Parent then d.CanCollide = true end end
-ncParts = nil
+ncParts, ncChar = nil, nil
 end
 end
 F.ncConn = RunService.Stepped:Connect(function()
@@ -3850,7 +3980,7 @@ local protected = isRare or isOther
 if not protected and F.abilityLocked() then return false end
 -- ONLY rare drops (and baby love) are tweened to. Ability tokens and reward items are always walked to.
 -- (attack tokens are tweened only while standing on a boss platform, walking would drop you under the boss)
-local walkIt = not (isRare or tok.kind == "babylove" or (tok.kind == "damage" and (F.platform ~= nil or F.cocoFast)))
+local walkIt = not (isRare or tok.kind == "babylove" or (tok.kind == "damage" and F.platform ~= nil))
 local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -3915,80 +4045,6 @@ local function rootOf(m) return m:FindFirstChild("HumanoidRootPart") or m.Primar
 local function monsterDead(m)
 return genv.__FH_dead(m) or F.killed[m] == true
 end
--- Coconut Crab / Tunnel Bear can be spawned by other players: only fight the ones that are yours.
-F.notMine = setmetatable({}, { __mode = "k" })
-F.bossSeen = setmetatable({}, { __mode = "k" })
-F.ownCache = setmetatable({}, { __mode = "k" })
-F.phaseAt = {}
-local OWN_KEYS = { "Owner", "OwnerId", "OwnerUserId", "OwnerName", "Spawner", "SpawnedBy", "PlayerName", "Player", "UserId" }
-local function judgeOwner(v)
-if v == nil then return nil end
-if typeof(v) == "Instance" then
-if v == lp then return true end
-if v:IsA("Player") then return false end
-return nil
-end
-if type(v) == "boolean" then return nil end
-local sv = string.lower(tostring(v))
-if sv == "" then return nil end
-if sv == string.lower(lp.Name) or sv == string.lower(lp.DisplayName) or sv == tostring(lp.UserId) then return true end
-for _, pl in ipairs(Players:GetPlayers()) do
-if pl ~= lp and (sv == string.lower(pl.Name) or sv == string.lower(pl.DisplayName) or sv == tostring(pl.UserId)) then return false end
-end
-return nil
-end
--- true = yours, false = another player's, nil = the game gives no owner marker
-function F.ownerMarker(m)
-local c = F.ownCache[m]
-if c and os.clock() - c[2] < 1.5 then return c[1] end
-local res = nil
-for _, k in ipairs(OWN_KEYS) do
-local r = judgeOwner(m:GetAttribute(k))
-if r == nil then
-local ch = m:FindFirstChild(k)
-if ch and ch:IsA("ValueBase") then r = judgeOwner(ch.Value) end
-end
-if r ~= nil then res = r break end
-end
-if res == nil then
-local mineN, otherN = string.lower(lp.Name), string.lower(lp.DisplayName)
-local others = {}
-for _, pl in ipairs(Players:GetPlayers()) do
-if pl ~= lp then others[#others + 1] = { string.lower(pl.Name), string.lower(pl.DisplayName) } end
-end
-for _, d in ipairs(m:GetDescendants()) do
-if d:IsA("TextLabel") then
-local tx = string.lower(d.Text)
-if tx ~= "" then
-if (#mineN >= 3 and string.find(tx, mineN, 1, true)) or (#otherN >= 3 and string.find(tx, otherN, 1, true)) then res = true break end
-for _, o in ipairs(others) do
-if (#o[1] >= 3 and string.find(tx, o[1], 1, true)) or (#o[2] >= 3 and string.find(tx, o[2], 1, true)) then res = false break end
-end
-if res ~= nil then break end
-end
-end
-end
-end
-F.ownCache[m] = { res, os.clock() }
-return res
-end
-function F.bossMine(b, m)
-if F.notMine[m] then return false end
-local v = F.ownerMarker(m)
-if v == false then F.notMine[m] = true return false end
-if v == true then return true end
-local seen = F.bossSeen[m]
-if not seen then
-local _, state = BOSS.timer(b)
-local at = F.phaseAt[b.key]
-seen = { phase = at ~= nil and os.clock() - at < 4, cooling = state == "cooldown" }
-F.bossSeen[m] = seen
-end
--- it showed up while our own spawn timer was on cooldown and we were not waiting for ours: another player's
-if seen.cooling and not seen.phase then F.notMine[m] = true return false end
-return true
-end
-BOSS.mineCheck = F.bossMine
 local function findTarget()
 if F.lock and not monsterDead(F.lock.m) then return F.lock end
 F.lock = nil
@@ -4019,17 +4075,11 @@ end
 for _, b in ipairs(BOSS.LIST) do
 local want = (b.key == "coco" and cfg.killCoco) or (b.key == "tunnel" and cfg.killTunnel) or (b.key == "king" and cfg.killKing)
 if want then
-local m = BOSS.aliveMine(b)
-if m and rootOf(m) and not monsterDead(m) then return { m = m, kind = "boss", label = b.label } end
+local m = BOSS.alive(b)
+if m and rootOf(m) and not monsterDead(m) and BOSS.mine(b, m) then return { m = m, kind = "boss", label = b.label } end
 end
 end
 return nil
-end
-function F.findHere()
-if F.lock and not monsterDead(F.lock.m) then return true end
-if findTarget() then return true end
-if cfg.hopSprouts and sproutActive and sproutActive() then return true end
-return false
 end
 local function groundBelow(pos)
 local rp = RaycastParams.new()
@@ -4065,8 +4115,12 @@ return true
 end
 local function removePlatform()
 if F.conn then pcall(function() F.conn:Disconnect() end) F.conn = nil end
-if F.conn2 then pcall(function() F.conn2:Disconnect() end) F.conn2 = nil end
-if F.platform then pcall(function() F.platform:Destroy() end) F.platform = nil end
+if F.platform then
+pcall(function() F.platform.CanCollide = false end)
+pcall(function() F.platform:Destroy() end)
+F.platform = nil
+end
+F.cocoPlatform = nil
 F.excursion = false
 end
 local function headParts(m)
@@ -4098,6 +4152,68 @@ local r = rootOf(m)
 if r then y = math.max(y, r.Position.Y + r.Size.Y / 2) end
 return y
 end
+-- put the character on top of the platform with one instant move (no tween, nothing keeps pulling it afterwards)
+function F.snapToPlat(plat)
+if not (plat and plat.Parent) then return end
+local _, hrp = parts()
+if not hrp then return end
+local c = plat.Position
+hrp.CFrame = CFrame.new(c.X, c.Y + plat.Size.Y / 2 + F.standHeight() + 0.2, c.Z) * (hrp.CFrame - hrp.CFrame.Position)
+hrp.AssemblyLinearVelocity = Vector3.zero
+end
+-- Coconut Crab: a large invisible platform above the crab. It only exists on your own client, so nobody else can touch or stand on
+-- it (your bees fly, they do not need it). You are placed on it once and then walk freely; it never drags you.
+-- The moment the crab dies or leaves, its collision is switched off and it is deleted.
+local function makeCocoPlatform(m)
+local r = rootOf(m)
+if not r then return nil end
+local heads = headParts(m)
+local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
+local SIZE = 60
+local plat = Instance.new("Part")
+plat.Name = "FH_Platform"
+plat.Anchored = true
+plat.CanCollide = true
+plat.CanTouch = false
+plat.CanQuery = false
+plat.CastShadow = false
+plat.Transparency = 1
+plat.Size = Vector3.new(SIZE, 1, SIZE)
+plat.CFrame = CFrame.new(r.Position.X, crabTopY(m, heads) + gap - 0.5, r.Position.Z)
+plat.Parent = workspace
+F.platform, F.cocoPlatform = plat, plat
+F.snapToPlat(plat)
+local lastMove, belowAt = 0, nil
+F.conn = RunService.Heartbeat:Connect(function()
+if not plat.Parent then return end
+if monsterDead(m) or not m.Parent then
+plat.CanCollide = false
+return
+end
+if F.excursion then belowAt = nil return end
+local _, hrp = parts()
+if not hrp then return end
+local c = plat.Position
+local rr = rootOf(m)
+-- the crab wandered far from the middle of the platform: slide the platform over to it (and carry you along if you stand on it)
+if rr and os.clock() - lastMove > 2 and Vector3.new(rr.Position.X - c.X, 0, rr.Position.Z - c.Z).Magnitude > SIZE * 0.35 then
+lastMove = os.clock()
+local nc = Vector3.new(rr.Position.X, c.Y, rr.Position.Z)
+local rel = hrp.Position - c
+local onTop = math.abs(rel.X) <= SIZE / 2 + 2 and math.abs(rel.Z) <= SIZE / 2 + 2 and rel.Y > 0 and rel.Y < 12
+plat.CFrame = CFrame.new(nc)
+if onTop then hrp.CFrame = hrp.CFrame + (nc - c) end
+end
+-- only if you fell well below it (off the edge): put you back on top once
+if hrp.Position.Y < plat.Position.Y - 10 then
+belowAt = belowAt or os.clock()
+if os.clock() - belowAt > 1.5 then belowAt = nil F.snapToPlat(plat) end
+else
+belowAt = nil
+end
+end)
+return plat
+end
 local function makePlatform(m, extra, aboveHead)
 extra = extra or 0
 local r = rootOf(m)
@@ -4123,30 +4239,28 @@ plat.Size = Vector3.new(14, 1, 14)
 plat.CFrame = CFrame.new(top - Vector3.new(0, 0.5, 0))
 plat.Parent = workspace
 F.platform = plat
-local function follow(dt)
+F.conn = RunService.Heartbeat:Connect(function(dt)
 if not plat.Parent then return end
 local rr = rootOf(m)
 if not rr or monsterDead(m) then return end
+local goal
 if aboveHead then
--- instant: re-read the crab's height every frame and snap the platform and the player to the set gap above its head
 local g = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-plat.CFrame = CFrame.new(rr.Position.X, crabTopY(m, heads) + g - 0.5, rr.Position.Z)
+goal = CFrame.new(rr.Position.X, crabTopY(m, heads) + g - 0.5, rr.Position.Z)
 else
-local goal = CFrame.new(rr.Position + Vector3.new(0, 4.5 + extra, 0))
-plat.CFrame = plat.CFrame:Lerp(goal, math.clamp(dt * 6, 0, 1))
+goal = CFrame.new(rr.Position + Vector3.new(0, 4.5 + extra, 0))
 end
+plat.CFrame = plat.CFrame:Lerp(goal, math.clamp(dt * 6, 0, 1))
 if not F.excursion then
 local _, hrp = parts()
 if hrp then
 local want = plat.Position + Vector3.new(0, 3.5, 0)
-local np = aboveHead and want or hrp.Position:Lerp(want, math.clamp(dt * 10, 0, 1))
+local np = hrp.Position:Lerp(want, math.clamp(dt * 10, 0, 1))
 hrp.CFrame = CFrame.new(np) * (hrp.CFrame - hrp.CFrame.Position)
 hrp.AssemblyLinearVelocity = Vector3.zero
 end
 end
-end
-F.conn = RunService.Heartbeat:Connect(follow)
-if aboveHead then F.conn2 = RunService.Stepped:Connect(function(_, dt) follow(dt) end) end
+end)
 return plat
 end
 local function lootWaitFor(kind)
@@ -4245,7 +4359,7 @@ end
 function F.landmark(key, near)
 local c = F.lm[key]
 if c and c.Parent then return c end
-if F.lmAt[key] and os.clock() - F.lmAt[key] < 30 then return nil end
+if F.lmAt[key] and os.clock() - F.lmAt[key] < 120 then return nil end
 F.lmAt[key] = os.clock()
 F.scanLM({ key }, near and { [key] = near } or nil)
 return F.lm[key]
@@ -4274,7 +4388,7 @@ end
 local function converterPos()
 local c = F.conv
 if not (c and c.Parent) then
-if F.convAt and os.clock() - F.convAt < 30 then return nil end
+if F.convAt and os.clock() - F.convAt < 90 then return nil end
 F.convAt = os.clock()
 local _, hrp0 = parts()
 local near = F.fieldPos("pineapple") or (hrp0 and hrp0.Position)
@@ -4351,6 +4465,7 @@ if best then
 F.excursion = plat ~= nil
 local got = collect(best, function() return monsterDead(m) end)
 F.excursion = false
+if plat and F.cocoPlatform == plat then F.snapToPlat(plat) end
 if got then endAt = math.max(endAt, os.clock() + 2) end
 else
 task.wait(0.15)
@@ -4405,59 +4520,18 @@ local lastHpAt, lastHpShow = 0, 0
 local lastFrac, lastFracAt = nil, 0
 local lastPos = root.Position
 setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
-if t.label == "Tunnel Bear" and not F.staged[m] then
-F.staged[m] = true
-local cp = converterPos()
-if F.tbDoneAt and os.clock() - F.tbDoneAt < 150 then cp = nil end
-if cp then
-setAct("Tunnel Bear", "going to the Instant Converter")
-goTo(cp, 4, function() return monsterDead(m) end, nil, "tween")
-local t0 = os.clock()
-while on() and not monsterDead(m) and os.clock() - t0 < (tonumber(cfg.gatherWait) or 8) do
-setAct("Tunnel Bear", "waiting for bees at the Instant Converter")
-task.wait(0.25)
-end
-if cfg.babyLove then
-local t1 = os.clock()
-while on() and not monsterDead(m) and os.clock() - t1 < 15 do
-local found, got = F.babyAtConverter(cp, function() return monsterDead(m) end)
-if got or not found then break end
-end
-local _, h2 = parts()
-if h2 and flat(h2.Position, cp) > 4 and not monsterDead(m) then goTo(cp, 4, function() return monsterDead(m) end, nil, "tween") end
-end
-end
-root = rootOf(m)
-if not root or monsterDead(m) then F.lock = nil return end
-lastPos = root.Position
-end
--- Coconut Crab: if the bees were not gathered at Spirit Bear yet, do that first, then stay in the middle of the Coconut Field and give the crab 2s after it spawns to walk near the middle.
+-- Tunnel Bear: the converter wait, the Baby Love and the walk down all happen in tunnelPhase before the bear spawns.
+-- Coconut Crab: the bees were already gathered at the Pepper Patch / Spirit Bear. Stand in the middle of the Coconut Field for 1s so the crab walks to the middle.
 if isCoco and not F.staged[m] then
 F.staged[m] = true
-if not (F.cocoDoneAt and os.clock() - F.cocoDoneAt < 150) then
-local pepper = F.fieldPos("pepper")
-local sb = F.landmark("spirit", pepper)
-local sbPos = sb and F.pivotOf(sb)
-local dest = sbPos or pepper
-if dest then
-setAct("Coconut Crab", sbPos and "going to Spirit Bear at the Pepper Patch" or "going to the Pepper Patch")
-goTo(groundBelow(dest + Vector3.new(0, 4, 0)), 6, function() return monsterDead(m) end, nil, "tween")
-local tg = os.clock()
-while on() and not monsterDead(m) and os.clock() - tg < (tonumber(cfg.gatherWait) or 8) do
-setAct("Coconut Crab", string.format("waiting for bees at Spirit Bear (%ds)", math.ceil((tonumber(cfg.gatherWait) or 8) - (os.clock() - tg))))
-task.wait(0.25)
-end
-end
-F.cocoDoneAt = os.clock()
-end
 local cfp = F.fieldPos("coconut")
 local _, h0 = parts()
 if cfp and h0 and flat(h0.Position, cfp) > 8 then
 goTo(groundBelow(cfp + Vector3.new(0, 4, 0)), 3, function() return monsterDead(m) end, nil, "tween")
 end
 local t0 = os.clock()
-while on() and not monsterDead(m) and os.clock() - t0 < 2 do
-setAct("Coconut Crab", string.format("crab spawned, waiting %ds", math.ceil(2 - (os.clock() - t0))))
+while on() and not monsterDead(m) and os.clock() - t0 < 1 do
+setAct("Coconut Crab", "crab spawned, waiting in the field middle")
 task.wait(0.25)
 end
 root = rootOf(m)
@@ -4468,9 +4542,9 @@ local ground = groundBelow(root.Position)
 local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick") and "tween" or nil
 goTo(ground, 10, function() return monsterDead(m) end, nil, travel)
 if monsterDead(m) then F.lock = nil return end
-local plat = makePlatform(m, t.label == "Tunnel Bear" and 3 or 0, t.label == "Coconut Crab")
+local plat
+if isCoco then plat = makeCocoPlatform(m) else plat = makePlatform(m, t.label == "Tunnel Bear" and 3 or 0, false) end
 if not plat then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
-local vHp0, vAt = nil, os.clock()
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
@@ -4491,13 +4565,6 @@ lastFracAt = os.clock()
 local fr = monsterHPFrac(m)
 if fr then lastFrac = fr end
 end
-if (isCoco or isTunnel) and hp then
--- if its HP never drops the boss is another player's (we cannot hit it): give up on it
-if not vHp0 then vHp0, vAt = hp, os.clock()
-elseif hp < vHp0 - 0.5 then vHp0, vAt = hp, os.clock()
-elseif hp > vHp0 then vHp0 = hp end
-if os.clock() - vAt > 12 then F.notMine[m] = true break end
-end
 local rules = babyThresholds(t.label)
 if hp and cfg.babyLove and rules and not monsterDead(m) then
 local fired = babyFired[m]
@@ -4514,7 +4581,7 @@ end
 -- Tunnel Bear: no attack tokens at all. Coconut Crab: only Rage and Vicious Bee Impale, and only close to the crab.
 if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
-for _, tk in ipairs(tokensNear(isCoco and hrp.Position or r.Position, isCoco and 8 or 45, true, isCoco and 12 or 50)) do
+for _, tk in ipairs(tokensNear(r.Position, isCoco and 70 or 45, true, isCoco and 90 or 50)) do
 if tk.kind == "damage" and (not isCoco or F.cocoDamageOk(tk.part)) and (not isWindy or F.windyDamageOk(tk.part)) then
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
@@ -4524,17 +4591,17 @@ if best then
 did = true
 setAct("Attacking " .. t.label, "attack token: " .. tostring(F.damageItemOf(best.part) and F.damageItemOf(best.part)[1] or "damage"))
 F.excursion = plat ~= nil
-F.cocoFast = isCoco
 collect(best, function() return monsterDead(m) end)
-F.cocoFast = false
 F.excursion = false
+if isCoco and plat then F.snapToPlat(plat) end
 end
 end
-if cfg.farmTokens and r then
+-- Tunnel Bear: no tokens at all while it is alive; the reward tokens are collected after it dies
+if cfg.farmTokens and r and not isTunnel then
 local best, bd = nil, 1e9
 -- Coconut Crab / Tunnel Bear: ability tokens are ignored; rare drops (fast tween section) are taken from anywhere nearby,
 -- other reward items only when they are close to the boss
-for _, tk in ipairs(tokensNear(r.Position, (isCoco or isTunnel) and 150 or 60, true, 50)) do
+for _, tk in ipairs(tokensNear(r.Position, isCoco and 150 or 60, true, isCoco and 150 or 50)) do
 local okTk = true
 if isCoco or isTunnel then
 if isCoco then okTk = tk.kind == "rare" else okTk = tk.kind == "rare" or tk.kind == "other" end
@@ -4551,6 +4618,7 @@ did = true
 F.excursion = plat ~= nil
 collect(best, function() return monsterDead(m) end)
 F.excursion = false
+if isCoco and plat then F.snapToPlat(plat) end
 end
 end
 if not plat and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
@@ -4561,11 +4629,6 @@ if not did then task.wait(0.15) end
 end
 removePlatform()
 F.lock = nil
-if F.notMine[m] then
-F.killed[m] = true
-setAct("Skipped " .. t.label, "not your boss, nothing to hit or collect")
-return
-end
 -- gone while still healthy = it despawned, it was not killed: no "killed" message, no loot wait, go straight back to the next attempt
 local hh = m:FindFirstChildOfClass("Humanoid")
 local wasKilled = lastFrac == nil or lastFrac <= 0.2 or (hh ~= nil and hh.Health <= 0)
@@ -5089,10 +5152,11 @@ return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, 
 end
 -- Tunnel Bear: tween on top of the Instant Converter, wait for the bees, tween into the object named "Tunnel Bear Entrance",
 -- then wait for the boss to actually exist before fighting. If that object is not in the server the chute step is skipped and said so.
+F.attempt = F.attempt or {}
 local function tunnelPhase()
 if not cfg.killTunnel then return false end
 local b = tunnelDef()
-if not b or BOSS.aliveMine(b) then F.tb = nil return false end
+if not b or BOSS.alive(b) then F.tb = nil F.attempt.tunnel = os.clock() return false end
 if F.tunnelQuiet and os.clock() < F.tunnelQuiet then return false end
 local _, state = BOSS.timer(b)
 if state == "cooldown" then F.tunnelStart, F.tb = nil, nil return false end
@@ -5101,13 +5165,14 @@ if not cp then return false end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Bosses"
-F.phaseAt.tunnel = os.clock()
 F.tunnelStart = F.tunnelStart or os.clock()
-if os.clock() - F.tunnelStart > 150 then
+if os.clock() - F.tunnelStart > 100 then
 F.tunnelStart, F.tunnelQuiet, F.tb = nil, os.clock() + 120, nil
+F.attempt.tunnel = os.clock()
 return false
 end
-local function appeared() return BOSS.aliveMine(b) ~= nil end
+BOSS.arm(b)
+local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
 local tb = F.tb
 if not tb then tb = { stage = 0, at = os.clock() } F.tb = tb end
 if tb.stage == 0 then
@@ -5120,12 +5185,7 @@ end
 elseif tb.stage == 1 then
 local gw = tonumber(cfg.gatherWait) or 8
 local left = math.max(0, gw - (os.clock() - tb.at))
-if left > 0 then
--- always finish the full bee gather wait first
-setAct("Tunnel Bear", string.format("waiting for bees to gather (%ds)", math.ceil(left)))
-task.wait(0.25)
-else
--- then collect the Baby Love token at the converter (never mid fight); gives up after 40s
+-- also wait for a Baby Love token (collected at the converter) before spawning the bear; gives up after 40s extra
 local needBaby = cfg.babyLove and not tb.baby and (os.clock() - tb.at) < gw + 40
 if needBaby then
 local found, got = F.babyAtConverter(cp, appeared)
@@ -5133,13 +5193,14 @@ if got then tb.baby = true end
 if found then
 local _, h2 = parts()
 if h2 and flat(h2.Position, cp) > 4 then goTo(cp, 3, appeared, nil, "tween") end
-else
-setAct("Tunnel Bear", "waiting for a Baby Love")
-task.wait(0.25)
+return true
 end
-else
+end
+if left <= 0 and not needBaby then
 tb.stage = 2
-end
+else
+setAct("Tunnel Bear", left > 0 and string.format("waiting for bees to gather (%ds)", math.ceil(left)) or "waiting for a Baby Love")
+task.wait(0.25)
 end
 elseif tb.stage == 2 then
 local ent = F.landmark("tunnelEntrance", cp)
@@ -5165,20 +5226,21 @@ function F.coconutPhase()
 if not cfg.killCoco then return false end
 local b
 for _, x in ipairs(BOSS.LIST) do if x.key == "coco" then b = x end end
-if not b or BOSS.aliveMine(b) then F.cc = nil return false end
+if not b or BOSS.alive(b) then F.cc = nil F.attempt.coco = os.clock() return false end
 if F.cocoQuiet and os.clock() < F.cocoQuiet then return false end
 local _, state = BOSS.timer(b)
 if state == "cooldown" then F.cocoStart, F.cc = nil, nil return false end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Bosses"
-F.phaseAt.coco = os.clock()
 F.cocoStart = F.cocoStart or os.clock()
-if os.clock() - F.cocoStart > 150 then
+if os.clock() - F.cocoStart > 100 + (tonumber(cfg.gatherWait) or 8) then
 F.cocoStart, F.cocoQuiet, F.cc = nil, os.clock() + 120, nil
+F.attempt.coco = os.clock()
 return false
 end
-local function appeared() return BOSS.aliveMine(b) ~= nil end
+BOSS.arm(b)
+local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
 local cc = F.cc
 if not cc then cc = { stage = 0, at = os.clock() } F.cc = cc end
 if cc.stage == 0 then
@@ -5232,7 +5294,7 @@ function F.kingPhase()
 if not cfg.killKing then return false end
 local b
 for _, x in ipairs(BOSS.LIST) do if x.key == "king" then b = x end end
-if not b or BOSS.alive(b) then F.kingStart = nil return false end
+if not b or BOSS.alive(b) then F.kingStart = nil F.attempt.king = os.clock() return false end
 if F.kingQuiet and os.clock() < F.kingQuiet then return false end
 local _, state = BOSS.timer(b)
 if state == "cooldown" then F.kingStart = nil return false end
@@ -5240,14 +5302,27 @@ local _, hrp = parts()
 if not hrp then return false end
 local ent = F.landmark("lair", F.fieldPos("clover") or hrp.Position)
 local epos = ent and F.pivotOf(ent)
-if not epos then F.kingNote = "no King Beetle's Lair Entrance object in this server" return false end
+if not epos then
+-- no object named King Beetle's Lair Entrance: use the King Beetle spawner, then the Clover Field, instead of skipping the boss
+local sp = BOSS.spawner(b)
+epos = sp and F.pivotOf(sp)
+if epos then
+F.kingNote = "no Lair Entrance object, going to the King Beetle spawner instead"
+else
+epos = F.fieldPos("clover")
+if epos then F.kingNote = "no Lair Entrance or spawner found, going to the Clover Field instead" end
+end
+end
+if not epos then F.kingNote = "no King Beetle's Lair Entrance, spawner or Clover Field in this server" return false end
 F.mode = "Bosses"
 F.kingStart = F.kingStart or os.clock()
-if os.clock() - F.kingStart > 150 then
+if os.clock() - F.kingStart > 100 then
 F.kingStart, F.kingQuiet = nil, os.clock() + 120
+F.attempt.king = os.clock()
 return false
 end
-local function appeared() return BOSS.alive(b) ~= nil end
+BOSS.arm(b)
+local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
 if flat(hrp.Position, epos) > 6 then
 setAct("King Beetle", "going to the Lair Entrance")
 goTo(epos, 4, appeared, nil, "tween")
@@ -5561,6 +5636,7 @@ if not (hrp and hum) then safe = nil return end
 if (F.moving or 0) <= 0 then setNoclip(false) end
 if hum.Health > 0 and hum.FloorMaterial ~= Enum.Material.Air and F.sanePos(hrp.Position) then
 safe = hrp.Position
+F.lastSafe = safe
 elseif safe and on() and (hrp.Position.Y < safe.Y - 80 or not F.sanePos(hrp.Position)) then
 setNoclip(false)
 hrp.AssemblyLinearVelocity = Vector3.zero
@@ -5594,9 +5670,21 @@ if t then combat(t) return end
 if F.sproutFirst() then return end
 if F.rarePhase() then return end
 if F.othersPhase() then return end
-if tunnelPhase() then return end
-if F.coconutPhase() then return end
-if F.kingPhase() then return end
+do
+local ph = {
+{ "tunnel", tunnelPhase, F.tunnelStart },
+{ "coco", F.coconutPhase, F.cocoStart },
+{ "king", F.kingPhase, F.kingStart },
+}
+table.sort(ph, function(a, b2)
+local ai, bi = a[3] ~= nil, b2[3] ~= nil
+if ai ~= bi then return ai end
+return (F.attempt[a[1]] or 0) < (F.attempt[b2[1]] or 0)
+end)
+for _, e in ipairs(ph) do
+if e[2]() then return end
+end
+end
 if sproutPhase() then return end
 if lootPhase() then return end
 if F.mondoPhase() then return end
@@ -5847,7 +5935,7 @@ BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = 
 round(main, 20)
 local mainStroke = stroke(main, C.line, 1, 0)
 local uiScale = new("UIScale", {}, main)
-do
+if not LEAN then
 local shimmer = new("UIGradient", {
 Color = ColorSequence.new({
 ColorSequenceKeypoint.new(0, C.line),
@@ -5862,7 +5950,7 @@ end
 local snow = new("Frame", {
 Name = "Snow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
 }, main)
-if cfg.bgSnow then
+if cfg.bgSnow and not LEAN then
 for _ = 1, 9 do
 local sz = math.random(2, 4)
 local x = math.random(5, 95) / 100
@@ -6741,8 +6829,11 @@ section("FARMING")
 local pVic = addTab("Vichop", "Vichop", "Hops servers and stays while a Vicious Bee is alive")
 local pSpr = addTab("Sprouts", "Sprouts", "Hops servers and stays while a sprout is alive")
 local pWin = addTab("Windy", "Windy", "Hops servers and stays while Windy Bee is alive")
-local pBoss = addTab("Bosses", "Bosses", "Mondo Chick hopping")
-local pPlant = addTab("Planters", "Planters", "Harvests and replants your planters before each hop")
+local pBoss, pPlant
+if not LEAN then
+pBoss = addTab("Bosses", "Bosses", "Mondo Chick hopping")
+pPlant = addTab("Planters", "Planters", "Harvests and replants your planters before each hop")
+end
 do
 addStatusCard(pMain)
 addTiles(pMain, {
@@ -6880,6 +6971,10 @@ return "-"
 end)
 addStat(cAlt, "Relay", function() return RLY.netText() end)
 addStat(cAlt, "Relay detail", function() return tostring(RLY.net.text or "-") end)
+addStat(cAlt, "Lean alt mode", function()
+if LEAN then return "On (no farm / boss / planter code)" end
+return cfg.roleAlt and "Starts after the next server" or "Off"
+end)
 addStat(cAlt, "Room", function() return tostring(RLY.room() or "-") end)
 addStat(cAlt, "Main-alt joins", function() return tostring(tonumber(cfg.stats.altJoins) or 0) end)
 local keyNote
@@ -6950,10 +7045,12 @@ local applyRole
 local refMain, refAlt
 refMain = addToggle(cAlt, "Main account", "roleMain", function(v)
 if v and cfg.roleAlt then cfg.roleAlt = false saveCfg() refAlt(true) end
+if keyNote and v and LEAN then keyNote.Text = "Full mode loads after the next server hop." end
 if applyRole then applyRole() end
 end)
 refAlt = addToggle(cAlt, "Alt account (search only)", "roleAlt", function(v)
 if v and cfg.roleMain then cfg.roleMain = false saveCfg() refMain(true) end
+if keyNote and v ~= LEAN then keyNote.Text = v and "Lean alt mode (no farming / boss / planter code) loads after the next server hop." or "Full mode loads after the next server hop." end
 if applyRole then applyRole() end
 end)
 addToggle(cAlt, "Save finds and keep hopping", "altKeepHopping")
@@ -7240,7 +7337,7 @@ end)
 wtb.Size = UDim2.new(1, 0, 0, 32)
 footer(pWin)
 end
-do
+if not LEAN then -- Bosses tab
 addStatusCard(pBoss)
 local cBossStats = card(pBoss)
 addStat(cBossStats, "Mondo Chick window", function()
@@ -7259,6 +7356,7 @@ addToggle(cBossSet, "Auto kill Tunnel Bear", "killTunnel")
 addToggle(cBossSet, "Auto kill Coconut Crab", "killCoco")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addSlider(cBossSet, "Coconut Crab HP", "cocoHp", 20, 500, nil, nil, " HP", 100)
+addSlider(cBossSet, "Tunnel Bear HP", "tunnelHp", 10, 50, nil, nil, " HP", 100)
 addToggle(cBossSet, "Baby Love token", "babyLove")
 addStepper(cBossSet, "Studs above Coco head", "cocoAbove", 1, 20, 1)
 addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
@@ -7285,7 +7383,7 @@ end)
 b2tb.Size = UDim2.new(1, 0, 0, 32)
 footer(pBoss)
 end
-do
+if not LEAN then -- Planters tab
 addStatusCard(pPlant)
 -- card with a clickable header (down arrow = open, left arrow = closed), same look as the other cards
 local function collapsible(page, title, startOpen)
@@ -7426,7 +7524,7 @@ footer(pPlant)
 end
 ;(function()
 section("OPTIONS")
-local pSet = addTab("Settings", "Settings", "Movement, panel, server limits and FPS booster")
+local pSet = addTab("Settings", "Settings", LEAN and "Server limits, panel and FPS booster" or "Movement, panel, server limits and FPS booster")
 
 local cServer = card(pSet, "Server")
 addStepper(cServer, "Max players", "maxPlayers", 1, 6, 1)
@@ -7435,6 +7533,7 @@ local cAuto = card(pSet, "Auto load")
 addToggle(cAuto, "Auto load script after teleport", "autoLoad", function()
 local on = cfg.autoLoad ~= false
 FHK.setAutoLoadFlag(on)
+FHK.cfgRef = cfg
 if on then FHK.queueAuto() end
 saveCfg()
 end)
@@ -7443,7 +7542,6 @@ local Lighting = game:GetService("Lighting")
 local alive = true
 local claims = setmetatable({}, { __mode = "k" })
 local forced = setmetatable({}, { __mode = "k" })
-local fpsGate = false -- the FPS booster only runs while a find is in this server
 
 local function claim(obj, prop, value, key)
 pcall(function()
@@ -7624,7 +7722,7 @@ end,
 local function handle(d, key)
 local me = lp.Character
 if me and (d == me or d:IsDescendantOf(me)) then return end
-if alive and fpsGate and cfg[key] and d.Parent then pcall(handlers[key], d) end
+if alive and cfg[key] and d.Parent then pcall(handlers[key], d) end
 end
 
 local function topOf(d)
@@ -7633,7 +7731,7 @@ while par and par ~= workspace do p, par = par, par.Parent end
 if par == workspace then return p end
 return nil
 end
-local function want(k, only) return fpsGate and cfg[k] and (not only or only[k]) end
+local function want(k, only) return cfg[k] and (not only or only[k]) end
 local function boostEffectOnly(d)
 if isEffect(d) or d:IsA("Light") or d:IsA("Highlight") then claim(d, "Enabled", false, "fpsBoost") end
 end
@@ -7707,7 +7805,7 @@ running[k] = (running[k] or 0) + 1
 jobs[k], only[k] = running[k], true
 end
 task.spawn(function()
-if only.fpsBoost and fpsGate then boostWorld() end
+if only.fpsBoost then boostWorld() end
 for i, d in ipairs(workspace:GetDescendants()) do
 dispatch(d, only)
 if i % 1500 == 0 then
@@ -7723,6 +7821,7 @@ end)
 end
 local function apply(key) applyKeys({ [key] = true }) end
 
+if not LEAN then
 local cMove = card(pSet, "Movement")
 addToggle(cMove, "Custom walk speed", "walkSpeedOn")
 addSlider(cMove, "Walk speed", "walkSpeed", 16, 90, nil, nil, " st/s")
@@ -7779,9 +7878,11 @@ end)
 end
 RLY.F.buildRare()
 addNote(RLY.F.cRare, "Tokens are matched by their name / string attributes. Use Test token detection to see what your tokens are called.", 44)
+end
 local cPanel = card(pSet, "Panel")
-addToggle(cPanel, "Pop-ups for kills", "popups")
+if not LEAN then addToggle(cPanel, "Pop-ups for kills", "popups") end
 addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
+if not LEAN then
 RLY.F.popup = function(text)
 local f = new("TextLabel", {
 AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -44), Size = UDim2.fromOffset(260, 34),
@@ -7796,6 +7897,7 @@ tween(f, { Position = UDim2.new(0.5, 0, 0, -44) }, TI_SLOW)
 task.wait(0.5)
 f:Destroy()
 end)
+end
 end
 local cFps = card(pSet, "FPS Booster")
 local list = {
@@ -7854,33 +7956,13 @@ if cfg[item[2]] then startKeys[item[2]], anyKey = true, true end
 end
 if anyKey then applyKeys(startKeys) end
 end
-task.spawn(function()
-while alive and not shuttingDown do
-local okF, has = pcall(function() local F2 = RLY.F return F2 and F2.findHere and F2.findHere() end)
-local wantOn = okF and has and true or false
-if wantOn ~= fpsGate then
-fpsGate = wantOn
-if wantOn then
-local keys = {}
-for _, item in ipairs(list) do if cfg[item[2]] then keys[item[2]] = true end end
-applyKeys(keys)
-else
-for key in pairs(handlers) do
-running[key] = (running[key] or 0) + 1
-release(key)
-end
-end
-end
-task.wait(1)
-end
-end)
 
 task.spawn(function()
 local function isGone(o) return o.Parent == nil end
 local function force(o, prop, val) if o[prop] ~= val then o[prop] = val end end
 while alive and not shuttingDown do
 task.wait(2)
-if fpsGate and cfg.fpsHidePlayers then
+if cfg.fpsHidePlayers then
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp and p.Character then
 for _, d in ipairs(p.Character:GetDescendants()) do
@@ -7924,7 +8006,7 @@ end
 end
 end
 -- the game re-applies flower textures when fields regrow: keep stripping them
-if fpsGate and cfg.fpsDestroyTextures then
+if cfg.fpsDestroyTextures then
 local fl = workspace:FindFirstChild("Flowers")
 if fl then
 for i, d in ipairs(fl:GetDescendants()) do
@@ -7960,7 +8042,7 @@ local tick = 0
 local lastSave = os.clock()
 while gui.Parent and not shuttingDown do
 tick = tick + 1
-if tick % 2 == 0 then pollRewards() end
+if not LEAN and tick % 2 == 0 then pollRewards() end
 for _, fn in ipairs(live) do pcall(fn) end
 if os.clock() - lastSave > 20 then
 lastSave = os.clock()
@@ -7970,6 +8052,7 @@ task.wait(1)
 end
 end)
 FHK.setAutoLoadFlag(cfg.autoLoad ~= false)
+FHK.cfgRef = cfg
 if cfg.autoLoad ~= false then FHK.queueAuto() end
 if not pages[cfg.tab] then cfg.tab = "Main" end
 selectTab(cfg.tab)
