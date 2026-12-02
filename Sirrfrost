@@ -154,7 +154,6 @@ killTunnel = false,
 killCoco = false,
 babyLove = true,
 cocoHp = 150,
-tunnelHp = 25,
 cocoAbove = 5,
 babyLoveId = "1472256444",
 autoPlanters = false,
@@ -3372,7 +3371,7 @@ local function goTo(pos, stop, abort, fast, mode, track)
 F.moving = (F.moving or 0) + 1
 local ok, res = pcall(goToRun, pos, stop, abort, fast, mode, track)
 F.moving = math.max(0, (F.moving or 1) - 1)
-setNoclip(false)
+if not F.keepNoclip then setNoclip(false) end
 if not ok then error(res, 0) end
 return res
 end
@@ -4645,15 +4644,19 @@ if monsterDead(m) then F.lock = nil return end
 local plat
 if isCoco then plat = makeCocoPlatform(m)
 elseif isTunnel then
--- Tunnel Bear: 1) rise straight up until you are "Studs above Coco head" (cocoAbove) above the top of the bear,
--- 2) move forward until you are over it, 3) only then put the platform there and stand on it. Never walked to at ground level.
+-- Tunnel Bear: no platform and no walk under it. With noclip on the whole time: rise to the set height over its head
+-- ("Studs above Coco / Tunnel head"), fly across to above the middle of the White Tunnel, come down onto its floor there,
+-- then wait 3s after it spawned before attacking.
 local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
 local up = okB and (bcf.Position.Y + bsize.Y / 2 - root.Position.Y) or 8
 local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local rise = root.Position.Y + up + gap + F.standHeight() + 0.2
+local alt = root.Position.Y + up + gap + F.standHeight() + 0.2
 local spd = travelSpd or 400
-local function moveAir(target)
-setNoclip(true)
+local wt = F.landmark("whiteTunnel", root.Position)
+local mid = wt and F.pivotOf(wt)
+local fy = mid and F.tunnelFloorY(mid)
+local dest = mid and Vector3.new(mid.X, fy and (fy + F.standHeight()) or mid.Y, mid.Z)
+local function flyTo(target)
 while on() and not monsterDead(m) do
 local _, h = parts()
 if not h then break end
@@ -4666,28 +4669,27 @@ local np = cur + delta.Unit * math.min(d, spd * dt)
 h.CFrame = CFrame.new(np) * (h.CFrame - h.CFrame.Position)
 h.AssemblyLinearVelocity = Vector3.zero
 end
-setNoclip(false)
 end
+F.keepNoclip = true
+setNoclip(true)
 local _, h0 = parts()
-if h0 then moveAir(Vector3.new(h0.Position.X, rise, h0.Position.Z)) end
-local rr = rootOf(m)
-if rr and not monsterDead(m) then moveAir(Vector3.new(rr.Position.X, rise, rr.Position.Z)) end
+if h0 then flyTo(Vector3.new(h0.Position.X, alt, h0.Position.Z)) end
+if dest and not monsterDead(m) then
+flyTo(Vector3.new(dest.X, alt, dest.Z))
+goTo(dest, 2, function() return monsterDead(m) end, travelSpd, "tween")
+end
+F.keepNoclip = false
+setNoclip(false)
 if monsterDead(m) then F.lock = nil return end
-plat = makePlatform(m, math.max(0, up + gap - 5), false, true)
-if plat then F.snapToPlat(plat) end
+local tw = os.clock()
+while on() and not monsterDead(m) and os.clock() - tw < 3 do
+setAct("Tunnel Bear", "bear spawned, waiting 3s in the White Tunnel")
+task.wait(0.1)
+end
 else
 plat = makePlatform(m, 0, false, false)
 end
-if not plat then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
--- Tunnel Bear: wait 1s after it spawns (you are already up on the platform) before the attack loop starts
-if isTunnel and not F.staged[m] then
-F.staged[m] = true
-local tw = os.clock()
-while on() and not monsterDead(m) and os.clock() - tw < 1 do
-setAct("Tunnel Bear", "bear spawned, waiting 1s before attacking")
-task.wait(0.1)
-end
-end
+if not plat and not isTunnel then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
@@ -4770,7 +4772,7 @@ F.excursion = false
 if isCoco and plat then F.snapToPlat(plat) end
 end
 end
-if not plat and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
+if not plat and not isTunnel and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
 goTo(groundBelow(r.Position), 10, function() return monsterDead(m) end, nil, travel)
 did = true
 end
@@ -5311,6 +5313,7 @@ if hit and math.abs(hit.Position.Y - p.Y) <= 40 then return hit.Position.Y end
 return nil
 end
 local function tunnelPhase()
+if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
 if not cfg.killTunnel then return false end
 local b = tunnelDef()
 if not b or BOSS.alive(b) then F.tb = nil F.attempt.tunnel = os.clock() return false end
@@ -5397,21 +5400,21 @@ end
 local wp = tb.wps[tb.wi]
 if wp then
 setAct("Tunnel Bear", string.format("%s (stop %d/%d)", tb.wi >= #tb.wps and "going down the tunnel" or "entering the tunnel", tb.wi, #tb.wps))
+F.keepNoclip = true
+setNoclip(true)
 local res = goTo(wp, 3, appeared, spd, "tween")
 if res == "ok" or res == "stuck" then
 tb.wi, tb.wat = tb.wi + 1, os.clock()
 elseif os.clock() - (tb.wat or os.clock()) > 12 then
 -- the tween keeps getting cut off: jump straight to the waypoint so the trip cannot hang
-local _, h3 = parts()
-if h3 and not appeared() then
-h3.CFrame = CFrame.new(wp + Vector3.new(0, 3, 0))
-h3.AssemblyLinearVelocity = Vector3.zero
-end
+-- no teleport here: the tween is given up and the next waypoint is used
 tb.wi, tb.wat = tb.wi + 1, os.clock()
 end
 else
 tb.stage, tb.at = 3, os.clock()
 F.tbDoneAt = os.clock()
+F.keepNoclip = false
+setNoclip(false)
 end
 else
 local waited = os.clock() - tb.at
@@ -7564,7 +7567,6 @@ addToggle(cBossSet, "Auto kill Tunnel Bear", "killTunnel")
 addToggle(cBossSet, "Auto kill Coconut Crab", "killCoco")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addSlider(cBossSet, "Coconut Crab HP", "cocoHp", 20, 500, nil, nil, " HP", 100)
-addSlider(cBossSet, "Tunnel Bear HP", "tunnelHp", 10, 50, nil, nil, " HP", 100)
 addToggle(cBossSet, "Baby Love token", "babyLove")
 addStepper(cBossSet, "Studs above Coco / Tunnel head", "cocoAbove", 1, 20, 1)
 addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
