@@ -5408,11 +5408,11 @@ end
 -- If none ever shows up it gives up after 30s extra so the bear still gets spawned.
 local waitedB = os.clock() - tb.at
 local ready
-if cfg.babyLove then ready = tb.baby == true else ready = left <= 0 end
+if cfg.babyLove then ready = tb.baby == true or waitedB >= 60 else ready = left <= 0 end
 if ready then
 tb.stage, tb.at = 2, os.clock()
 else
-setAct("Tunnel Bear", cfg.babyLove and "waiting for Baby Love" or string.format("bees gathering at the converter (%ds)", math.ceil(left)))
+setAct("Tunnel Bear", cfg.babyLove and string.format("waiting for Baby Love (%ds left)", math.max(0, math.ceil(60 - waitedB))) or string.format("bees gathering at the converter (%ds)", math.ceil(left)))
 task.wait(0.15)
 end
 elseif tb.stage == 2 then
