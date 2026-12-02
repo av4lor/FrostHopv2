@@ -4644,46 +4644,12 @@ if monsterDead(m) then F.lock = nil return end
 local plat
 if isCoco then plat = makeCocoPlatform(m)
 elseif isTunnel then
--- Tunnel Bear: no platform and no walk under it. With noclip on the whole time: rise to the set height over its head
--- ("Studs above Coco / Tunnel head"), fly across to above the middle of the White Tunnel, come down onto its floor there,
--- then wait 3s after it spawned before attacking.
-local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
-local up = okB and (bcf.Position.Y + bsize.Y / 2 - root.Position.Y) or 8
-local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local alt = root.Position.Y + up + gap + F.standHeight() + 0.2
-local spd = travelSpd or 400
-local wt = F.landmark("whiteTunnel", root.Position)
-local mid = wt and F.pivotOf(wt)
-local fy = mid and F.tunnelFloorY(mid)
-local dest = mid and Vector3.new(mid.X, fy and (fy + F.standHeight()) or mid.Y, mid.Z)
-local function flyTo(target)
-while on() and not monsterDead(m) do
-local _, h = parts()
-if not h then break end
-local cur = h.Position
-local delta = target - cur
-local d = delta.Magnitude
-if d <= 0.8 then break end
-local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
-local np = cur + delta.Unit * math.min(d, spd * dt)
-h.CFrame = CFrame.new(np) * (h.CFrame - h.CFrame.Position)
-h.AssemblyLinearVelocity = Vector3.zero
-end
-end
-F.keepNoclip = true
-setNoclip(true)
-local _, h0 = parts()
-if h0 then flyTo(Vector3.new(h0.Position.X, alt, h0.Position.Z)) end
-if dest and not monsterDead(m) then
-flyTo(Vector3.new(dest.X, alt, dest.Z))
-goTo(dest, 2, function() return monsterDead(m) end, travelSpd, "tween")
-end
-F.keepNoclip = false
-setNoclip(false)
+-- Tunnel Bear: noclip tween to the spawn spot (noclip stays on until it arrives), then wait 3s after it spawned before attacking.
+if not F.tunnelMove(F.TB_SPOT) then F.lock = nil return end
 if monsterDead(m) then F.lock = nil return end
 local tw = os.clock()
 while on() and not monsterDead(m) and os.clock() - tw < 3 do
-setAct("Tunnel Bear", "bear spawned, waiting 3s in the White Tunnel")
+setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
 else
@@ -5312,6 +5278,29 @@ local hit = workspace:Raycast(Vector3.new(p.X, p.Y + 40, p.Z), Vector3.new(0, -1
 if hit and math.abs(hit.Position.Y - p.Y) <= 40 then return hit.Position.Y end
 return nil
 end
+-- Tunnel Bear spawn spot (the only point the tunnel walk goes to)
+F.TB_SPOT = Vector3.new(507.3, 5.7, -45.7)
+-- Noclip tween (smooth straight line) to a point. Noclip stays on for the whole move and is only switched off once it has
+-- arrived (or the script is stopped). Returns true on arrival.
+function F.tunnelMove(target)
+setNoclip(true)
+local spd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
+while on() do
+local _, h = parts()
+if not h then break end
+local cur = h.Position
+local delta = target - cur
+local d = delta.Magnitude
+if d <= 0.5 then setNoclip(false) return true end
+local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+local np = cur + delta.Unit * math.min(d, spd * dt)
+h.CFrame = CFrame.new(np) * (h.CFrame - h.CFrame.Position)
+h.AssemblyLinearVelocity = Vector3.zero
+h.AssemblyAngularVelocity = Vector3.zero
+end
+setNoclip(false)
+return false
+end
 local function tunnelPhase()
 if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
 if not cfg.killTunnel then return false end
@@ -5367,54 +5356,18 @@ end
 -- If none ever shows up it gives up after 30s extra so the bear still gets spawned.
 local waitedB = os.clock() - tb.at
 local ready
-if cfg.babyLove then ready = tb.baby == true or waitedB >= 60 or tb.babyTries >= 8 else ready = left <= 0 end
+if cfg.babyLove then ready = tb.baby == true else ready = left <= 0 end
 if ready then
 tb.stage, tb.at = 2, os.clock()
 else
-setAct("Tunnel Bear", cfg.babyLove and string.format("waiting for Baby Love (%ds left)", math.max(0, math.ceil(60 - waitedB))) or string.format("bees gathering at the converter (%ds)", math.ceil(left)))
+setAct("Tunnel Bear", cfg.babyLove and "waiting for Baby Love" or string.format("bees gathering at the converter (%ds)", math.ceil(left)))
 task.wait(0.15)
 end
 elseif tb.stage == 2 then
-if not tb.wps then
-local wps = {}
-local ent = F.landmark("tunnelEntrance", cp)
-local epos = ent and F.pivotOf(ent)
-if epos then wps[#wps + 1] = epos end
-local wt = F.landmark("whiteTunnel", epos or cp)
-local wpos = wt and F.pivotOf(wt)
-if wpos and (not epos or (wpos - epos).Magnitude > 6) then wps[#wps + 1] = wpos end
-local sp = BOSS.spawner(b)
-local spos = sp and F.pivotOf(sp)
-if spos and (#wps == 0 or (spos - wps[#wps]).Magnitude > 8) then wps[#wps + 1] = spos end
-for i, p in ipairs(wps) do
-local fy = F.tunnelFloorY(p)
-if fy then wps[i] = Vector3.new(p.X, fy + F.standHeight(), p.Z) end
-end
-tb.wps, tb.wi, tb.wat = wps, 1, os.clock()
-if #wps == 0 then
-F.tunnelNote = "no Tunnel Bear Entrance / White Tunnel object in this server, waiting at the converter"
-else
-F.tunnelNote = "tunnel route: " .. (epos and ("Tunnel Bear Entrance (" .. ent.Name .. ")") or "") .. ((epos and wpos) and " > " or "") .. (wpos and ("White Tunnel (" .. wt.Name .. ")") or "")
-end
-end
-local wp = tb.wps[tb.wi]
-if wp then
-setAct("Tunnel Bear", string.format("%s (stop %d/%d)", tb.wi >= #tb.wps and "going down the tunnel" or "entering the tunnel", tb.wi, #tb.wps))
-F.keepNoclip = true
-setNoclip(true)
-local res = goTo(wp, 3, appeared, spd, "tween")
-if res == "ok" or res == "stuck" then
-tb.wi, tb.wat = tb.wi + 1, os.clock()
-elseif os.clock() - (tb.wat or os.clock()) > 12 then
--- the tween keeps getting cut off: jump straight to the waypoint so the trip cannot hang
--- no teleport here: the tween is given up and the next waypoint is used
-tb.wi, tb.wat = tb.wi + 1, os.clock()
-end
-else
+setAct("Tunnel Bear", "noclip tween to the spawn spot")
+if F.tunnelMove(F.TB_SPOT) then
 tb.stage, tb.at = 3, os.clock()
 F.tbDoneAt = os.clock()
-F.keepNoclip = false
-setNoclip(false)
 end
 else
 local waited = os.clock() - tb.at
@@ -5424,7 +5377,7 @@ tb.retries = tb.retries + 1
 tb.stage, tb.wi, tb.wat = 2, 1, os.clock()
 return true
 end
-setAct("Tunnel Bear", string.format("down the tunnel, waiting for it to spawn (%ds)", math.floor(waited)))
+setAct("Tunnel Bear", string.format("at the spawn spot, waiting for it to spawn (%ds)", math.floor(waited)))
 task.wait(0.3)
 end
 return true
