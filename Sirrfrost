@@ -3982,7 +3982,7 @@ local protected = isRare or isOther or tok.kind == "babylove"
 if not protected and F.abilityLocked() then return false end
 -- ONLY rare drops (and baby love) are tweened to. Ability tokens and reward items are always walked to.
 -- (attack tokens are tweened only while standing on a boss platform, walking would drop you under the boss)
-local walkIt = not (isRare or tok.kind == "babylove" or (tok.kind == "damage" and F.platform ~= nil))
+local walkIt = not (isRare or tok.kind == "babylove" or F.fastRewards or (tok.kind == "damage" and F.platform ~= nil))
 local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -4652,7 +4652,7 @@ while on() and not monsterDead(m) and os.clock() - tw < 3 do
 setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
-F.tunnelOver(m)
+setNoclip(false)
 else
 plat = makePlatform(m, 0, false, false)
 end
@@ -4666,12 +4666,12 @@ F.preAt = os.clock()
 if F.sproutUp() or (t.kind ~= "vic" and findTarget(t.kind == "windy" and 3 or 4)) then break end
 end
 local r = rootOf(m)
-if isTunnel and r and flat(hrp.Position, r.Position) > 4 and os.clock() - (F.tbOverAt or 0) > 1 then
-F.tbOverAt = os.clock()
-F.tunnelOver(m)
-end
 if r then lastPos = r.Position end
 local did = false
+if isTunnel and r then
+F.tunnelKite(r.Position)
+did = true
+end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
 lastHpAt = os.clock()
@@ -4749,6 +4749,7 @@ did = true
 end
 if not did then task.wait(0.15) end
 end
+if isTunnel then setNoclip(false) end
 removePlatform()
 F.lock = nil
 -- gone while still healthy = it despawned, it was not killed: no "killed" message, no loot wait, go straight back to the next attempt
@@ -4770,7 +4771,11 @@ end
 saveCfg()
 if F.popup and cfg.popups then pcall(F.popup, t.label .. " killed") end
 end
-if cfg.farmTokens then lootAround(groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind), false, true) end
+if cfg.farmTokens then
+F.fastRewards = isTunnel
+lootAround(groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind), false, true)
+F.fastRewards = false
+end
 end
 end
 
@@ -5321,6 +5326,20 @@ F.tunnelMove(Vector3.new(h.Position.X, alt, h.Position.Z), true)
 -- leg 2: forward at that height until it is directly over the bear, then noclip is switched off
 local r2 = rootOf(m)
 if r2 then F.tunnelMove(Vector3.new(r2.Position.X, alt, r2.Position.Z)) end
+end
+-- Tunnel Bear: stay 8 studs from it on a straight line at the same height. Closer than 8 and it walks away, farther and it
+-- walks in. One frame per call.
+function F.tunnelKite(bpos)
+local _, h, hum = parts()
+if not (h and hum) then return end
+local cur = h.Position
+local off = Vector3.new(cur.X - bpos.X, 0, cur.Z - bpos.Z)
+if off.Magnitude < 0.1 then off = Vector3.new(1, 0, 0) end
+local target = Vector3.new(bpos.X, cur.Y, bpos.Z) + off.Unit * 8
+-- real walking only (no tween, no noclip): the humanoid walks to the point 8 studs from it
+applyWalk(hum)
+hum:MoveTo(target)
+RunService.Heartbeat:Wait()
 end
 local function tunnelPhase()
 if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
