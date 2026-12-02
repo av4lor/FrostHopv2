@@ -5303,6 +5303,13 @@ end
 -- shows up is fast-tweened to and collected, but nothing waits for it), then fast tween into the Tunnel Bear Entrance and on down the
 -- White Tunnel so the bear spawns, and wait there. If it does not spawn the trip is repeated (twice). The fight itself is in combat().
 F.attempt = F.attempt or {}
+-- Tunnel waypoints: a model pivot can sit under the map, and a floor ray that starts underground finds nothing (the walk then
+-- keeps that underground height). So the floor is looked for from ABOVE the point, and the waypoint is moved onto it.
+function F.tunnelFloorY(p)
+local hit = workspace:Raycast(Vector3.new(p.X, p.Y + 40, p.Z), Vector3.new(0, -120, 0), F.buildFloorRP())
+if hit and math.abs(hit.Position.Y - p.Y) <= 40 then return hit.Position.Y end
+return nil
+end
 local function tunnelPhase()
 if not cfg.killTunnel then return false end
 local b = tunnelDef()
@@ -5376,6 +5383,10 @@ if wpos and (not epos or (wpos - epos).Magnitude > 6) then wps[#wps + 1] = wpos 
 local sp = BOSS.spawner(b)
 local spos = sp and F.pivotOf(sp)
 if spos and (#wps == 0 or (spos - wps[#wps]).Magnitude > 8) then wps[#wps + 1] = spos end
+for i, p in ipairs(wps) do
+local fy = F.tunnelFloorY(p)
+if fy then wps[i] = Vector3.new(p.X, fy + F.standHeight(), p.Z) end
+end
 tb.wps, tb.wi, tb.wat = wps, 1, os.clock()
 if #wps == 0 then
 F.tunnelNote = "no Tunnel Bear Entrance / White Tunnel object in this server, waiting at the converter"
