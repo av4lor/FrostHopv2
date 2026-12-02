@@ -5332,13 +5332,16 @@ end
 function F.tunnelKite(bpos)
 local _, h, hum = parts()
 if not (h and hum) then return end
-local cur = h.Position
-local off = Vector3.new(cur.X - bpos.X, 0, cur.Z - bpos.Z)
-if off.Magnitude < 0.1 then off = Vector3.new(1, 0, 0) end
-local target = Vector3.new(bpos.X, cur.Y, bpos.Z) + off.Unit * 8
--- real walking only (no tween, no noclip): the humanoid walks to the point 8 studs from it
 applyWalk(hum)
-hum:MoveTo(target)
+-- checked every frame (Heartbeat, about 60 times a second, the fastest the game can run a loop)
+local off = Vector3.new(h.Position.X - bpos.X, 0, h.Position.Z - bpos.Z)
+local d = off.Magnitude
+if d < 0.01 then off, d = Vector3.new(1, 0, 0), 1 end
+local out = off.Unit
+local err = d - 8 -- positive: too far, walk in. negative: too close, walk away.
+local dir = Vector3.zero
+if err > 0.5 then dir = -out elseif err < -0.5 then dir = out end
+hum:Move(dir, false)
 RunService.Heartbeat:Wait()
 end
 local function tunnelPhase()
