@@ -18,25 +18,25 @@ local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local lp = Players.LocalPlayer
 while not lp do task.wait() lp = Players.LocalPlayer end
-local httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request) or (http and http.request)
-local queueTp = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
-local canFile = (writefile and readfile and isfile and isfolder and makefolder) and true or false
-local FOLDER = "FrostHop"
+FHK.httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request) or (http and http.request)
+FHK.queueTp = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
+FHK.canFile = (writefile and readfile and isfile and isfolder and makefolder) and true or false
+FHK.FOLDER = "FrostHop"
 FHK.OLD_FOLDER = "BSSHopper"
-if canFile and not isfolder(FOLDER) then pcall(makefolder, FOLDER) end
-FHK.CFG_FILE = FOLDER .. "/config_" .. lp.UserId .. ".json"
-FHK.SEEN_FILE = FOLDER .. "/seen_" .. lp.UserId .. ".json"
-FHK.REW_FILE = FOLDER .. "/rewards_" .. lp.UserId .. ".json"
-FHK.AUTOLOAD_OFF = FOLDER .. "/autoload_off.txt"
-local autoQueued = false
+if FHK.canFile and not isfolder(FHK.FOLDER) then pcall(makefolder, FHK.FOLDER) end
+FHK.CFG_FILE = FHK.FOLDER .. "/config_" .. lp.UserId .. ".json"
+FHK.SEEN_FILE = FHK.FOLDER .. "/seen_" .. lp.UserId .. ".json"
+FHK.REW_FILE = FHK.FOLDER .. "/rewards_" .. lp.UserId .. ".json"
+FHK.AUTOLOAD_OFF = FHK.FOLDER .. "/autoload_off.txt"
+FHK.autoQueued = false
 -- re-run this script after every teleport; the queued code checks the off-file first, so switching it off in Settings works at once
-local function queueAuto()
-if autoQueued or FHK.SCRIPT_URL == "" or not queueTp then return end
-autoQueued = true
-pcall(queueTp, "if isfile and isfile(\"" .. FHK.AUTOLOAD_OFF .. "\") then return end loadstring(game:HttpGet(\"" .. FHK.SCRIPT_URL .. "\"))()")
+FHK.queueAuto = function()
+if FHK.autoQueued or FHK.SCRIPT_URL == "" or not FHK.queueTp then return end
+FHK.autoQueued = true
+pcall(FHK.queueTp, "if isfile and isfile(\"" .. FHK.AUTOLOAD_OFF .. "\") then return end loadstring(game:HttpGet(\"" .. FHK.SCRIPT_URL .. "\"))()")
 end
-local function setAutoLoadFlag(on)
-if not canFile then return end
+FHK.setAutoLoadFlag = function(on)
+if not FHK.canFile then return end
 if on then
 pcall(function() if isfile(FHK.AUTOLOAD_OFF) then delfile(FHK.AUTOLOAD_OFF) end end)
 else
@@ -46,8 +46,8 @@ end
 FHK.OLD_CFG_FILE = FHK.OLD_FOLDER .. "/config_" .. lp.UserId .. ".json"
 FHK.OLD_SEEN_FILE = FHK.OLD_FOLDER .. "/seen_" .. lp.UserId .. ".json"
 FHK.OLD_REW_FILE = FHK.OLD_FOLDER .. "/rewards_" .. lp.UserId .. ".json"
-local function readPath(new, old)
-if not canFile then return nil end
+FHK.readPath = function(new, old)
+if not FHK.canFile then return nil end
 if isfile(new) then return new end
 if isfile(old) then return old end
 return nil
@@ -217,8 +217,8 @@ genv.__FH_PD = { planters = PLANTER_DATA, fields = FIELD_DATA }
 for _, P in ipairs(PLANTER_DATA) do cfg["plAllow" .. (string.gsub(P.name, "[^%w]", ""))] = not P.once end
 for _, f in ipairs(FIELD_DATA) do cfg["fldAllow" .. (string.gsub(f.name, "[^%w]", ""))] = true end
 end
-local function loadCfg()
-local path = readPath(FHK.CFG_FILE, FHK.OLD_CFG_FILE)
+FHK.loadCfg = function()
+local path = FHK.readPath(FHK.CFG_FILE, FHK.OLD_CFG_FILE)
 if not path then return end
 local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
 if not (ok and type(data) == "table") then return end
@@ -247,7 +247,7 @@ end
 end
 end
 end
-loadCfg()
+FHK.loadCfg()
 -- planters v3: harvest at percentage is the default again, the old "harvest ready planters" switch is gone
 if not cfg.plantV3 then
 cfg.harvestAfterTime = false
@@ -272,7 +272,7 @@ cfg.allOnV1 = true
 end
 FHK.SESSION_GRACE = 240
 local shuttingDown = false
-local function sessionTick()
+FHK.sessionTick = function()
 local now = os.time()
 local s = cfg.session
 local last = tonumber(s.alive) or 0
@@ -283,11 +283,11 @@ end
 s.alive = now
 end
 local function saveCfg()
-if not canFile then return end
-sessionTick()
+if not FHK.canFile then return end
+FHK.sessionTick()
 pcall(writefile, FHK.CFG_FILE, HttpService:JSONEncode(cfg))
 end
-sessionTick()
+FHK.sessionTick()
 saveCfg()
 task.spawn(function()
 local n = 0
@@ -295,7 +295,7 @@ while not shuttingDown do
 task.wait(1)
 if shuttingDown then break end
 n = n + 1
-if n % 5 == 0 then saveCfg() else sessionTick() end
+if n % 5 == 0 then saveCfg() else FHK.sessionTick() end
 end
 end)
 task.spawn(function()
@@ -304,11 +304,11 @@ local BSS_PLACE = 1537690962
 local t0, errSince = os.clock(), nil
 local earlyTried = {}
 local function earlyFollow()
-if not (cfg.roleMain and canFile and listfiles) then return end
-local okL, files = pcall(listfiles, FOLDER)
+if not (cfg.roleMain and FHK.canFile and listfiles) then return end
+local okL, files = pcall(listfiles, FHK.FOLDER)
 if not okL or type(files) ~= "table" then return end
 local joined = {}
-local jp = FOLDER .. "/joined_" .. lp.UserId .. ".json"
+local jp = FHK.FOLDER .. "/joined_" .. lp.UserId .. ".json"
 if isfile(jp) then
 local okJ, jd = pcall(function() return HttpService:JSONDecode(readfile(jp)) end)
 if okJ and type(jd) == "table" then joined = jd end
@@ -405,33 +405,33 @@ shuttingDown = true
 return
 end
 local seen = {}
-local function saveSeen()
-if not canFile then return end
+FHK.saveSeen = function()
+if not FHK.canFile then return end
 local now = os.time()
 for id, t in pairs(seen) do
 if now - t > 7200 then seen[id] = nil end
 end
 pcall(writefile, FHK.SEEN_FILE, HttpService:JSONEncode(seen))
 end
-local seenPath = readPath(FHK.SEEN_FILE, FHK.OLD_SEEN_FILE)
-if seenPath then
-local ok, data = pcall(function() return HttpService:JSONDecode(readfile(seenPath)) end)
+FHK.seenPath = FHK.readPath(FHK.SEEN_FILE, FHK.OLD_SEEN_FILE)
+if FHK.seenPath then
+local ok, data = pcall(function() return HttpService:JSONDecode(readfile(FHK.seenPath)) end)
 if ok and type(data) == "table" then seen = data end
 end
-local function markSeen(id) seen[id] = os.time() saveSeen() end
-local function isSeen(id)
+FHK.markSeen = function(id) seen[id] = os.time() FHK.saveSeen() end
+FHK.isSeen = function(id)
 local t = seen[id]
 return t ~= nil and (os.time() - t) < (cfg.seenMins * 60)
 end
-markSeen(game.JobId)
+FHK.markSeen(game.JobId)
 local statusText = "Stopped"
-local statusLabels = {}
+FHK.statusLabels = {}
 local function setStatus(t)
 statusText = t
-for _, l in ipairs(statusLabels) do l.Text = t end
+for _, l in ipairs(FHK.statusLabels) do l.Text = t end
 end
-local function sendHook() end
-local function nearestField(pos)
+FHK.sendHook = function() end
+FHK.nearestField = function(pos)
 local fz = workspace:FindFirstChild("FlowerZones")
 if not fz then return "?" end
 local best, bestDist
@@ -455,31 +455,31 @@ local h = m:FindFirstChildOfClass("Humanoid")
 if h and h.Health <= 0 then return true end
 return false
 end
-local function monsterField(m)
+FHK.monsterField = function(m)
 local hrp = m:FindFirstChild("HumanoidRootPart")
 if hrp then
-local ok, name = pcall(nearestField, hrp.Position)
+local ok, name = pcall(FHK.nearestField, hrp.Position)
 if ok then return name end
 end
 return "?"
 end
-local function levelInfo(m)
+FHK.levelInfo = function(m)
 local lv = m:FindFirstChild("Level")
 if lv and tonumber(lv.Value) then return tonumber(lv.Value), "Level value" end
 local d = tonumber(string.match(m.Name, "%d+"))
 if d then return d, "from name" end
 return 0, "NO LEVEL FOUND"
 end
-local function monsterAge(m)
+FHK.monsterAge = function(m)
 local age = m:GetAttribute("Age")
 if type(age) == "number" and age > 0 then return os.time() - age end
 return nil
 end
-local function vicCheck(m)
+FHK.vicCheck = function(m)
 local gifted = string.find(m.Name, "Gifted") ~= nil
-local lvl, src = levelInfo(m)
-local age = monsterAge(m)
-local info = { lvl = lvl, src = src, gifted = gifted, field = monsterField(m), age = age,
+local lvl, src = FHK.levelInfo(m)
+local age = FHK.monsterAge(m)
+local info = { lvl = lvl, src = src, gifted = gifted, field = FHK.monsterField(m), age = age,
 certain = (src ~= "NO LEVEL FOUND") or gifted or cfg.onlyGifted }
 if cfg.onlyGifted then
 if not gifted then return false, "only-gifted is on", info end
@@ -493,13 +493,13 @@ return false, "too old (" .. age .. "s)", info
 end
 return true, "ok", info
 end
-local function findVic()
+FHK.findVic = function()
 local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
 local bad
 for _, m in ipairs(monsters:GetChildren()) do
 if string.find(m.Name, "Vicious Bee") and not genv.__FH_dead(m) then
-local ok, why, info = vicCheck(m)
+local ok, why, info = FHK.vicCheck(m)
 info.ok, info.why = ok, why
 if ok then return info end
 bad = bad or info
@@ -507,22 +507,22 @@ end
 end
 return bad
 end
-local function windyCheck(m)
-local lvl, src = levelInfo(m)
-local info = { lvl = lvl, src = src, gifted = false, field = monsterField(m), age = monsterAge(m),
+FHK.windyCheck = function(m)
+local lvl, src = FHK.levelInfo(m)
+local info = { lvl = lvl, src = src, gifted = false, field = FHK.monsterField(m), age = FHK.monsterAge(m),
 certain = (src ~= "NO LEVEL FOUND") }
 if lvl < cfg.windyMin or lvl > cfg.windyMax then
 return false, "level " .. lvl .. " is outside " .. cfg.windyMin .. "-" .. cfg.windyMax, info
 end
 return true, "ok", info
 end
-local function findWindy()
+FHK.findWindy = function()
 local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
 local bad
 for _, m in ipairs(monsters:GetChildren()) do
 if string.find(string.lower(m.Name), "windy", 1, true) and not genv.__FH_dead(m) then
-local ok, why, info = windyCheck(m)
+local ok, why, info = FHK.windyCheck(m)
 info.ok, info.why = ok, why
 if ok then return info end
 bad = bad or info
@@ -541,8 +541,8 @@ if t.min < 15 then return "open, " .. (14 - t.min) .. "m " .. (60 - t.sec) .. "s
 return "opens in " .. (59 - t.min) .. "m " .. (60 - t.sec) .. "s"
 end
 function BOSS.check(m)
-local lvl, src = levelInfo(m)
-return true, "ok", { lvl = lvl, src = src, gifted = false, field = monsterField(m), age = monsterAge(m), certain = true }
+local lvl, src = FHK.levelInfo(m)
+return true, "ok", { lvl = lvl, src = src, gifted = false, field = FHK.monsterField(m), age = FHK.monsterAge(m), certain = true }
 end
 function BOSS.find()
 local monsters = workspace:FindFirstChild("Monsters")
@@ -773,7 +773,7 @@ PLT.ownerOf, PLT.growthOf = ownerOf, growthOf
 local function plField(x)
 local ok, pos = pcall(function() return x:IsA("Model") and x:GetPivot().Position or x.Position end)
 if not ok then return "?" end
-local ok2, f = pcall(nearestField, pos)
+local ok2, f = pcall(FHK.nearestField, pos)
 return ok2 and f or "?"
 end
 function PLT.read()
@@ -1058,7 +1058,7 @@ if math.abs(rel.X) <= z.Size.X / 2 and math.abs(rel.Z) <= z.Size.Z / 2 then retu
 end
 end
 end
-local ok, f = pcall(nearestField, pos)
+local ok, f = pcall(FHK.nearestField, pos)
 if ok and f and f ~= "?" then return f end
 return nil
 end
@@ -1261,7 +1261,7 @@ print("[FrostHop] planter debug:\n" .. report)
 return report
 end
 end
-local function monsterReport(word, checkFn)
+FHK.monsterReport = function(word, checkFn)
 local lines, counted = {}, 0
 local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then
@@ -1425,10 +1425,10 @@ local conns = {}
 conns[#conns + 1] = workspace.DescendantAdded:Connect(considerSprout)
 local rewards = { init = false, last = {}, earned = {} }
 local function saveRewards()
-if not canFile then return end
+if not FHK.canFile then return end
 pcall(writefile, FHK.REW_FILE, HttpService:JSONEncode({ init = rewards.init, last = rewards.last, earned = rewards.earned }))
 end
-local rewPath = readPath(FHK.REW_FILE, FHK.OLD_REW_FILE)
+local rewPath = FHK.readPath(FHK.REW_FILE, FHK.OLD_REW_FILE)
 rewards.srv = {}
 if rewPath then
 local ok, data = pcall(function() return HttpService:JSONDecode(readfile(rewPath)) end)
@@ -1518,7 +1518,25 @@ end
 local hopping = false
 local tpFailed = false
 local tpBusy = false
-conns[#conns + 1] = TeleportService.TeleportInitFailed:Connect(function()
+FHK.saveBlockUntil = 0
+FHK.saveStreak = 0
+-- only the "file is still saving on a previous server, please wait a few minutes" error counts
+FHK.isSaveErr = function(m)
+local t = string.lower(tostring(m or ""))
+return string.find(t, "still saving", 1, true) ~= nil or (string.find(t, "previous server", 1, true) ~= nil and string.find(t, "saving", 1, true) ~= nil)
+end
+-- every new failure after a wait makes the next wait 2 minutes longer (2, 4, 6, ...); a successful join loads a fresh script, which starts at 2 again
+FHK.noteSaveErr = function(m, fromTeleport)
+if not FHK.isSaveErr(m) then return false end
+if os.clock() < FHK.saveBlockUntil then return true end
+if fromTeleport or FHK.saveStreak == 0 then
+FHK.saveStreak = FHK.saveStreak + 1
+FHK.saveBlockUntil = os.clock() + 120 * FHK.saveStreak
+end
+return true
+end
+conns[#conns + 1] = TeleportService.TeleportInitFailed:Connect(function(_, _, msg)
+FHK.noteSaveErr(msg, true)
 tpFailed = true
 tpBusy = false
 end)
@@ -1532,8 +1550,8 @@ tpBusy = true
 end
 end)
 local function httpGet(url)
-if httpRequest then
-local ok, res = pcall(httpRequest, { Url = url, Method = "GET" })
+if FHK.httpRequest then
+local ok, res = pcall(FHK.httpRequest, { Url = url, Method = "GET" })
 if ok and type(res) == "table" then return res.Body, res.StatusCode end
 return nil, nil
 end
@@ -1541,21 +1559,21 @@ local ok, res = pcall(function() return game:HttpGet(url) end)
 if ok then return res, 200 end
 return nil, nil
 end
-local SH_SERVERS = FOLDER .. "/shared_servers.json"
-local SH_LOCK = FOLDER .. "/shared_lock.txt"
-FHK.SH_BACK = FOLDER .. "/shared_backoff.json"
-FHK.SH_CLAIM = FOLDER .. "/c_"
+local SH_SERVERS = FHK.FOLDER .. "/shared_servers.json"
+local SH_LOCK = FHK.FOLDER .. "/shared_lock.txt"
+FHK.SH_BACK = FHK.FOLDER .. "/shared_backoff.json"
+FHK.SH_CLAIM = FHK.FOLDER .. "/c_"
 FHK.CACHE_TTL = 90
 FHK.MAX_PAGES = 3
 local MY_ID = tostring(lp.UserId)
 local memCache
 local function shRead(path)
-if not canFile then return nil end
+if not FHK.canFile then return nil end
 local ok, r = pcall(readfile, path)
 if ok and type(r) == "string" and r ~= "" then return r end
 end
 local function shWrite(path, v)
-if not canFile then return end
+if not FHK.canFile then return end
 pcall(writefile, path, type(v) == "string" and v or HttpService:JSONEncode(v))
 end
 local function shJson(path)
@@ -1575,7 +1593,7 @@ if os.time() - tonumber(ts) > claimTTL() then return false end
 return uid ~= MY_ID
 end
 local function tryClaim(id)
-if not canFile then return true end
+if not FHK.canFile then return true end
 if isClaimedByOther(id) then return false end
 shWrite(claimPath(id), MY_ID .. ":" .. os.time())
 task.wait(0.3 + math.random() * 0.4)
@@ -1584,9 +1602,9 @@ return uid == MY_ID
 end
 if game.JobId ~= "" then shWrite(claimPath(game.JobId), MY_ID .. ":" .. os.time()) end
 local function pruneClaims()
-if not (canFile and listfiles) then return end
+if not (FHK.canFile and listfiles) then return end
 pcall(function()
-for _, f in ipairs(listfiles(FOLDER)) do
+for _, f in ipairs(listfiles(FHK.FOLDER)) do
 if string.find(f, "/c_", 1, true) or string.find(f, "\\c_", 1, true) then
 local ts = string.match(readfile(f) or "", ":(%d+)$")
 if not ts or os.time() - tonumber(ts) > claimTTL() + 60 then pcall(delfile, f) end
@@ -1700,7 +1718,7 @@ local out = {}
 for _, s in ipairs(list) do
 if s.id ~= game.JobId and s.p < s.m and s.p <= maxP
 and (hard <= 0 or s.g == nil or s.g <= hard)
-and (relaxSeen or not isSeen(s.id)) then
+and (relaxSeen or not FHK.isSeen(s.id)) then
 out[#out + 1] = { s = s, r = math.random() }
 end
 end
@@ -1907,10 +1925,10 @@ end
 function RLY.mainHere()
 return RLY.mainJob == game.JobId and os.time() - RLY.mainTs <= ONLINE_FOR
 end
-RLY.JOINED_FILE = FOLDER .. "/joined_" .. lp.UserId .. ".json"
+RLY.JOINED_FILE = FHK.FOLDER .. "/joined_" .. lp.UserId .. ".json"
 RLY.joined = {}
 do
-local d = canFile and shJson(RLY.JOINED_FILE) or nil
+local d = FHK.canFile and shJson(RLY.JOINED_FILE) or nil
 if type(d) == "table" then
 for k, v in pairs(d) do if type(v) == "number" and os.time() - v < 600 then RLY.joined[k] = v end end
 end
@@ -1924,7 +1942,7 @@ if not job or job == "" then return end
 local now = os.time()
 RLY.joined[job] = now
 for k, v in pairs(RLY.joined) do if now - v >= 600 then RLY.joined[k] = nil end end
-if canFile then pcall(writefile, RLY.JOINED_FILE, HttpService:JSONEncode(RLY.joined)) end
+if FHK.canFile then pcall(writefile, RLY.JOINED_FILE, HttpService:JSONEncode(RLY.joined)) end
 end
 -- a find stays in the list for the whole 90s and is retried until the main has joined that server (or it expires)
 function RLY.takeJob()
@@ -2022,10 +2040,10 @@ end
 local POLL_MAIN, POLL_ALT = 1, 90
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 RLY.members = S.members
-local RFILE = FOLDER .. "/relay_" .. lp.UserId .. ".json"
+local RFILE = FHK.FOLDER .. "/relay_" .. lp.UserId .. ".json"
 local RST = { hb = 0, poll = 0, day = 0, n = 0, sig = "", mainTs = 0, job = "", mem = {} }
 do
-if canFile and isfile(RFILE) then
+if FHK.canFile and isfile(RFILE) then
 local okR, d = pcall(function() return HttpService:JSONDecode(readfile(RFILE)) end)
 if okR and type(d) == "table" then
 for k in pairs(RST) do if type(d[k]) == type(RST[k]) then RST[k] = d[k] end end
@@ -2051,7 +2069,7 @@ end
 if next(S.members) then S.srvRef, S.srvAt = nowT, nowT end
 end
 local function saveR()
-if not canFile then return end
+if not FHK.canFile then return end
 local mem, n = {}, 0
 for low, m in pairs(S.members) do
 n = n + 1
@@ -2353,12 +2371,12 @@ else RLY.net.text = okText .. ", no other account seen (check the room key)" end
 RLY.net.lastOk = os.time()
 return "ok"
 end
-function RLY.lcPath(low) return FOLDER .. "/lc_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
-function RLY.findsPath(low) return FOLDER .. "/lf_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
-function RLY.rosterPath() return FOLDER .. "/lr_" .. (RLY.room() or "x") .. ".json" end
+function RLY.lcPath(low) return FHK.FOLDER .. "/lc_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
+function RLY.findsPath(low) return FHK.FOLDER .. "/lf_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
+function RLY.rosterPath() return FHK.FOLDER .. "/lr_" .. (RLY.room() or "x") .. ".json" end
 RLY.dbg.lc = 0
 function RLY.lcWrite()
-if not canFile or not RLY.ready() then return end
+if not FHK.canFile or not RLY.ready() then return end
 local me = string.lower(lp.Name)
 local now = os.time()
 local okJ, json = pcall(function() return HttpService:JSONEncode({ ts = now, d = payload() }) end)
@@ -2390,7 +2408,7 @@ end
 -- every other account's latest local record: { low = { ts =, d = } }
 function RLY.lcEntries()
 local out = {}
-if not (canFile and RLY.room()) then return out end
+if not (FHK.canFile and RLY.room()) then return out end
 local me = string.lower(lp.Name)
 local room = RLY.room()
 local function take(low, d)
@@ -2398,7 +2416,7 @@ if low == me or type(d) ~= "table" or type(d.ts) ~= "number" or type(d.d) ~= "ta
 if not out[low] or d.ts > out[low].ts then out[low] = d end
 end
 if listfiles then
-local ok, files = pcall(listfiles, FOLDER)
+local ok, files = pcall(listfiles, FHK.FOLDER)
 if ok and type(files) == "table" then
 for _, fp in ipairs(files) do
 local n = string.match(string.gsub(tostring(fp), "\\", "/"), "lc_" .. room .. "_([%w_]+)%.json$")
@@ -2413,14 +2431,14 @@ end
 return out
 end
 function RLY.lcMainFresh()
-if not (canFile and cfg.roleAlt) then return false end
+if not (FHK.canFile and cfg.roleAlt) then return false end
 for _, e in pairs(RLY.lcEntries()) do
 if os.time() - e.ts <= 15 and e.d.r == "main" then return true end
 end
 return false
 end
 function RLY.lcRead()
-if not canFile or not RLY.ready() then return end
+if not FHK.canFile or not RLY.ready() then return end
 local now = os.time()
 local n = 0
 for _, e in pairs(RLY.lcEntries()) do
@@ -2513,13 +2531,22 @@ local function tpTo(sv)
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
 return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 end
-markSeen(game.JobId)
+FHK.markSeen(game.JobId)
 cfg.session.hops = cfg.session.hops + 1
 cfg.stats.hops = cfg.stats.hops + 1
 saveCfg()
 saveRewards()
 task.spawn(function()
 while hopping do
+if FHK.saveBlockUntil > os.clock() then
+pcall(TeleportService.TeleportCancel, TeleportService)
+tpBusy = false
+while hopping and not shuttingDown and os.clock() < FHK.saveBlockUntil do
+setStatus(string.format("Data still saving (error #%d), waiting %ds before the next hop", FHK.saveStreak, math.ceil(FHK.saveBlockUntil - os.clock())))
+task.wait(0.5)
+end
+if not hopping then break end
+end
 if not skipPre and not (nextServer and nextServer.fromAlt) and not (cfg.roleMain and RLY.hasFind()) and RLY.F and RLY.F.beforeHop then pcall(RLY.F.beforeHop, function() return hopping and not shuttingDown and not (cfg.roleMain and RLY.hasFind()) end) end
 local s = cfg.roleMain and RLY.takeJob() or nil
 if not s then
@@ -2537,7 +2564,7 @@ local f = RLY.takeJob()
 if RLY.better(f, s) then s = f end
 end
 if s and hopping then
-if s.id then markSeen(s.id) end
+if s.id then FHK.markSeen(s.id) end
 if s.fromAlt then
 setStatus("Joining " .. tostring(s.fromAlt) .. "'s " .. tostring(RLY.KIND[s.kind] or "find"))
 cfg.followJob, cfg.followAt = s.id, os.time()
@@ -2559,7 +2586,7 @@ pcall(TeleportService.TeleportCancel, TeleportService)
 tpBusy = false
 task.wait(0.15)
 s = f
-markSeen(s.id)
+FHK.markSeen(s.id)
 cfg.followJob, cfg.followAt = s.id, os.time()
 saveCfg()
 setStatus("Joining " .. tostring(s.fromAlt) .. "'s " .. tostring(RLY.KIND[s.kind] or "find"))
@@ -2613,6 +2640,7 @@ recovering = true
 tpBusy = false
 hopping = false
 runId = runId + 1
+FHK.noteSaveErr(why)
 local msg = string.sub(tostring(why or "error"), 1, 40)
 setStatus("Connection problem (" .. msg .. "), rejoining")
 saveCfg()
@@ -2620,6 +2648,12 @@ saveRewards()
 task.spawn(function()
 local n = 0
 while recovering and not shuttingDown and cfg.enabled do
+if FHK.saveBlockUntil > os.clock() then
+while recovering and not shuttingDown and cfg.enabled and os.clock() < FHK.saveBlockUntil do
+setStatus(string.format("Data still saving (error #%d), waiting %ds before hopping", FHK.saveStreak, math.ceil(FHK.saveBlockUntil - os.clock())))
+task.wait(0.5)
+end
+end
 n = n + 1
 pcall(TeleportService.TeleportCancel, TeleportService)
 local srv
@@ -2632,7 +2666,7 @@ local ok, res = pcall(pickServer)
 if ok then srv = res end
 end
 if srv then
-markSeen(srv.id)
+FHK.markSeen(srv.id)
 setStatus("Rejoining (try " .. n .. ")")
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
 else
@@ -2684,12 +2718,12 @@ end)
 local function scan()
 local r = {}
 if cfg.hopVic then
-local v = findVic()
+local v = FHK.findVic()
 r.vicAny = v
 if v and v.ok then r.vic = v end
 end
 if cfg.hopWindy then
-local w = findWindy()
+local w = FHK.findWindy()
 r.windyAny = w
 if w and w.ok then r.windy = w end
 end
@@ -2786,7 +2820,7 @@ cfg.session.vics = cfg.session.vics + 1
 cfg.stats.vics = cfg.stats.vics + 1
 if r.vic.gifted then cfg.session.gifted = cfg.session.gifted + 1 end
 saveCfg()
-sendHook((r.vic.gifted and "Gifted " or "") .. "Vicious Bee found",
+FHK.sendHook((r.vic.gifted and "Gifted " or "") .. "Vicious Bee found",
 "Level " .. tostring(r.vic.lvl) .. " at " .. tostring(r.vic.field), 0xE04848)
 end
 if r.windy and not saw.windy then
@@ -2794,14 +2828,14 @@ saw.windy = true
 cfg.session.windy = cfg.session.windy + 1
 cfg.stats.windy = cfg.stats.windy + 1
 saveCfg()
-sendHook("Windy Bee found", "Level " .. tostring(r.windy.lvl) .. " at " .. tostring(r.windy.field), 0x5CA8FF)
+FHK.sendHook("Windy Bee found", "Level " .. tostring(r.windy.lvl) .. " at " .. tostring(r.windy.field), 0x5CA8FF)
 end
 if r.spr and not saw.spr then
 saw.spr = true
 cfg.session.sprouts = cfg.session.sprouts + 1
 cfg.stats.sprouts = cfg.stats.sprouts + 1
 saveCfg()
-sendHook("Sprout found", "A sprout is active in this server", 0x50C878)
+FHK.sendHook("Sprout found", "A sprout is active in this server", 0x50C878)
 end
 if cfg.roleAlt and RLY.ready() then
 local tgt, tdet
@@ -2841,14 +2875,14 @@ saw.boss = true
 cfg.session.bosses = (cfg.session.bosses or 0) + 1
 cfg.stats.bosses = (cfg.stats.bosses or 0) + 1
 saveCfg()
-sendHook(r.boss.name .. (r.boss.alive and " found" or " can be spawned"), "Boss server", 0xF2994A)
+FHK.sendHook(r.boss.name .. (r.boss.alive and " found" or " can be spawned"), "Boss server", 0xF2994A)
 end
 if r.mondo and not saw.mondo then
 saw.mondo = true
 cfg.session.mondo = cfg.session.mondo + 1
 cfg.stats.mondo = cfg.stats.mondo + 1
 saveCfg()
-sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
+FHK.sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
 end
 for _, key in ipairs({ "vic", "windy", "spr", "mondo", "boss" }) do
 if r[key] then
@@ -3506,7 +3540,7 @@ if tex == "" or F.logged[tex] then return end
 F.logged[tex] = true
 local it = F.rareItemOf(p) or F.otherItemOf(p)
 F.logLines[#F.logLines + 1] = tex .. " | " .. (F.isBannedToken(p) and "banned" or kindOf(p)) .. (it and (" | " .. it[1]) or "") .. " | name=" .. p.Name
-if canFile then pcall(writefile, FOLDER .. "/token_log.txt", table.concat(F.logLines, "\n")) end
+if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/token_log.txt", table.concat(F.logLines, "\n")) end
 end
 function F.lockAbility(secs) F.lockUntil = math.max(F.lockUntil, os.clock() + (tonumber(secs) or 0)) end
 function F.abilityLocked()
@@ -3873,7 +3907,7 @@ local list = ms:GetChildren()
 if cfg.hopVic then
 for _, m in ipairs(list) do
 if string.find(m.Name, "Vicious Bee", 1, true) and rootOf(m) and not monsterDead(m) then
-local ok = vicCheck(m)
+local ok = FHK.vicCheck(m)
 if ok then return { m = m, kind = "vic", label = "Vicious Bee" } end
 end
 end
@@ -3881,7 +3915,7 @@ end
 if cfg.hopWindy then
 for _, m in ipairs(list) do
 if string.find(string.lower(m.Name), "windy", 1, true) and rootOf(m) and not monsterDead(m) then
-local ok = windyCheck(m)
+local ok = FHK.windyCheck(m)
 if ok then return { m = m, kind = "windy", label = "Windy Bee" } end
 end
 end
@@ -3958,6 +3992,14 @@ if ok and cf then return cf.Position.Y + size.Y / 2 end
 local r = rootOf(m)
 return r and r.Position.Y or 0
 end
+local function crabTopY(m, heads)
+local y = headTopY(m, heads)
+local ok, cf, size = pcall(function() return m:GetBoundingBox() end)
+if ok and cf then y = math.max(y, cf.Position.Y + size.Y / 2) end
+local r = rootOf(m)
+if r then y = math.max(y, r.Position.Y + r.Size.Y / 2) end
+return y
+end
 local function makePlatform(m, extra, aboveHead)
 extra = extra or 0
 local r = rootOf(m)
@@ -3966,11 +4008,11 @@ local heads = aboveHead and headParts(m) or nil
 local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
 local top
 if aboveHead then
-top = Vector3.new(r.Position.X, headTopY(m, heads) + gap, r.Position.Z)
+top = Vector3.new(r.Position.X, crabTopY(m, heads) + gap, r.Position.Z)
 else
 top = r.Position + Vector3.new(0, 5 + extra, 0)
 end
-if not hasClearance(top) then return nil end
+if not aboveHead and not hasClearance(top) then return nil end
 local plat = Instance.new("Part")
 plat.Name = "FH_Platform"
 plat.Anchored = true
@@ -3990,7 +4032,7 @@ if not rr or monsterDead(m) then return end
 local goal
 if aboveHead then
 local g = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-goal = CFrame.new(rr.Position.X, headTopY(m, heads) + g - 0.5, rr.Position.Z)
+goal = CFrame.new(rr.Position.X, crabTopY(m, heads) + g - 0.5, rr.Position.Z)
 else
 goal = CFrame.new(rr.Position + Vector3.new(0, 4.5 + extra, 0))
 end
@@ -4251,7 +4293,7 @@ local isCoco, isTunnel = t.label == "Coconut Crab", t.label == "Tunnel Bear"
 -- Vicious Bee: no ability / attack tokens unless it is a Gifted one. Windy Bee: only Rage, Focus and Vicious Bee Impale, and only from level 7 up.
 local isVic, isWindy = t.kind == "vic", t.kind == "windy"
 local giftedVic = isVic and string.find(m.Name, "Gifted", 1, true) ~= nil
-local windyHigh = isWindy and (levelInfo(m)) >= 7
+local windyHigh = isWindy and (FHK.levelInfo(m)) >= 7
 local noAbility = (isVic and not giftedVic) or isWindy
 local dmgAllowed = not isTunnel and not (isVic and not giftedVic) and not (isWindy and not windyHigh)
 local root = rootOf(m)
@@ -4262,7 +4304,7 @@ local started = os.clock()
 local lastHpAt, lastHpShow = 0, 0
 local lastFrac, lastFracAt = nil, 0
 local lastPos = root.Position
-setAct("Attacking " .. t.label, nearestField(root.Position))
+setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
 if t.label == "Tunnel Bear" and not F.staged[m] then
 F.staged[m] = true
 local cp = converterPos()
@@ -4289,23 +4331,19 @@ root = rootOf(m)
 if not root or monsterDead(m) then F.lock = nil return end
 lastPos = root.Position
 end
--- Coconut Crab: go to Spirit Bear and let the bees gather before walking up to the crab
+-- Coconut Crab: no bee gathering. Stay in the middle of the Coconut Field and give the crab 3s after it spawns to walk near the middle.
 if isCoco and not F.staged[m] then
 F.staged[m] = true
-if not (F.cocoDoneAt and os.clock() - F.cocoDoneAt < 150) then
-local sb = F.landmark("spirit", F.fieldPos("pepper"))
-local dest = (sb and F.pivotOf(sb)) or F.fieldPos("pepper")
-if dest then
-setAct("Coconut Crab", "going to Spirit Bear")
-goTo(groundBelow(dest + Vector3.new(0, 4, 0)), 6, function() return monsterDead(m) end, nil, "tween")
+local cfp = F.fieldPos("coconut")
+local _, h0 = parts()
+if cfp and h0 and flat(h0.Position, cfp) > 8 then
+goTo(groundBelow(cfp + Vector3.new(0, 4, 0)), 3, function() return monsterDead(m) end, nil, "tween")
+end
 local t0 = os.clock()
-while on() and not monsterDead(m) and os.clock() - t0 < (tonumber(cfg.gatherWait) or 8) do
-setAct("Coconut Crab", "waiting for bees at Spirit Bear")
+while on() and not monsterDead(m) and os.clock() - t0 < 3 do
+setAct("Coconut Crab", string.format("crab spawned, waiting %ds", math.ceil(3 - (os.clock() - t0))))
 task.wait(0.25)
 end
-end
-end
-F.cocoDoneAt = os.clock()
 root = rootOf(m)
 if not root or monsterDead(m) then F.lock = nil return end
 lastPos = root.Position
@@ -4328,7 +4366,7 @@ lastHpAt = os.clock()
 hp = monsterHP(m)
 if hp and os.clock() - lastHpShow > 1 then
 lastHpShow = os.clock()
-setAct("Attacking " .. t.label, nearestField(r.Position) .. " | HP " .. tostring(math.floor(hp)))
+setAct("Attacking " .. t.label, FHK.nearestField(r.Position) .. " | HP " .. tostring(math.floor(hp)))
 end
 end
 if r and not monsterDead(m) and os.clock() - lastFracAt > 0.5 then
@@ -4437,7 +4475,7 @@ if not pos then F.sprinkledAt = nil return false end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Sprouts"
-setAct("Sprout", tostring(name) .. " @ " .. nearestField(pos))
+setAct("Sprout", tostring(name) .. " @ " .. FHK.nearestField(pos))
 local function gone() local p2 = fn() return p2 == nil end
 F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + (cfg.lootWait or 20), false
 local zone = zoneAt(pos)
@@ -4915,7 +4953,7 @@ lines[#lines + 1] = id .. " x" .. e.n .. " " .. e.kind .. (e.drop and " DROP" or
 end
 local dump = table.concat(lines, "\n")
 print("[FrostHop] token textures nearby:\n" .. dump)
-if canFile then pcall(writefile, FOLDER .. "/tokens_seen.txt", dump) end
+if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/tokens_seen.txt", dump) end
 return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, %d baby love, %d attack | %d count as drops | %d item pictures read from the game (%d parts in Collectibles) | texture IDs printed and saved to FrostHop/tokens_seen.txt", n.ability, n.honey, n.treat, n.rare, n.babylove, n.damage, drops, F.gameIds, #folder:GetChildren())
 end
 -- Tunnel Bear: tween on top of the Instant Converter, wait for the bees, tween into the object named "Tunnel Bear Entrance",
@@ -5005,7 +5043,7 @@ return false
 end
 local function appeared() return BOSS.alive(b) ~= nil end
 local cc = F.cc
-if not cc then cc = { stage = 0, at = os.clock() } F.cc = cc end
+if not cc then cc = { stage = 2, at = os.clock() } F.cc = cc end
 if cc.stage == 0 then
 local pepper = F.fieldPos("pepper")
 local sb = F.landmark("spirit", pepper)
@@ -5034,15 +5072,21 @@ F.coconutNote = "Coconut Field not found"
 cc.stage, cc.at = 3, os.clock()
 return true
 end
-setAct("Coconut Crab", "going to the Coconut Field")
-if flat(hrp.Position, cf) > 15 then
-goTo(groundBelow(cf + Vector3.new(0, 4, 0)), 8, appeared, nil, "tween")
+setAct("Coconut Crab", "going to Coco field")
+if flat(hrp.Position, cf) > 6 then
+goTo(groundBelow(cf + Vector3.new(0, 4, 0)), 3, appeared, nil, "tween")
 else
 cc.stage, cc.at = 3, os.clock()
 end
 else
-setAct("Coconut Crab", "waiting for it to appear")
+-- hold in the middle of the Coconut Field until the crab spawns
+local cf2 = F.fieldPos("coconut")
+setAct("Coconut Crab", "waiting in field center")
+if cf2 and flat(hrp.Position, cf2) > 6 then
+goTo(groundBelow(cf2 + Vector3.new(0, 4, 0)), 3, appeared, nil, "tween")
+else
 task.wait(0.3)
+end
 end
 return true
 end
@@ -5806,7 +5850,7 @@ local mode = F and F.mode
 if not mode then
 mode = (cfg.hopVic and "Vichop") or (cfg.hopWindy and "Windy") or (cfg.hopSprouts and "Sprouts") or ((cfg.hopBosses or cfg.hopMondo) and "Bosses") or "Hopper"
 end
-sqTitle.Text = mode .. " - " .. (cfg.enabled and "running" or "stopped")
+sqTitle.Text = mode .. " - " .. (cfg.enabled and "running" or "stopped") .. " " .. #Players:GetPlayers() .. "/" .. Players.MaxPlayers
 local act, det = F and F.act or "Idle", F and F.detail or ""
 local sub
 if string.sub(act, 1, 9) == "Attacking" then
@@ -5816,7 +5860,12 @@ sub = act .. (det ~= "" and (" - " .. det) or "")
 else
 sub = statusText
 end
-sqSub.Text = sub .. " - " .. #Players:GetPlayers() .. "/" .. Players.MaxPlayers
+do
+local short = tostring(sub)
+short = short:gsub("Attacking ", "Hit "):gsub("Coconut Crab", "Coco"):gsub("Tunnel Bear", "Tunnel"):gsub("King Beetle", "King"):gsub("Mondo Chick", "Mondo")
+short = short:gsub("waiting for it to appear", "waiting for it"):gsub("going to the Coconut Field", "to Coco field")
+sqSub.Text = short
+end
 local tix, sting = 0, 0
 for k, v in pairs(rewards.earned) do
 local d = math.max(0, v - (rewards.srv[k] or 0))
@@ -6497,7 +6546,7 @@ round(tag, 11)
 stroke(tag, C.line, 1, 0.3)
 lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local sub = lbl(f, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 20), Text = statusText, TextSize = 13, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
-statusLabels[#statusLabels + 1] = sub
+FHK.statusLabels[#FHK.statusLabels + 1] = sub
 local startBtn = new("TextButton", {
 Position = UDim2.new(0, 0, 1, -38), Size = UDim2.new(0.58, -4, 0, 38), BackgroundColor3 = C.acc, BorderSizePixel = 0,
 Text = "Start", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.bg, AutoButtonColor = false,
@@ -6984,7 +7033,7 @@ local vicResult = addNote(cVicSet, "Press the button while a vic is alive to see
 local vtb = addButton(cVicSet, "Test vic detection", function()
 vicResult.Text = "checking..."
 task.spawn(function()
-local n, text = monsterReport("vicious", vicCheck)
+local n, text = FHK.monsterReport("vicious", FHK.vicCheck)
 vicResult.Text = n .. " would count\n" .. text
 end)
 end)
@@ -7047,7 +7096,7 @@ local winResult = addNote(cWinSet, "Press the button while Windy Bee is alive to
 local wtb = addButton(cWinSet, "Test Windy detection", function()
 winResult.Text = "checking..."
 task.spawn(function()
-local n, text = monsterReport("windy", windyCheck)
+local n, text = FHK.monsterReport("windy", FHK.windyCheck)
 winResult.Text = n .. " would count\n" .. text
 end)
 end)
@@ -7082,7 +7131,7 @@ local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is aliv
 local btb = addButton(cBossSet, "Test Mondo detection", function()
 bossResult.Text = "checking..."
 task.spawn(function()
-local n, text = monsterReport("mondo", BOSS.check)
+local n, text = FHK.monsterReport("mondo", BOSS.check)
 bossResult.Text = n .. " would count\n" .. text
 end)
 end)
@@ -7249,8 +7298,8 @@ addSlider(cServer, "Max ping (0 = off)", "maxPing", 0, 150, nil, nil, "ms")
 local cAuto = card(pSet, "Auto load")
 addToggle(cAuto, "Auto load script after teleport", "autoLoad", function()
 local on = cfg.autoLoad ~= false
-setAutoLoadFlag(on)
-if on then queueAuto() end
+FHK.setAutoLoadFlag(on)
+if on then FHK.queueAuto() end
 saveCfg()
 end)
 addNote(cAuto, "Off stops the script from loading itself again after a server hop.", 40)
@@ -7333,6 +7382,67 @@ end
 return false
 end
 
+local F2_decor
+local decorZoneList, decorZoneAt = nil, 0
+local function decorZones()
+local now = os.clock()
+if not decorZoneList or now - decorZoneAt > 5 then
+decorZoneAt = now
+decorZoneList = {}
+local fz = workspace:FindFirstChild("FlowerZones")
+if fz then
+for _, z in ipairs(fz:GetChildren()) do
+if z:IsA("BasePart") then decorZoneList[#decorZoneList + 1] = z end
+end
+end
+end
+return decorZoneList
+end
+local STRONG_WALK = { "stump", "platform", "ground", "floor", "island", "ramp", "stair", "bridge", "step", "ledge" }
+local WEAK_WALK = { "rock", "hill", "path" }
+local KILL_WORDS = { "dandelion", "sunflower", "pepper", "pine", "tree", "flower", "petal", "stem", "leaf", "leaves", "bush",
+"mushroom", "cactus", "pumpkin", "bamboo", "clover", "rose", "strawberry", "blueberry", "spider", "coconut", "palm", "vine",
+"grass", "log", "branch", "root", "berry", "seed", "plant", "weed", "web", "sign", "lamp", "banner", "cloud" }
+local function nameHas(x, words)
+local p, n = x, 0
+while p and p ~= workspace and n < 6 do
+local nm = string.lower(p.Name)
+for _, w in ipairs(words) do
+if string.find(nm, w, 1, true) then return true end
+end
+p, n = p.Parent, n + 1
+end
+return false
+end
+-- keep only parts you can walk on inside a field (flowers have no hitbox, so these stop you falling through)
+local function keepDecor(x)
+if not (x:IsA("BasePart") and x.CanCollide) then return false end
+local pos, sz = x.Position, x.Size
+local zone
+for _, z in ipairs(decorZones()) do
+local rel = z.CFrame:PointToObjectSpace(pos)
+if math.abs(rel.X) <= z.Size.X / 2 + 8 and math.abs(rel.Z) <= z.Size.Z / 2 + 8 then zone = z break end
+end
+if not zone then return false end
+if nameHas(x, STRONG_WALK) then return true end
+if nameHas(x, KILL_WORDS) then return false end
+if nameHas(x, WEAK_WALK) then return true end
+return sz.X >= 3 and sz.Z >= 3 and pos.Y + sz.Y / 2 <= zone.Position.Y + zone.Size.Y / 2 + 4
+end
+F2_decor = function(d)
+if d:IsA("BasePart") then
+if not keepDecor(d) then d:Destroy() end
+elseif d:IsA("Model") or d:IsA("Folder") or d:IsA("Attachment") then
+return
+elseif isEffect(d) or d:IsA("Light") or d:IsA("Decal") or d:IsA("Texture") or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("SurfaceAppearance") then
+local par = d.Parent
+if par and par:IsA("BasePart") and keepDecor(par) then
+if isEffect(d) or d:IsA("Light") or d:IsA("BillboardGui") or d:IsA("SurfaceGui") then claim(d, "Enabled", false, "fpsDestroyDecor") end
+else
+d:Destroy()
+end
+end
+end
 local handlers = {
 fpsHideBees = function(d)
 if inFolder(d, workspace, "Bees") then hide(d, "fpsHideBees") end
@@ -7346,25 +7456,7 @@ end,
 fpsHidePlayers = function(d)
 if isOtherPlayer(d) then hide(d, "fpsHidePlayers") end
 end,
-fpsDestroyDecor = function(d)
-local f = workspace:FindFirstChild("Decorations")
-if not (f and d.Parent == f) then return end
-local fz = workspace:FindFirstChild("FlowerZones")
-if fz then
-local list = d:IsA("BasePart") and { d } or d:GetDescendants()
-for _, x in ipairs(list) do
-if x:IsA("BasePart") and x.CanCollide then
-for _, z in ipairs(fz:GetChildren()) do
-if z:IsA("BasePart") then
-local rel = z.CFrame:PointToObjectSpace(x.Position)
-if math.abs(rel.X) <= z.Size.X / 2 + 12 and math.abs(rel.Z) <= z.Size.Z / 2 + 12 then return end
-end
-end
-end
-end
-end
-d:Destroy()
-end,
+fpsDestroyDecor = function(d) F2_decor(d) end,
 fpsDestroyTextures = function(d)
 if isToken(d) or (lp.Character and d:IsDescendantOf(lp.Character)) then return end
 if d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance") then
@@ -7398,6 +7490,56 @@ if me and (d == me or d:IsDescendantOf(me)) then return end
 if alive and cfg[key] and d.Parent then pcall(handlers[key], d) end
 end
 
+local function topOf(d)
+local p, par = d, d.Parent
+while par and par ~= workspace do p, par = par, par.Parent end
+if par == workspace then return p end
+return nil
+end
+local function want(k, only) return cfg[k] and (not only or only[k]) end
+local function boostEffectOnly(d)
+if isEffect(d) or d:IsA("Light") or d:IsA("Highlight") then claim(d, "Enabled", false, "fpsBoost") end
+end
+local function dispatch(d, only)
+if not alive or not d.Parent then return end
+local top = topOf(d)
+if not top then
+if want("fpsBoost", only) and d:IsDescendantOf(Lighting) then pcall(handlers.fpsBoost, d) end
+return
+end
+local me = lp.Character
+if me and top == me then return end
+local tn = top.Name
+if tn == "Decorations" then
+if want("fpsDestroyDecor", only) then pcall(F2_decor, d) end
+return
+elseif tn == "Bees" then
+if want("fpsHideBees", only) then pcall(hide, d, "fpsHideBees") end
+if want("fpsBoost", only) then pcall(boostEffectOnly, d) end
+return
+elseif tn == "Collectibles" then
+if want("fpsHideTokens", only) then pcall(hide, d, "fpsHideTokens") end
+if want("fpsBoost", only) then pcall(boostEffectOnly, d) end
+return
+elseif tn == "Particles" then
+if want("fpsHideMarks", only) and isMark(d) then pcall(hide, d, "fpsHideMarks") end
+if want("fpsBoost", only) then pcall(boostEffectOnly, d) end
+return
+elseif tn == "Camera" then
+if want("fpsHideTokens", only) and isToken(d) then pcall(hide, d, "fpsHideTokens") end
+if want("fpsBoost", only) then pcall(boostEffectOnly, d) end
+return
+end
+if top:IsA("Model") then
+local pl = Players:GetPlayerFromCharacter(top)
+if pl and pl ~= lp then
+if want("fpsHidePlayers", only) then pcall(hide, d, "fpsHidePlayers") return end
+end
+end
+if want("fpsDestroyTextures", only) then pcall(handlers.fpsDestroyTextures, d) end
+if want("fpsBoost", only) then pcall(handlers.fpsBoost, d) end
+end
+
 local function boostWorld()
 claim(Lighting, "GlobalShadows", false, "fpsBoost")
 claim(Lighting, "FogEnd", 1000000, "fpsBoost")
@@ -7421,18 +7563,28 @@ end
 end
 
 local running = {}
-local function apply(key)
-running[key] = (running[key] or 0) + 1
-local job = running[key]
+local function applyKeys(keys)
+local jobs, only = {}, {}
+for k in pairs(keys) do
+running[k] = (running[k] or 0) + 1
+jobs[k], only[k] = running[k], true
+end
 task.spawn(function()
-if key == "fpsBoost" then boostWorld() end
+if only.fpsBoost then boostWorld() end
 for i, d in ipairs(workspace:GetDescendants()) do
-if not (alive and cfg[key]) or running[key] ~= job then return end
-handle(d, key)
-if i % 1500 == 0 then task.wait() end
+dispatch(d, only)
+if i % 1500 == 0 then
+task.wait()
+if not alive then return end
+for k, j in pairs(jobs) do
+if not cfg[k] or running[k] ~= j then only[k], jobs[k] = nil, nil end
+end
+if next(only) == nil then return end
+end
 end
 end)
 end
+local function apply(key) applyKeys({ [key] = true }) end
 
 local cMove = card(pSet, "Movement")
 addToggle(cMove, "Custom walk speed", "walkSpeedOn")
@@ -7535,8 +7687,13 @@ local queue, queued = {}, false
 local function drain()
 local batch = queue
 queue, queued = {}, false
+local t0 = os.clock()
 for _, d in ipairs(batch) do
-for key in pairs(handlers) do handle(d, key) end
+dispatch(d)
+if os.clock() - t0 > 0.002 then
+task.wait()
+t0 = os.clock()
+end
 end
 end
 local function onAdded(d)
@@ -7553,23 +7710,31 @@ alive = false
 for key in pairs(handlers) do release(key) end
 end }
 
+do
+local startKeys, anyKey = {}, false
 for _, item in ipairs(list) do
-if cfg[item[2]] then apply(item[2]) end
+if cfg[item[2]] then startKeys[item[2]], anyKey = true, true end
+end
+if anyKey then applyKeys(startKeys) end
 end
 
 task.spawn(function()
+local function isGone(o) return o.Parent == nil end
+local function force(o, prop, val) if o[prop] ~= val then o[prop] = val end end
 while alive and not shuttingDown do
-task.wait(1)
+task.wait(2)
 if cfg.fpsHidePlayers then
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp and p.Character then
-for _, d in ipairs(p.Character:GetDescendants()) do handle(d, "fpsHidePlayers") end
+for _, d in ipairs(p.Character:GetDescendants()) do
+if not claims[d] then pcall(hide, d, "fpsHidePlayers") end
+end
 end
 end
 end
 for obj in pairs(forced) do
 local props = claims[obj]
-local ok, gone = pcall(function() return obj.Parent == nil end)
+local ok, gone = pcall(isGone, obj)
 if not props then
 forced[obj] = nil
 elseif ok and gone then
@@ -7579,9 +7744,9 @@ forced[obj] = nil
 else
 for prop in pairs(props) do
 if prop == "LocalTransparencyModifier" or prop == "Transparency" then
-pcall(function() if obj[prop] ~= 1 then obj[prop] = 1 end end)
+pcall(force, obj, prop, 1)
 elseif prop == "Enabled" then
-pcall(function() if obj[prop] ~= false then obj[prop] = false end end)
+pcall(force, obj, prop, false)
 end
 end
 end
@@ -7647,8 +7812,8 @@ end
 task.wait(1)
 end
 end)
-setAutoLoadFlag(cfg.autoLoad ~= false)
-if cfg.autoLoad ~= false then queueAuto() end
+FHK.setAutoLoadFlag(cfg.autoLoad ~= false)
+if cfg.autoLoad ~= false then FHK.queueAuto() end
 if not pages[cfg.tab] then cfg.tab = "Main" end
 selectTab(cfg.tab)
 setCollapsed(cfg.collapsed, false)
