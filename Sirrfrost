@@ -4652,6 +4652,7 @@ while on() and not monsterDead(m) and os.clock() - tw < 3 do
 setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
+F.tunnelOver(m)
 else
 plat = makePlatform(m, 0, false, false)
 end
@@ -4665,6 +4666,10 @@ F.preAt = os.clock()
 if F.sproutUp() or (t.kind ~= "vic" and findTarget(t.kind == "windy" and 3 or 4)) then break end
 end
 local r = rootOf(m)
+if isTunnel and r and flat(hrp.Position, r.Position) > 4 and os.clock() - (F.tbOverAt or 0) > 1 then
+F.tbOverAt = os.clock()
+F.tunnelOver(m)
+end
 if r then lastPos = r.Position end
 local did = false
 local hp
@@ -5300,6 +5305,15 @@ h.AssemblyAngularVelocity = Vector3.zero
 end
 setNoclip(false)
 return false
+end
+-- Tunnel Bear: noclip tween to a spot above its head ("Studs above Coco / Tunnel head"), directly over it
+function F.tunnelOver(m)
+local r = rootOf(m)
+if not r then return end
+local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
+local up = okB and (bcf.Position.Y + bsize.Y / 2 - r.Position.Y) or 8
+local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
+F.tunnelMove(Vector3.new(r.Position.X, r.Position.Y + up + gap + F.standHeight(), r.Position.Z))
 end
 local function tunnelPhase()
 if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
