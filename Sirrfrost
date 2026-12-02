@@ -4214,7 +4214,7 @@ end
 end)
 return plat
 end
-local function makePlatform(m, extra, aboveHead)
+local function makePlatform(m, extra, aboveHead, skipClear)
 extra = extra or 0
 local r = rootOf(m)
 if not r then return nil end
@@ -4226,7 +4226,7 @@ top = Vector3.new(r.Position.X, crabTopY(m, heads) + gap, r.Position.Z)
 else
 top = r.Position + Vector3.new(0, 5 + extra, 0)
 end
-if not aboveHead and not hasClearance(top) then return nil end
+if not aboveHead and not skipClear and not hasClearance(top) then return nil end
 local plat = Instance.new("Part")
 plat.Name = "FH_Platform"
 plat.Anchored = true
@@ -4406,6 +4406,47 @@ local pos = F.pivotOf(c)
 if not pos then return nil end
 return Vector3.new(pos.X, (F.topOf(c) or pos.Y) + 2, pos.Z)
 end
+-- Tunnel Bear: a spot on a CORNER of the green roof of the Instant Converter (never the middle), so a Baby Love token
+-- cannot end up inside the floor. Picks the highest roof part (green preferred), then the corner closest to `toward`.
+function F.converterCorner(toward)
+local c = F.conv
+if not (c and c.Parent) then return nil end
+local list = c:IsA("BasePart") and { c } or c:GetDescendants()
+local cand, maxTop = {}, -1e9
+for _, d in ipairs(list) do
+if d:IsA("BasePart") and d.Size.X >= 4 and d.Size.Z >= 4 and d.CFrame.UpVector.Y > 0.9 then
+local top = d.Position.Y + d.Size.Y / 2
+cand[#cand + 1] = { d = d, top = top }
+if top > maxTop then maxTop = top end
+end
+end
+local best, bestTop
+for _, e in ipairs(cand) do
+if e.top >= maxTop - 3 then
+local col = e.d.Color
+local green = col.G > col.R * 1.15 and col.G > col.B * 1.15
+if green and (not best or e.top > bestTop or not best.green) then best, bestTop = { d = e.d, green = true }, e.top
+elseif not best or (not best.green and e.top > bestTop) then best, bestTop = { d = e.d, green = false }, e.top end
+end
+end
+if not best then return nil end
+local d = best.d
+local inset = math.min(2, d.Size.X / 4, d.Size.Z / 4)
+local ref = toward
+if not ref then
+local _, hrp = parts()
+ref = hrp and hrp.Position or d.Position
+end
+local pick, pd
+for _, sx in ipairs({ -1, 1 }) do
+for _, sz in ipairs({ -1, 1 }) do
+local w = d.CFrame:PointToWorldSpace(Vector3.new(sx * (d.Size.X / 2 - inset), d.Size.Y / 2, sz * (d.Size.Z / 2 - inset)))
+local dist = (Vector3.new(w.X, 0, w.Z) - Vector3.new(ref.X, 0, ref.Z)).Magnitude
+if not pd or dist < pd then pick, pd = w, dist end
+end
+end
+return Vector3.new(pick.X, pick.Y + 2, pick.Z)
+end
 local function tunnelDef()
 for _, b in ipairs(BOSS.LIST) do if b.key == "tunnel" then return b end end
 end
@@ -4539,11 +4580,27 @@ if not root or monsterDead(m) then F.lock = nil return end
 lastPos = root.Position
 end
 local ground = groundBelow(root.Position)
-local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick") and "tween" or nil
-goTo(ground, 10, function() return monsterDead(m) end, nil, travel)
+local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel) and "tween" or nil
+local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
+local _, hrpT = parts()
+if not (isTunnel and hrpT and flat(hrpT.Position, ground) <= 25) then
+goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
+end
 if monsterDead(m) then F.lock = nil return end
 local plat
-if isCoco then plat = makeCocoPlatform(m) else plat = makePlatform(m, t.label == "Tunnel Bear" and 3 or 0, false) end
+if isCoco then plat = makeCocoPlatform(m)
+else
+local extra = 0
+if isTunnel then
+-- Tunnel Bear: a platform high enough that it cannot hit you (it does not have to be above the head), no ceiling check
+-- (the tunnel has a roof), and you are put on it at once instead of being pulled up while it can still reach you
+local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
+local up = okB and (bcf.Position.Y + bsize.Y / 2 - root.Position.Y) or 8
+extra = math.clamp(up - 7, 5, 20)
+end
+plat = makePlatform(m, extra, false, isTunnel)
+if plat and isTunnel then F.snapToPlat(plat) end
+end
 if not plat then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
 while on() and not monsterDead(m) do
 local _, hrp = parts()
@@ -4648,7 +4705,7 @@ end
 saveCfg()
 if F.popup and cfg.popups then pcall(F.popup, t.label .. " killed") end
 end
-if cfg.farmTokens then lootAround(groundBelow(lastPos), lootWaitFor(t.kind), false, true) end
+if cfg.farmTokens then lootAround(groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind), false, true) end
 end
 end
 
@@ -5150,8 +5207,9 @@ print("[FrostHop] token textures nearby:\n" .. dump)
 if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/tokens_seen.txt", dump) end
 return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, %d baby love, %d attack | %d count as drops | %d item pictures read from the game (%d parts in Collectibles) | texture IDs printed and saved to FrostHop/tokens_seen.txt", n.ability, n.honey, n.treat, n.rare, n.babylove, n.damage, drops, F.gameIds, #folder:GetChildren())
 end
--- Tunnel Bear: tween on top of the Instant Converter, wait for the bees, tween into the object named "Tunnel Bear Entrance",
--- then wait for the boss to actually exist before fighting. If that object is not in the server the chute step is skipped and said so.
+-- Tunnel Bear: fast tween to a corner of the green roof of the Instant Converter, wait for the bees to gather (a Baby Love token that
+-- shows up is fast-tweened to and collected, but nothing waits for it), then fast tween into the Tunnel Bear Entrance and on down the
+-- White Tunnel so the bear spawns, and wait there. If it does not spawn the trip is repeated (twice). The fight itself is in combat().
 F.attempt = F.attempt or {}
 local function tunnelPhase()
 if not cfg.killTunnel then return false end
@@ -5160,62 +5218,92 @@ if not b or BOSS.alive(b) then F.tb = nil F.attempt.tunnel = os.clock() return f
 if F.tunnelQuiet and os.clock() < F.tunnelQuiet then return false end
 local _, state = BOSS.timer(b)
 if state == "cooldown" then F.tunnelStart, F.tb = nil, nil return false end
-local cp = converterPos()
-if not cp then return false end
+local conv = converterPos()
+if not conv then return false end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Bosses"
 F.tunnelStart = F.tunnelStart or os.clock()
-if os.clock() - F.tunnelStart > 100 then
+if os.clock() - F.tunnelStart > 100 + (tonumber(cfg.gatherWait) or 8) then
 F.tunnelStart, F.tunnelQuiet, F.tb = nil, os.clock() + 120, nil
 F.attempt.tunnel = os.clock()
 return false
 end
 BOSS.arm(b)
 local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
+local spd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local tb = F.tb
-if not tb then tb = { stage = 0, at = os.clock() } F.tb = tb end
+if not tb then tb = { stage = 0, at = os.clock(), babyTries = 0, retries = 0 } F.tb = tb end
+if not tb.cp then
+local ent0 = F.landmark("tunnelEntrance", conv)
+local e0 = ent0 and F.pivotOf(ent0)
+tb.cp = F.converterCorner(e0 or hrp.Position) or conv
+end
+local cp = tb.cp
 if tb.stage == 0 then
-setAct("Tunnel Bear", "going to the Instant Converter")
-if flat(hrp.Position, cp) > 4 then
-goTo(cp, 3, appeared, nil, "tween")
+setAct("Tunnel Bear", "going to the corner of the Instant Converter")
+if flat(hrp.Position, cp) > 3 then
+goTo(cp, 2, appeared, spd, "tween")
 else
 tb.stage, tb.at = 1, os.clock()
 end
 elseif tb.stage == 1 then
 local gw = tonumber(cfg.gatherWait) or 8
 local left = math.max(0, gw - (os.clock() - tb.at))
--- also wait for a Baby Love token (collected at the converter) before spawning the bear; gives up after 40s extra
-local needBaby = cfg.babyLove and not tb.baby and (os.clock() - tb.at) < gw + 40
-if needBaby then
+-- Baby Love: fast tween to it, collect it, come back to the corner. Never waited for.
+if cfg.babyLove and tb.babyTries < 15 then
 local found, got = F.babyAtConverter(cp, appeared)
-if got then tb.baby = true end
 if found then
+tb.babyTries = tb.babyTries + 1
+if got then tb.baby = true end
 local _, h2 = parts()
-if h2 and flat(h2.Position, cp) > 4 then goTo(cp, 3, appeared, nil, "tween") end
+if h2 and flat(h2.Position, cp) > 3 then goTo(cp, 2, appeared, spd, "tween") end
 return true
 end
 end
+-- Baby Love comes first: the trip down the tunnel only starts once it is collected (and the bees have gathered).
+-- If none ever shows up it gives up after 30s extra so the bear still gets spawned.
+local needBaby = cfg.babyLove and not tb.baby and tb.babyTries < 15 and (os.clock() - tb.at) < gw + 30
 if left <= 0 and not needBaby then
-tb.stage = 2
+tb.stage, tb.at = 2, os.clock()
 else
-setAct("Tunnel Bear", left > 0 and string.format("waiting for bees to gather (%ds)", math.ceil(left)) or "waiting for a Baby Love")
-task.wait(0.25)
+setAct("Tunnel Bear", left > 0 and string.format("bees gathering at the converter (%ds)", math.ceil(left)) or "waiting for Baby Love at the converter corner")
+task.wait(0.15)
 end
 elseif tb.stage == 2 then
+if not tb.wps then
+local wps = {}
 local ent = F.landmark("tunnelEntrance", cp)
 local epos = ent and F.pivotOf(ent)
-if epos then
-setAct("Tunnel Bear", "entering the Tunnel Bear Entrance")
-goTo(epos, 3, appeared, nil, "tween")
-F.tunnelNote = "entered the object named " .. ent.Name
+if epos then wps[#wps + 1] = epos end
+local wt = F.landmark("whiteTunnel", epos or cp)
+local wpos = wt and F.pivotOf(wt)
+if wpos and (not epos or (wpos - epos).Magnitude > 6) then wps[#wps + 1] = wpos end
+tb.wps, tb.wi = wps, 1
+if #wps == 0 then
+F.tunnelNote = "no Tunnel Bear Entrance / White Tunnel object in this server, waiting at the converter"
 else
-F.tunnelNote = "no object named Tunnel Bear Entrance in this server, waiting at the converter"
+F.tunnelNote = "tunnel route: " .. (epos and ("Tunnel Bear Entrance (" .. ent.Name .. ")") or "") .. ((epos and wpos) and " > " or "") .. (wpos and ("White Tunnel (" .. wt.Name .. ")") or "")
 end
+end
+local wp = tb.wps[tb.wi]
+if wp then
+setAct("Tunnel Bear", tb.wi >= #tb.wps and "going down the tunnel" or "entering the tunnel")
+local res = goTo(wp, 3, appeared, spd, "tween")
+if res == "ok" or res == "stuck" then tb.wi = tb.wi + 1 end
+else
 tb.stage, tb.at = 3, os.clock()
 F.tbDoneAt = os.clock()
+end
 else
-setAct("Tunnel Bear", "waiting for it to appear")
+local waited = os.clock() - tb.at
+-- the bear did not spawn: go back out and down the tunnel again (twice at most)
+if waited > 14 and tb.retries < 2 and tb.wps and #tb.wps > 0 then
+tb.retries = tb.retries + 1
+tb.stage, tb.wi = 2, 1
+return true
+end
+setAct("Tunnel Bear", string.format("down the tunnel, waiting for it to spawn (%ds)", math.floor(waited)))
 task.wait(0.3)
 end
 return true
