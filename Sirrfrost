@@ -5313,7 +5313,7 @@ if not r then return end
 local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
 local up = okB and (bcf.Position.Y + bsize.Y / 2 - r.Position.Y) or 8
 local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local alt = r.Position.Y + up + gap + F.standHeight()
+local alt = r.Position.Y + up + gap + F.standHeight() + 5 -- +5 studs extra clearance over its head
 local _, h = parts()
 if not h then return end
 -- leg 1: straight up (same X and Z) to the set height, noclip kept on
