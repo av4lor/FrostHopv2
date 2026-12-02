@@ -4637,7 +4637,9 @@ local ground = groundBelow(root.Position)
 local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
 local _, hrpT = parts()
-if not (isTunnel and hrpT and flat(hrpT.Position, ground) <= 25) then
+-- Tunnel Bear: never walk to the ground under it (that is where it hits). The tunnel walk already ended next to its spawn,
+-- so the platform goes up above it from there.
+if not isTunnel then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
@@ -4646,16 +4648,25 @@ if isCoco then plat = makeCocoPlatform(m)
 else
 local extra = 0
 if isTunnel then
--- Tunnel Bear: a platform high enough that it cannot hit you (it does not have to be above the head), no ceiling check
--- (the tunnel has a roof), and you are put on it at once instead of being pulled up while it can still reach you
+-- Tunnel Bear: the platform top sits 3 studs ABOVE the top of the bear (it has to be above the head, the old
+-- formula put it below it), no ceiling check (the tunnel has a roof), and you are put on it at once
 local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
 local up = okB and (bcf.Position.Y + bsize.Y / 2 - root.Position.Y) or 8
-extra = math.clamp(up - 7, 5, 20)
+extra = math.clamp(up + 3 - 5, 5, 30)
 end
 plat = makePlatform(m, extra, false, isTunnel)
 if plat and isTunnel then F.snapToPlat(plat) end
 end
 if not plat then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
+-- Tunnel Bear: wait 1s after it spawns (you are already up on the platform) before the attack loop starts
+if isTunnel and not F.staged[m] then
+F.staged[m] = true
+local tw = os.clock()
+while on() and not monsterDead(m) and os.clock() - tw < 1 do
+setAct("Tunnel Bear", "bear spawned, waiting 1s before attacking")
+task.wait(0.1)
+end
+end
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
