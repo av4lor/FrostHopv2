@@ -3434,7 +3434,7 @@ end
 -- tokens are not named exactly like the item; once one token of a kind is found by name, its texture id is remembered so tokens
 -- with a different name but the same texture are recognised too.
 F.DAMAGE_ITEMS = {
-{ "Rage", { "rage" } }, { "Focus", { "focus" } }, { "Stinger", { "stinger", "sting" } }, { "Precision", { "precision" } },
+{ "Rage", { "rage" } }, { "Focus", { "focus" } }, { "Melody", { "melody" } }, { "Stinger", { "stinger", "sting" } }, { "Precision", { "precision" } },
 { "Flame", { "flame", "flamefuel", "fire" } }, { "Inferno", { "inferno" } }, { "Target Practice", { "targetpractice", "target" } },
 { "Triangulate", { "triangulate", "triangle" } }, { "Tornado", { "tornado" } }, { "Spicy Bee Flame", { "spicybeeflame", "spicy" } },
 { "Photon Beam", { "photonbeam", "photon", "beam" } }, { "Vicious Bee Impale", { "viciousbeeimpale", "spikeimpale", "impale", "spikes", "spike" } },
@@ -3850,7 +3850,7 @@ local protected = isRare or isOther
 if not protected and F.abilityLocked() then return false end
 -- ONLY rare drops (and baby love) are tweened to. Ability tokens and reward items are always walked to.
 -- (attack tokens are tweened only while standing on a boss platform, walking would drop you under the boss)
-local walkIt = not (isRare or tok.kind == "babylove" or (tok.kind == "damage" and F.platform ~= nil))
+local walkIt = not (isRare or tok.kind == "babylove" or (tok.kind == "damage" and (F.platform ~= nil or F.cocoFast)))
 local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -4385,7 +4385,7 @@ return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Vicious B
 end
 function F.cocoDamageOk(p)
 local it = F.damageItemOf(p)
-return it ~= nil and (it[1] == "Rage" or it[1] == "Vicious Bee Impale")
+return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Melody" or it[1] == "Vicious Bee Impale")
 end
 local function combat(t)
 local m = t.m
@@ -4514,7 +4514,7 @@ end
 -- Tunnel Bear: no attack tokens at all. Coconut Crab: only Rage and Vicious Bee Impale, and only close to the crab.
 if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
-for _, tk in ipairs(tokensNear(r.Position, isCoco and 30 or 45, true, 50)) do
+for _, tk in ipairs(tokensNear(isCoco and hrp.Position or r.Position, isCoco and 8 or 45, true, isCoco and 12 or 50)) do
 if tk.kind == "damage" and (not isCoco or F.cocoDamageOk(tk.part)) and (not isWindy or F.windyDamageOk(tk.part)) then
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
@@ -4524,7 +4524,9 @@ if best then
 did = true
 setAct("Attacking " .. t.label, "attack token: " .. tostring(F.damageItemOf(best.part) and F.damageItemOf(best.part)[1] or "damage"))
 F.excursion = plat ~= nil
+F.cocoFast = isCoco
 collect(best, function() return monsterDead(m) end)
+F.cocoFast = false
 F.excursion = false
 end
 end
