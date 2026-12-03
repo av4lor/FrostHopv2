@@ -1475,9 +1475,77 @@ return nil
 end
 
 FHK.sproutColorSeen = setmetatable({}, { __mode = "k" })
+FHK.SPR_WORDS = { "supreme", "legendary", "epic", "rare", "gummy", "moon", "festive", "sticker", "basic" }
+FHK.sprTypeCache = setmetatable({}, { __mode = "k" })
+FHK.sprDumped = setmetatable({}, { __mode = "k" })
+FHK.sprDumpLines = {}
+FHK.sprWordIn = function(str)
+local l = string.lower(tostring(str or ""))
+for _, w in ipairs(FHK.SPR_WORDS) do
+if string.find(l, "%f[%a]" .. w .. "%f[%A]") then return w end
+end
+return nil
+end
+FHK.sprDump = function(d, found)
+if FHK.sprDumped[d] or not FHK.canFile then return end
+FHK.sprDumped[d] = true
+local L = FHK.sprDumpLines
+L[#L + 1] = "== " .. d:GetFullName() .. " | found=" .. tostring(found)
+for k, v in pairs(d:GetAttributes()) do L[#L + 1] = "  attr " .. tostring(k) .. " = " .. tostring(v) end
+local n = 0
+for _, x in ipairs(d:GetDescendants()) do
+n = n + 1
+if n > 40 then break end
+local extra = ""
+if x:IsA("TextLabel") or x:IsA("TextButton") then extra = " text=" .. x.Text
+elseif x:IsA("StringValue") then extra = " value=" .. x.Value
+elseif x:IsA("BasePart") then extra = " color=" .. tostring(x.Color) end
+L[#L + 1] = "  " .. x.ClassName .. " " .. x.Name .. extra
+for k, v in pairs(x:GetAttributes()) do L[#L + 1] = "    attr " .. tostring(k) .. " = " .. tostring(v) end
+end
+if #L > 400 then for _ = 1, 100 do table.remove(L, 1) end end
+pcall(writefile, FHK.FOLDER .. "/sprout_info.txt", table.concat(L, "\n"))
+end
+FHK.sproutType = function(d)
+local c = FHK.sprTypeCache[d]
+if c then return c end
+local found
+local nm = string.lower(d.Name)
+nm = string.gsub(nm, "[%s%d_%-%(%)]+$", "")
+if #nm > #patLower and string.sub(nm, -#patLower) == patLower then
+local pre = string.gsub(string.sub(nm, 1, #nm - #patLower), "[^%a]", "")
+if pre ~= "" then found = FHK.sprWordIn(pre) end
+end
+if not found then
+for _, v in pairs(d:GetAttributes()) do
+if type(v) == "string" then found = FHK.sprWordIn(v) if found then break end end
+end
+end
+if not found then
+local n = 0
+for _, x in ipairs(d:GetDescendants()) do
+n = n + 1
+if n > 60 then break end
+if x:IsA("TextLabel") or x:IsA("TextButton") then found = FHK.sprWordIn(x.Text)
+elseif x:IsA("StringValue") then found = FHK.sprWordIn(x.Value)
+else
+found = FHK.sprWordIn(x.Name)
+if not found then
+for _, v in pairs(x:GetAttributes()) do
+if type(v) == "string" then found = FHK.sprWordIn(v) if found then break end end
+end
+end
+end
+if found then break end
+end
+end
+pcall(FHK.sprDump, d, found)
+if found then FHK.sprTypeCache[d] = found end
+return found
+end
 FHK.sproutLabel = function(d)
-local nk = sproutKind(d.Name)
-if nk then return string.lower(nk) .. " sprout" end
+local st = FHK.sproutType(d)
+if st then return st .. " sprout" end
 local ps = {}
 if d:IsA("BasePart") then ps[1] = d end
 for _, x in ipairs(d:GetDescendants()) do if x:IsA("BasePart") then ps[#ps + 1] = x end end
@@ -4210,7 +4278,7 @@ elseif tk.rare then rank = 99 end
 local fs = F.firstSeen[tk.part] or os.clock()
 return rank * 1e8 + fs
 end
-F.TOKEN_LIFE = 4
+F.TOKEN_LIFE = nil
 F.NEW_AGE = 0.3
 F.LATE_MARGIN = 0.5
 function F.rankOf(tk)
@@ -4228,13 +4296,13 @@ local now = os.clock()
 for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly, lootMode)) do
 if lootMode then
 local rank = F.rankOf(tk)
-local fs = F.firstSeen[tk.part] or now
+local fs = F.firstSeen[tk.part] or 0
 if rank <= 20 then
 local sc = rank * 1e8 + fs
 if sc < bd then best, bd = tk, sc end
 else
-local age = now - fs
-if age >= F.NEW_AGE and age <= F.TOKEN_LIFE - F.LATE_MARGIN and fs < bdB then bestB, bdB = tk, fs end
+local age = (fs > 0) and (now - fs) or math.huge
+if age >= F.NEW_AGE and (not F.TOKEN_LIFE or age <= F.TOKEN_LIFE - F.LATE_MARGIN) and fs < bdB then bestB, bdB = tk, fs end
 end
 else
 local sc = F.rewardScore(tk)
@@ -5482,8 +5550,7 @@ local w = os.clock()
 while os.clock() - w < 1 and not mineHive() do task.wait(0.1) end
 if mineHive() then
 F.hiveNote = "claimed hive " .. tostring(id) .. " after " .. attempts .. " tries"
-setStatus("Hive claimed, waiting for bees")
-task.wait(5)
+setStatus("Hive claimed")
 return true
 end
 end
