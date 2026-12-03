@@ -96,6 +96,7 @@ hopWindy = false,
 windyMin = 1,
 windyMax = 25,
 windyWait = 20,
+tokenGap = 0.002,
 windyRespawn = 120,
 followJob = "",
 followAt = 0,
@@ -2661,6 +2662,7 @@ end)
 end
 local function hop(skipPre)
 if hopping then return end
+print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
 hopping = true
 local function tpTo(sv)
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
@@ -3036,7 +3038,7 @@ cfg.stats.sproutKills = (cfg.stats.sproutKills or 0) + 1
 saveCfg()
 end
 if goneAt[key] == now and RLY.F then
-local secs = ({ vic = 8, windy = cfg.windyWait, spr = cfg.lootWait, mondo = cfg.mondoWait, boss = cfg.bossWait })[key]
+local secs = ({ vic = 8, windy = cfg.windyWait, spr = 2, mondo = 2, boss = 2 })[key]
 RLY.F.lockAbility(secs)
 end
 end
@@ -3779,12 +3781,12 @@ local fn = genv.__FH_sproutPos
 if fn then
 local sp = fn()
 if sp then
-if lastSprout and flat(sp, lastSprout) > 30 then F.lockAbility(cfg.lootWait or 20) end
+if lastSprout and flat(sp, lastSprout) > 30 then F.lockAbility(2) end
 lastSprout, missing = sp, 0
 elseif lastSprout then
 missing = missing + 1
 F.lockAbility(0.5)
-if missing >= 2 then F.lockAbility(cfg.lootWait or 20) lastSprout, missing = nil, 0 end
+if missing >= 2 then F.lockAbility(2) lastSprout, missing = nil, 0 end
 end
 end
 local folder = workspace:FindFirstChild("Collectibles")
@@ -4146,6 +4148,7 @@ end
 if not t then return false, false end
 local got = collect(t, abort)
 F.tok = nil
+task.wait(tonumber(cfg.tokenGap) or 0.002)
 return true, got
 end
 
@@ -4382,7 +4385,7 @@ end
 local function lootWaitFor(kind)
 if kind == "vic" then return 6 end
 if kind == "windy" then return cfg.windyWait or 20 end
-return math.max(cfg.bossWait or 15, cfg.mondoWait or 15)
+return 60
 end
 local lastIntAt, lastInt = 0, false
 local function interrupt()
@@ -4910,7 +4913,7 @@ if not hrp then return false end
 F.mode = "Sprouts"
 setAct("Sprout", mdl and FHK.sproutLabel(mdl) or "sprout")
 local function gone() local p2 = fn() return p2 == nil end
-F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + (cfg.lootWait or 20), false
+F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + 60, false
 local zone = zoneAt(pos)
 
 local inField = zone == nil or (zoneAt(hrp.Position) == zone and (hrp.Position.Y - zone.Position.Y) <= 40)
@@ -7612,7 +7615,6 @@ addStat(cSprStats, "All time sprouts", function() return fmt(cfg.stats.sprouts) 
 addStat(cSprStats, "All time sprout kills", function() return fmt(cfg.stats.sproutKills or 0) end)
 local cSprSet = card(pSpr)
 addToggle(cSprSet, "Hop for sprouts", "hopSprouts")
-addStepper(cSprSet, "Loot wait (s)", "lootWait", 0, 120, 1)
 addToggle(cSprSet, "Auto place sprinklers", "sproutSprinklers")
 addStepper(cSprSet, "Sprinkler tier (0 = auto)", "sprinklerTier", 0, 5, 1)
 addNote(cSprSet, "1 Basic = 1 sprinkler, 2 Silver Soakers = 2, 3 Golden Gushers = 3, 4 Diamond Drenchers = 4, 5 Supreme Saturator = 1. It always places the max for the tier. 0 tries to detect yours.", 56)
@@ -7690,7 +7692,6 @@ addSlider(cBossSet, "Coconut Crab HP", "cocoHp", 20, 500, nil, nil, " HP", 100)
 addToggle(cBossSet, "Baby Love token", "babyLove")
 addStepper(cBossSet, "Studs above Coco / Tunnel head", "cocoAbove", 1, 20, 1)
 addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
-addStepper(cBossSet, "Loot wait (s)", "mondoWait", 0, 120, 1)
 local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is alive to see if it is detected.", 80)
 local btb = addButton(cBossSet, "Test Mondo detection", function()
 bossResult.Text = "checking..."
@@ -7705,7 +7706,6 @@ addToggle(cBoss2, "Hop for Coco / Tunnel / King", "hopBosses")
 addToggle(cBoss2, "Coconut Crab", "hopCoco")
 addToggle(cBoss2, "Tunnel Bear", "hopTunnel")
 addToggle(cBoss2, "King Beetle", "hopKing")
-addStepper(cBoss2, "Loot wait (s)", "bossWait", 0, 120, 1)
 local boss2Result = addNote(cBoss2, "Press the button to see what timer each boss shows.", 80)
 local b2tb = addButton(cBoss2, "Test boss timers", function()
 boss2Result.Text = BOSS.report()
