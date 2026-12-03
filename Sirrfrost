@@ -154,6 +154,8 @@ gatherWait = 8,
 killKing = false,
 killTunnel = false,
 killCoco = false,
+useStinger = false,
+stingerName = "Stinger",
 babyLove = true,
 cocoHp = 150,
 cocoAbove = 5,
@@ -5609,6 +5611,10 @@ hum:MoveTo(goal)
 setAct("Attacking Coconut Crab", "in front of the crab, strafing side to side")
 task.wait(0.2)
 end
+-- tokens on the ground under the crab (or below its body) can't be reached safely: skip them
+local function underCrab(p, r)
+return flat(p, r.Position) < 12 or p.Y < r.Position.Y - 4
+end
 local function combat(t)
 local m = t.m
 local isCoco, isTunnel = t.label == "Coconut Crab", t.label == "Tunnel Bear"
@@ -5662,7 +5668,7 @@ goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
 local plat
-if isCoco then plat = nil F.startCocoFloat()
+if isCoco then plat = makeCocoPlatform(m)
 elseif isTunnel then
 
 if not F.tunnelMove(F.TB_SPOT) then F.lock = nil return end
@@ -5693,7 +5699,17 @@ did = true
 end
 if isCoco and r then
 if F.gen ~= genAtStart then break end
-if not F.cocoDodge(m) then F.cocoFront(m) end
+-- inventory item: same PlayerActivesCommand call the Kocmoc script uses for Coconut/Snowflake
+if cfg.useStinger and os.clock() - (F.stingerAt or 0) >= 30 and (FHK.stingerCount() or 0) > 0 then
+F.stingerAt = os.clock()
+local okS = pcall(function()
+local ev = ReplicatedStorage:FindFirstChild("Events")
+local cmd = ev and ev:FindFirstChild("PlayerActivesCommand")
+if cmd then cmd:FireServer({ ["Name"] = tostring(cfg.stingerName or "Stinger") }) end
+end)
+F.dbg.stinger = "used a Stinger"
+end
+if not F.cocoDodge(m) then task.wait(0.1) end
 did = true
 end
 local hp
@@ -5728,7 +5744,7 @@ end
 if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(r.Position, isCoco and 70 or 45, true, isCoco and 90 or 50)) do
-if tk.kind == "damage" and (not isCoco or F.cocoDamageOk(tk.part)) and (not isWindy or F.windyDamageOk(tk.part)) then
+if tk.kind == "damage" and not (isCoco and underCrab(tk.pos, r)) and (not isCoco or F.cocoDamageOk(tk.part)) and (not isWindy or F.windyDamageOk(tk.part)) then
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
 end
@@ -5749,8 +5765,18 @@ local best, bd = nil, 1e9
 
 for _, tk in ipairs(tokensNear(r.Position, isCoco and 150 or 60, true, isCoco and 150 or 50)) do
 local okTk = true
+if isCoco and underCrab(tk.pos, r) then okTk = false end
 if isCoco or isTunnel then
-if isCoco then okTk = tk.kind == "rare" or (tk.kind == "ability" and (tk.pos - hrp.Position).Magnitude <= 30 and zoneAt(tk.pos) ~= nil and zoneAt(tk.pos) == zoneAt(r.Position)) else okTk = tk.kind == "rare" or tk.kind == "other" end
+if isCoco then
+local abilityOk = false
+if tk.kind == "ability" then
+-- only ability tokens within 2 studs of my height and a 15 stud box around me (left/right/forward/back)
+local rel = hrp.CFrame:PointToObjectSpace(tk.pos)
+abilityOk = math.abs(tk.pos.Y - hrp.Position.Y) <= 2 and math.abs(rel.X) <= 15 and math.abs(rel.Z) <= 15
+and zoneAt(tk.pos) ~= nil and zoneAt(tk.pos) == zoneAt(r.Position)
+end
+okTk = tk.kind == "rare" or abilityOk
+else okTk = tk.kind == "rare" or tk.kind == "other" end
 elseif noAbility then
 okTk = tk.kind == "rare" or tk.kind == "other"
 end
@@ -8692,6 +8718,8 @@ addToggle(cBossSet, "Enable Mondo hop", "hopMondo")
 addToggle(cBossSet, "Auto kill King Beetle", "killKing")
 addToggle(cBossSet, "Auto kill Tunnel Bear", "killTunnel")
 addToggle(cBossSet, "Auto kill Coconut Crab", "killCoco")
+addToggle(cBossSet, "Use 1 Stinger every 30s (Coco)", "useStinger")
+addTextBox(cBossSet, "Stinger active name", "stingerName", "Stinger")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addSlider(cBossSet, "Coconut Crab HP", "cocoHp", 20, 500, nil, nil, " HP", 100)
 addToggle(cBossSet, "Baby Love token", "babyLove")
