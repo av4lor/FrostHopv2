@@ -4394,6 +4394,7 @@ return 60
 end
 local lastIntAt, lastInt = 0, false
 local function interrupt()
+if F.inLoot and os.clock() - (F.inLootAt or 0) < 60 then return false end
 if os.clock() - lastIntAt > 0.5 then
 lastIntAt = os.clock()
 lastInt = findTarget() ~= nil
@@ -4401,6 +4402,7 @@ end
 return lastInt
 end
 local function lootAround(center, secs, skipHT, dropsOnly)
+F.inLoot, F.inLootAt = true, os.clock()
 local untilT = os.clock() + secs
 local hardEnd = os.clock() + math.max(secs * 3, 60)
 local quietSince = os.clock()
@@ -4423,6 +4425,7 @@ end
 end
 end
 F.lootUntil = 0
+F.inLoot = false
 end
 
 F.LM = {
@@ -4724,15 +4727,15 @@ if F.sproutUp() then break end
 end
 local c = r.Position
 local dist = flat(h.Position, c)
-if dist > 15 then
+if dist > 40 then
 if hum then hum:MoveTo(h.Position) end
 setAct("Attacking King Beetle", "waiting, it is " .. math.floor(dist) .. " studs away")
 task.wait(0.2)
 else
 ang = ang + 0.5
-local goal = Vector3.new(c.X + math.cos(ang) * 15, h.Position.Y, c.Z + math.sin(ang) * 15)
+local goal = Vector3.new(c.X + math.cos(ang) * 40, h.Position.Y, c.Z + math.sin(ang) * 40)
 if hum then hum:MoveTo(goal) end
-setAct("Attacking King Beetle", "circling at 15 studs")
+setAct("Attacking King Beetle", "circling at 40 studs")
 task.wait(0.2)
 end
 end
@@ -4963,10 +4966,7 @@ return true
 end
 if cfg.sproutSprinklers and not (F.sprinkledAt and flat(F.sprinkledAt, pos) <= 25) then
 if F.placeSprinklers(pos, gone) then F.sprinkledAt = pos F.sprTries = 0
-else
-F.sprTries = (F.sprTries or 0) + 1
-if F.sprTries >= 3 then F.sprinkledAt = pos F.sprTries = 0 end
-end
+else task.wait(0.3) end
 return true
 end
 if sweep(pos, 60, true, gone, 30, false) then return true end
@@ -5872,8 +5872,11 @@ if n == 1 then OFF = { { R, 0 } }
 elseif n == 2 then OFF = { { R, 0 }, { -R, 0 } }
 elseif n == 3 then OFF = { { 0, R }, { -R * 0.866, -R * 0.5 }, { R * 0.866, -R * 0.5 } }
 else OFF = { { R, 0 }, { 0, R }, { -R, 0 }, { 0, -R } } end
+if not (F.sprDoneAt and flat(F.sprDoneAt, pos) <= 25) then F.sprDoneSet, F.sprDoneAt = {}, pos end
+F.sprDoneSet = F.sprDoneSet or {}
 for i = 1, n do
 if not on() or abort() then return false end
+if not F.sprDoneSet[i] then
 local _, hrp = parts()
 if not hrp then return false end
 local o = OFF[i]
@@ -5885,8 +5888,11 @@ task.wait(0.15)
 F.bigJump = n > 1
 if not F.jumpPlace(cmd, name, abort) then return false end
 task.wait(0.8)
+F.sprDoneSet[i] = true
 F.sprinkNote = "fired '" .. name .. "' x" .. i .. " of " .. n .. " (tier " .. tostring(tier) .. ")"
 end
+end
+F.sprDoneSet = {}
 return true
 end
 
