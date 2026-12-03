@@ -1,16 +1,13 @@
 local FHK = {}
 FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
-FHK.UI_NAME = "LunarHop"
+FHK.UI_NAME = "FrostHop"
 FHK.VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown then
 pcall(genv.__FROSTHOP.shutdown)
 end
-if genv.__LUNARHOP and genv.__LUNARHOP.shutdown then
-pcall(genv.__LUNARHOP.shutdown)
-end
 if genv.__BSSHOPPER then
-warn("[LunarHop] the old BSS Hopper build is still running; it is NOT shut down by LunarHop. Two hoppers will fight over teleports.")
+warn("[FrostHop] the old BSS Hopper build is still running; it is NOT shut down by FrostHop. Two hoppers will fight over teleports.")
 end
 if game.PlaceId ~= 0 and game.PlaceId ~= 1537690962 then return end
 local Players = game:GetService("Players")
@@ -24,9 +21,8 @@ while not lp do task.wait() lp = Players.LocalPlayer end
 FHK.httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request) or (http and http.request)
 FHK.queueTp = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
 FHK.canFile = (writefile and readfile and isfile and isfolder and makefolder) and true or false
-FHK.FOLDER = "LunarHop"
-FHK.OLD_FOLDER = "FrostHop"
-FHK.OLD_FOLDER2 = "BSSHopper"
+FHK.FOLDER = "FrostHop"
+FHK.OLD_FOLDER = "BSSHopper"
 if FHK.canFile and not isfolder(FHK.FOLDER) then pcall(makefolder, FHK.FOLDER) end
 FHK.CFG_FILE = FHK.FOLDER .. "/config_" .. lp.UserId .. ".json"
 FHK.SEEN_FILE = FHK.FOLDER .. "/seen_" .. lp.UserId .. ".json"
@@ -55,8 +51,6 @@ FHK.readPath = function(new, old)
 if not FHK.canFile then return nil end
 if isfile(new) then return new end
 if isfile(old) then return old end
-local older = FHK.OLD_FOLDER2 .. string.sub(old, #FHK.OLD_FOLDER + 1)
-if isfile(older) then return older end
 return nil
 end
 local cfg = {
@@ -914,7 +908,7 @@ local r = PLT.read()
 local lines = { r.root and string.format("yours/assumed yours: %d | ready (100%%): %d | others: %d", r.placed, r.ready, r.other) or "workspace.Planters NOT FOUND" }
 for _, e in ipairs(r.list) do lines[#lines + 1] = e[1] .. (e[3] and " [owner unknown; treated as yours]" or "") .. " | " .. tostring(e[4] or "?") .. " | growth " .. (e[2] and (string.format("%.1f", e[2]) .. "%") or "NOT FOUND") end
 local report = table.concat(lines, "\n")
-print("[LunarHop] planter check:\n" .. report)
+print("[FrostHop] planter check:\n" .. report)
 return report
 end
 end
@@ -1347,7 +1341,7 @@ local state = not cfg["nectar" .. N] and "off" or (covered and "planter growing"
 lines[#lines + 1] = string.format("%s nectar: %.1fh now, %.1fh after growing planters (estimate) | min %dh | priority %s | %s", N, lvl, after, min, tostring(cfg["nectar" .. N .. "Pri"] or "?"), state)
 end
 local report = table.concat(lines, "\n")
-print("[LunarHop] planter debug:\n" .. report)
+print("[FrostHop] planter debug:\n" .. report)
 return report
 end
 end
@@ -1388,7 +1382,7 @@ if extra <= 4 then lines[#lines + 1] = "outside Monsters: " .. d:GetFullName() e
 end
 end
 local text = table.concat(lines, "\n")
-print("[LunarHop] " .. word .. " check:\n" .. text)
+print("[FrostHop] " .. word .. " check:\n" .. text)
 return counted, text
 end
 local sproutSet = {}
@@ -2676,7 +2670,7 @@ end)
 end
 local function hop(skipPre)
 if hopping then return end
-print("[LunarHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
+print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
 hopping = true
 local function tpTo(sv)
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
@@ -3239,8 +3233,8 @@ do
 local list, forChar, at = {}, nil, 0
 local seen = setmetatable({}, { __mode = "k" })
 local warned, lastRun = false, 0
-pcall(function() RunService:UnbindFromRenderStep("LunarHopShowSelf") end)
-RunService:BindToRenderStep("LunarHopShowSelf", Enum.RenderPriority.Last.Value, function()
+pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
+RunService:BindToRenderStep("FrostHopShowSelf", Enum.RenderPriority.Last.Value, function()
 local c = lp.Character
 if not c or shuttingDown then return end
 if (F.moving or 0) <= 0 and not F.platform then
@@ -3260,7 +3254,7 @@ if seen[d] == nil or tr < seen[d] then seen[d] = tr end
 local fixed = nil
 if part and d.LocalTransparencyModifier ~= 0 then d.LocalTransparencyModifier = 0 fixed = "LocalTransparencyModifier" end
 if tr >= 0.99 and seen[d] < 0.99 then d.Transparency = seen[d] fixed = "Transparency" end
-if fixed and not warned then warned = true warn("[LunarHop] restored visibility: " .. d:GetFullName() .. " (" .. fixed .. ")") end
+if fixed and not warned then warned = true warn("[FrostHop] restored visibility: " .. d:GetFullName() .. " (" .. fixed .. ")") end
 end
 end)
 end
@@ -4579,7 +4573,7 @@ local p = F.fieldPos(w)
 lines[#lines + 1] = "field '" .. w .. "': " .. (p and fmt(p) or "NOT FOUND")
 end
 local text = table.concat(lines, "\n")
-print("[LunarHop] boss landmarks:\n" .. text)
+print("[FrostHop] boss landmarks:\n" .. text)
 return text
 end
 local function converterPos()
@@ -5355,7 +5349,7 @@ while alive() and os.clock() - t0 < 40 and parts() do
 if not F.planterRound(alive) then break end
 end
 end)
-if not ok then warn("[LunarHop] planter error: " .. tostring(err)) end
+if not ok then warn("[FrostHop] planter error: " .. tostring(err)) end
 done = true
 end)
 while not done and os.clock() - t0 < 45 do task.wait(0.1) end
@@ -5458,7 +5452,7 @@ return false
 end
 function F.cleanup()
 if F.ncConn then pcall(function() F.ncConn:Disconnect() end) F.ncConn = nil end
-pcall(function() RunService:UnbindFromRenderStep("LunarHopShowSelf") end)
+pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
 if F.walkConn then pcall(function() F.walkConn:Disconnect() end) F.walkConn = nil end
 setNoclip(false)
 removePlatform()
@@ -5493,9 +5487,9 @@ local e = ids[id]
 lines[#lines + 1] = id .. " x" .. e.n .. " " .. e.kind .. (e.drop and " DROP" or "") .. (e.item and (" RARE=" .. e.item) or "") .. " name=" .. tostring(e.name) .. (e.attrs ~= "" and (" attrs=" .. e.attrs) or "")
 end
 local dump = table.concat(lines, "\n")
-print("[LunarHop] token textures nearby:\n" .. dump)
+print("[FrostHop] token textures nearby:\n" .. dump)
 if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/tokens_seen.txt", dump) end
-return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, %d baby love, %d attack | %d count as drops | %d item pictures read from the game (%d parts in Collectibles) | texture IDs printed and saved to LunarHop/tokens_seen.txt", n.ability, n.honey, n.treat, n.rare, n.babylove, n.damage, drops, F.gameIds, #folder:GetChildren())
+return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, %d baby love, %d attack | %d count as drops | %d item pictures read from the game (%d parts in Collectibles) | texture IDs printed and saved to FrostHop/tokens_seen.txt", n.ability, n.honey, n.treat, n.rare, n.babylove, n.damage, drops, F.gameIds, #folder:GetChildren())
 end
 
 
@@ -6168,7 +6162,7 @@ setNoclip(false)
 removePlatform()
 F.lock = nil
 setAct("Error", tostring(err))
-warn("[LunarHop] farm error: " .. tostring(err))
+warn("[FrostHop] farm error: " .. tostring(err))
 task.wait(1)
 end
 else
@@ -6265,130 +6259,6 @@ function U.nextOrder(p)
 U.orders[p] = (U.orders[p] or 0) + 1
 return U.orders[p]
 end
--- ===== LunarHop image assets =====
--- Every UI image is one individually uploaded Roblox asset (no spritesheets, no crop rects).
--- Logos / dots / chevrons use ScaleType.Fit inside a centred (AnchorPoint 0.5) box so their ratio is never distorted.
--- Backgrounds (panels, cards, buttons, pills) fill a frame that was sized to the art's intended proportions.
--- Cards whose height changes (AutomaticSize) are 9-sliced so their corners are not stretched.
-U.ASSET_URL = "https://www.roblox.com/asset/?id="
-U.ASSETS = {
-logoSquare = 103949309389248, logoCircle = 81455296123461,
-mainPanel = 94100207739040, sidePanel = 91141632450199,
-cardLarge = 110752556546287, cardMedium = 98353295509000, widePill = 103914861392308,
-btnWideCyan = 81174200951211, btnWideBlue = 76673763259126,
-btnShortPink = 101717084853605, btnShortBlue = 121585740359863,
-statusDot = 85715527136819, squareCtl = 72951993675837, vSlider = 78240677474669,
-statBlue = 114044773845695, statPurple = 78036704933349, statCyan = 135569629196286, statPink = 85692236955656,
-longGrad = 128890702759272, longBluePink = 106759546509971,
-pillCyanPink = 99228566207182, pillBlue = 81826288616693, pillPurple = 81228537424236, pillBluePurple = 102267946840066,
-smallCyan = 82915295020767, smallPurple = 129904230178736, smallBlue = 91044179911425, smallLavender = 97324308820441,
-squarePink = 869965287799348, dropPill = 92607940302448, chevron = 138632939411260,
-}
-U.WHITE = Color3.fromRGB(255, 255, 255)
-U.IDLE = Color3.fromRGB(226, 232, 242)
-U.HOVER = Color3.fromRGB(214, 220, 232)
-U.resolved = {}
-function U.asset(key)
-return U.resolved[key] or (U.ASSET_URL .. tostring(U.ASSETS[key]))
-end
--- If an ID is a Decal (not an Image), swap in the real image id it points to.
-function U.applyResolved()
-local root = U.root
-if not root then return end
-local map = {}
-for key, tex in pairs(U.resolved) do map[U.ASSET_URL .. tostring(U.ASSETS[key])] = tex end
-for _, d in ipairs(root:GetDescendants()) do
-if d:IsA("ImageLabel") or d:IsA("ImageButton") then
-local t = map[d.Image]
-if t then d.Image = t end
-end
-end
-end
-for key, id in pairs(U.ASSETS) do
-task.spawn(function()
-local ok, res = pcall(function() return game:GetObjects("rbxassetid://" .. tostring(id)) end)
-if not (ok and type(res) == "table") then return end
-local inst, tex = res[1], nil
-if inst then
-if inst:IsA("Decal") or inst:IsA("Texture") then tex = inst.Texture
-elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then tex = inst.Image end
-end
-if tex and tex ~= "" then
-U.resolved[key] = tex
-U.applyResolved()
-end
-end)
-end
-U.native = {}
-function U.nativeSize(key)
-if U.native[key] ~= nil then return U.native[key] or nil end
-local ok, res = pcall(function()
-local ei = game:GetService("AssetService"):CreateEditableImageAsync(Content.fromAssetId(U.ASSETS[key]))
-local sz = ei.Size
-pcall(function() ei:Destroy() end)
-return sz
-end)
-U.native[key] = (ok and res) or false
-return U.native[key] or nil
-end
-function U.autoSlice(img, key)
-if true then return end -- disabled: the editable-image probe made loading slow
-task.spawn(function()
-local sz = U.nativeSize(key)
-if not sz or not img.Parent then return end
-local inset = math.clamp(math.floor(math.min(sz.X, sz.Y) * 0.2), 4, 64)
-img.SliceCenter = Rect.new(inset, inset, sz.X - inset, sz.Y - inset)
-img.SliceScale = math.clamp(14 / inset, 0.05, 4)
-img.ScaleType = Enum.ScaleType.Slice
-end)
-end
-function U.imgBtn(parent, key, props, text, tprops)
-local d = {
-BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false,
-Image = U.asset(key), ScaleType = Enum.ScaleType.Stretch,
-}
-for k, v in pairs(props) do d[k] = v end
-local b = new("ImageButton", d, parent)
-if text == nil then return b end
-local ld = {
-AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 0, 1, 0),
-Text = text, Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text,
-TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
-TextTruncate = Enum.TextTruncate.AtEnd, TextStrokeTransparency = 0.85, ZIndex = (d.ZIndex or 1) + 1,
-}
-for k, v in pairs(tprops or {}) do ld[k] = v end
-return b, U.lbl(b, ld)
-end
-function U.imgHover(b)
-b.MouseEnter:Connect(function() U.tween(b, { ImageColor3 = U.HOVER }) end)
-b.MouseLeave:Connect(function() U.tween(b, { ImageColor3 = U.WHITE }) end)
-end
-function U.field(parent, props, tb)
-local holder = new("ImageLabel", {
-BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.asset("widePill"),
-ScaleType = Enum.ScaleType.Stretch, ImageColor3 = U.IDLE,
-}, parent)
-for k, v in pairs(props) do holder[k] = v end
-local d = {
-Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Font = Enum.Font.Gotham,
-TextSize = 13, TextColor3 = C.text, PlaceholderColor3 = C.faint, ClearTextOnFocus = false,
-ClipsDescendants = true, ZIndex = 2,
-}
-for k, v in pairs(tb) do d[k] = v end
-local box = new("TextBox", d, holder)
-U.pad(box, 0, 14, 0, 14)
-box.Focused:Connect(function() U.tween(holder, { ImageColor3 = U.WHITE }) end)
-box.FocusLost:Connect(function() U.tween(holder, { ImageColor3 = U.IDLE }) end)
-return box, holder
-end
-function U.chevron(parent, props)
-local d = {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(30, 22),
-BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.asset("chevron"), ScaleType = Enum.ScaleType.Fit, ZIndex = 2,
-}
-for k, v in pairs(props or {}) do d[k] = v end
-return new("ImageLabel", d, parent)
-end
 function U.lbl(parent, props)
 local d = {
 BackgroundTransparency = 1, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 14,
@@ -6454,13 +6324,29 @@ return parts
 end
 function U.makeLogoBox(parent, size, props, class, circle)
 props.Size = UDim2.fromOffset(size, size)
-props.AnchorPoint = props.AnchorPoint or Vector2.new(0.5, 0.5)
-props.BackgroundTransparency = 1
+props.BackgroundColor3 = C.sel
 props.BorderSizePixel = 0
-props.Image = U.asset(circle and "logoCircle" or "logoSquare")
-props.ScaleType = Enum.ScaleType.Fit
-local box = new(class or "ImageLabel", props, parent)
-new("UIAspectRatioConstraint", { AspectRatio = 1, AspectType = Enum.AspectType.FitWithinMaxSize, DominantAxis = Enum.DominantAxis.Width }, box)
+local box = new(class or "Frame", props, parent)
+local r = math.floor(size * 0.3)
+if circle then
+U.round(box, UDim.new(0.5, 0))
+U.stroke(box, C.acc, 1, 0.45)
+else
+U.round(box, r)
+U.stroke(box, C.acc, 1, 0.45)
+U.glow(box, r, 5, 0.87)
+end
+local inner = math.floor(size * 0.72)
+local crystalRoot = new("Frame", {
+Name = "FrostHopCrystal",
+AnchorPoint = Vector2.new(0.5, 0.5),
+Position = UDim2.fromScale(0.5, 0.5),
+Size = UDim2.fromOffset(inner, inner),
+BackgroundTransparency = 1,
+BorderSizePixel = 0,
+ZIndex = box.ZIndex + 2,
+}, box)
+U.buildCrystal(crystalRoot, inner, false, crystalRoot.ZIndex)
 return box
 end
 local W, H, SIDE, HEAD = 540, 360, 150, 66
@@ -6471,15 +6357,13 @@ local ok, cg = pcall(function() return game:GetService("CoreGui") end)
 guiParent = ok and cg or lp:WaitForChild("PlayerGui")
 end
 pcall(function()
-local stale = guiParent:FindFirstChild("LunarHop_UI_x7q")
+local stale = guiParent:FindFirstChild("FrostHop_UI_x7q")
 if stale then stale:Destroy() end
 end)
 local gui = new("ScreenGui", {
-Name = "LunarHop_UI_x7q", ResetOnSpawn = false, DisplayOrder = 1, IgnoreGuiInset = false,
+Name = "FrostHop_UI_x7q", ResetOnSpawn = false, DisplayOrder = 1, IgnoreGuiInset = false,
 ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, guiParent)
-U.root = gui
-U.applyResolved()
 
 do
 local GuiSvc = game:GetService("GuiService")
@@ -6501,12 +6385,25 @@ if s.X > 0 and s.Y > 0 then return s end
 local cam = workspace.CurrentCamera
 return cam and cam.ViewportSize or Vector2.new(800, 400)
 end
-local main = new("ImageLabel", {
+local main = new("Frame", {
 Size = UDim2.new(0, W, 0, H), Position = UDim2.fromOffset(0, 0),
-BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true, Active = true,
-Image = U.asset("mainPanel"), ScaleType = Enum.ScaleType.Stretch,
+BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = true,
 }, gui)
+U.round(main, 20)
+local mainStroke = U.stroke(main, C.line, 1, 0)
 local uiScale = new("UIScale", {}, main)
+if not LEAN then
+local shimmer = new("UIGradient", {
+Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, C.line),
+ColorSequenceKeypoint.new(0.5, C.acc:Lerp(C.line, 0.2)),
+ColorSequenceKeypoint.new(1, C.line),
+}),
+Rotation = 30, Offset = Vector2.new(-1, 0),
+}, mainStroke)
+TweenService:Create(shimmer, TweenInfo.new(5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, 1),
+{ Offset = Vector2.new(1, 0) }):Play()
+end
 local snow = new("Frame", {
 Name = "Snow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
 }, main)
@@ -6534,14 +6431,13 @@ local x = math.clamp(f.Position.X.Offset, 0, math.max(0, vp.X - w * s))
 local y = math.clamp(f.Position.Y.Offset, 0, math.max(0, vp.Y - h * s))
 f.Position = UDim2.fromOffset(x, y)
 end
-local veil = new("ImageLabel", {
-Name = "Veil", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0,
-Image = U.asset("mainPanel"), ScaleType = Enum.ScaleType.Stretch, ImageTransparency = 1,
+local veil = new("Frame", {
+Name = "Veil", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.bg, BackgroundTransparency = 1, BorderSizePixel = 0,
 ZIndex = 50, Visible = false,
 }, main)
 do
 local fx = new("Frame", {
-Name = "LunarFX", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+Name = "FrostFX", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
 ClipsDescendants = true, ZIndex = 60, Active = false,
 }, main)
 local P_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -6615,16 +6511,17 @@ end)
 end
 local square
 do
-square = new("ImageButton", {
-Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(360, 54), BackgroundTransparency = 1,
-BorderSizePixel = 0, AutoButtonColor = false, Visible = false, ZIndex = 2,
-Image = U.asset("widePill"), ScaleType = Enum.ScaleType.Stretch,
+square = new("TextButton", {
+Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(360, 54), BackgroundColor3 = C.bg,
+BorderSizePixel = 0, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 2,
 }, gui)
-U.makeLogoBox(square, 38, { Position = UDim2.new(0, 27, 0.5, 0), ZIndex = 3 }, nil, true)
+U.round(square, 27)
+U.stroke(square, C.acc, 1, 0.55)
+U.makeLogoBox(square, 38, { Position = UDim2.fromOffset(8, 8), ZIndex = 3 }, nil, true)
 local sqTitle = U.lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2.new(1, -200, 0, 20), Text = "", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqSub = U.lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
-local sqNum = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -26, 0, 7), Size = UDim2.fromOffset(120, 20), Text = "0", Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = C.acc, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
-local sqUnit = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -26, 0, 28), Size = UDim2.fromOffset(120, 18), Text = "rewards", TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
+local sqNum = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 7), Size = UDim2.fromOffset(130, 20), Text = "0", Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = C.acc, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
+local sqUnit = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 28), Size = UDim2.fromOffset(130, 18), Text = "rewards", TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
 task.spawn(function()
 while not shuttingDown do
 task.wait(0.5)
@@ -6739,7 +6636,7 @@ local ex, ey = square.Position.X.Offset + 180, square.Position.Y.Offset + 27
 local FL = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 pcall(function()
 local layer = new("Frame", {
-Name = "LunarFlakes", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+Name = "FrostFlakes", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
 ZIndex = 100, Active = false,
 }, gui)
 local canvas = true
@@ -6772,9 +6669,9 @@ U.tween(root, props, FL)
 end
 task.delay(0.4, function() layer:Destroy() end)
 end)
-veil.ImageTransparency = 1
+veil.BackgroundTransparency = 1
 veil.Visible = true
-U.tween(veil, { ImageTransparency = 0 }, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
+U.tween(veil, { BackgroundTransparency = 0 }, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
 U.tween(uiScale, { Scale = targetScale() * 0.9 }, FL)
 task.delay(0.16, function()
 if not cfg.collapsed then return end
@@ -6792,21 +6689,21 @@ else
 square.Visible = false
 local target = targetScale()
 uiScale.Scale = target * 0.92
-veil.ImageTransparency = 0
+veil.BackgroundTransparency = 0
 veil.Visible = true
 main.Visible = true
 U.tween(uiScale, { Scale = target }, U.TI_SLOW)
-local t = U.tween(veil, { ImageTransparency = 1 }, U.TI_SLOW)
+local t = U.tween(veil, { BackgroundTransparency = 1 }, U.TI_SLOW)
 t.Completed:Connect(function()
 if not cfg.collapsed then veil.Visible = false end
 end)
 end
 end
-local sidebar = new("ImageLabel", {
-Position = UDim2.fromOffset(6, 6), Size = UDim2.new(0, SIDE - 12, 1, -12), BackgroundTransparency = 1, BorderSizePixel = 0,
-Image = U.asset("sidePanel"), ScaleType = Enum.ScaleType.Stretch,
-}, main)
-U.makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 32, 0, 33), ZIndex = 3 })
+local sidebar = new("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, main)
+U.round(sidebar, 20)
+new("Frame", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
+new("Frame", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
+U.makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
 local displayName = (lp.DisplayName and lp.DisplayName ~= "") and lp.DisplayName or lp.Name
 U.lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = FHK.UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
 U.lbl(sidebar, { Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
@@ -6833,20 +6730,24 @@ local body = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, HEAD), Size = UDim2.new(1, -SIDE, 1, -HEAD), BackgroundTransparency = 1, ClipsDescendants = true,
 }, main)
 do
-local function headerButton(text, size, x, fontSize, key)
-local b, l = U.imgBtn(header, key, {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0, 32), Size = UDim2.new(0, 26, 0, 26), ScaleType = Enum.ScaleType.Fit,
-}, text, { Font = Enum.Font.GothamBold, TextSize = fontSize, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.None })
-U.imgHover(b)
+local function headerButton(text, size, x, fontSize)
+local b = new("TextButton", {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0, 32), Size = UDim2.new(0, 26, 0, 26),
+BackgroundTransparency = 1, Text = text, Font = Enum.Font.GothamMedium, TextSize = fontSize, TextColor3 = C.dim, AutoButtonColor = false,
+}, header)
+b.MouseEnter:Connect(function() U.tween(b, { TextColor3 = C.acc }) end)
+b.MouseLeave:Connect(function() U.tween(b, { TextColor3 = C.dim }) end)
 return b
 end
-local btnClose = headerButton("x", 26, -14, 17, "squarePink")
-local btnDrag = headerButton("-", 26, -44, 20, "squareCtl")
-local pill = new("ImageLabel", {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -78, 0, 32), Size = UDim2.new(0, 64, 0, 24),
-BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.asset("smallPurple"), ScaleType = Enum.ScaleType.Stretch,
+local btnClose = headerButton("x", 26, -10, 20)
+local btnDrag = headerButton("-", 26, -40, 22)
+local pill = new("Frame", {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -72, 0, 32), Size = UDim2.new(0, 64, 0, 24),
+BackgroundColor3 = C.pill, BorderSizePixel = 0,
 }, header)
-U.lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = FHK.VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+U.round(pill, 12)
+U.stroke(pill, C.line, 1, 0.3)
+U.lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = FHK.VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local dotsHandle = U.lbl(main, {
 AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
 Text = ". . .", TextSize = 10, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, Active = true,
@@ -6930,10 +6831,13 @@ for _, p in ipairs(t.parts or {}) do
 if p.stroke then U.tween(p.stroke, { Color = color }) else U.tween(p.frame, { BackgroundColor3 = color }) end
 end
 end
-local hl = new("ImageLabel", {
-Name = "TabHighlight", BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2, Visible = false,
-Size = UDim2.fromOffset(100, 36), Image = U.asset("pillBluePurple"), ScaleType = Enum.ScaleType.Stretch,
+local hl = new("Frame", {
+Name = "TabHighlight", BackgroundColor3 = C.sel, BorderSizePixel = 0, ZIndex = 2, Visible = false,
+Size = UDim2.fromOffset(100, 36),
 }, sidebar)
+U.round(hl, 12)
+U.stroke(hl, C.acc, 1, 0.2)
+U.glow(hl, 12, 5, 0.8)
 local HL = { info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), target = nil, tw = nil, job = 0 }
 function HL.calc(t)
 local sc = uiScale.Scale
@@ -6979,7 +6883,7 @@ local first = currentTab == nil
 for n, t in pairs(tabs) do
 local on = (n == name)
 t.on = on
-U.tween(t.selBg, { ImageTransparency = 1 }, U.TI_SLOW)
+U.tween(t.selBg, { BackgroundTransparency = 1 }, U.TI_SLOW)
 U.tween(t.label, { TextColor3 = on and C.text or C.dim })
 paintIcon(t, on and C.acc or C.dim)
 end
@@ -7013,11 +6917,11 @@ Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Text = "", AutoButton
 LayoutOrder = U.nextOrder(sideList), ZIndex = 3,
 }, sideList)
 U.pressFx(b)
-local selBg = new("ImageLabel", {
-Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3,
-Image = U.asset("pillBlue"), ScaleType = Enum.ScaleType.Stretch, ImageTransparency = 1,
-}, b)
-local t = { btn = b, selBg = selBg, on = false, key = iconKey }
+local selBg = new("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.sel, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3 }, b)
+U.round(selBg, 12)
+local selStroke = U.stroke(selBg, C.acc, 1, 1)
+local _, glowStroke = U.glow(selBg, 12, 5, 1)
+local t = { btn = b, selBg = selBg, selStroke = selStroke, glowStroke = glowStroke, on = false, key = iconKey }
 local img = new("ImageLabel", {
 BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
 Size = UDim2.fromOffset(18, 18), Image = "rbxassetid://" .. tostring(ICON_IMG[iconKey] or 0), ImageColor3 = C.dim,
@@ -7034,10 +6938,10 @@ end)
 t.label = U.lbl(b, { Position = UDim2.new(0, 40, 0, 0), Size = UDim2.new(1, -44, 1, 0), Text = name, TextSize = 14, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, ZIndex = 4 })
 tabs[name] = t
 b.MouseEnter:Connect(function()
-if not t.on then U.tween(selBg, { ImageTransparency = 0.55 }) end
+if not t.on then U.tween(selBg, { BackgroundTransparency = 0.65 }) end
 end)
 b.MouseLeave:Connect(function()
-if not t.on then U.tween(selBg, { ImageTransparency = 1 }) end
+if not t.on then U.tween(selBg, { BackgroundTransparency = 1 }) end
 end)
 local wrap
 local okGroup, grp = pcall(Instance.new, "CanvasGroup")
@@ -7064,11 +6968,12 @@ return page
 end
 end
 local function card(page, title)
-local f = new("ImageLabel", {
-Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-BorderSizePixel = 0, LayoutOrder = U.nextOrder(page), Image = U.asset("cardLarge"), ScaleType = Enum.ScaleType.Stretch,
+local f = new("Frame", {
+Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
+BorderSizePixel = 0, LayoutOrder = U.nextOrder(page),
 }, page)
-U.autoSlice(f, "cardLarge")
+U.round(f, 14)
+U.stroke(f, C.line, 1, 0.35)
 U.pad(f, 4, 14, 4, 14)
 U.listLayout(f, 0)
 if title then
@@ -7085,9 +6990,12 @@ end
 local function addToggle(c, text, key, onChange)
 local r = row(c)
 rowLabel(r, text)
-local sw = U.imgBtn(r, "smallBlue", {
+local sw = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 46, 0, 24),
-})
+Text = "", AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = C.deep,
+}, r)
+U.round(sw, 12)
+local sst = U.stroke(sw, C.line, 1, 0)
 U.pressFx(sw)
 local knob = new("Frame", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.new(0, 18, 0, 18),
@@ -7096,12 +7004,17 @@ BackgroundColor3 = C.dim, BorderSizePixel = 0,
 U.round(knob, 9)
 local function refresh(animate)
 local on = cfg[key]
-local kp = { Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0), BackgroundColor3 = on and C.text or C.dim }
-sw.Image = U.asset(on and "smallCyan" or "smallBlue")
+local kp = { Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0), BackgroundColor3 = on and C.bg or C.dim }
+local sp = { BackgroundColor3 = on and C.acc or C.deep }
+local lp2 = { Color = on and C.acc or C.line }
 if animate then
 U.tween(knob, kp, FHK.TI_TOG)
+U.tween(sw, sp)
+U.tween(sst, lp2)
 else
 for k, v in pairs(kp) do knob[k] = v end
+for k, v in pairs(sp) do sw[k] = v end
+for k, v in pairs(lp2) do sst[k] = v end
 end
 end
 refresh(false)
@@ -7117,16 +7030,20 @@ local function addStepper(c, text, key, lo, hi, step)
 local r = row(c)
 rowLabel(r, text)
 local function mk(txt, x)
-local b = U.imgBtn(r, "squareCtl", {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0.5, 0), Size = UDim2.new(0, 30, 0, 30), ScaleType = Enum.ScaleType.Fit,
-}, txt, { Font = Enum.Font.GothamBold, TextSize = 18, TextTruncate = Enum.TextTruncate.None })
-U.imgHover(b)
+local b = new("TextButton", {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0.5, 0), Size = UDim2.new(0, 34, 0, 28),
+BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = txt, Font = Enum.Font.GothamBold, TextSize = 16,
+TextColor3 = C.text, AutoButtonColor = false,
+}, r)
+U.round(b, 10)
+local st = U.stroke(b, C.line, 1, 0.2)
+U.hoverFx(b, C.btn, st)
 U.pressFx(b)
 return b
 end
 local plus = mk("+", 0)
 local val = U.lbl(r, {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -34, 0.5, 0), Size = UDim2.new(0, 40, 0, 28),
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.new(0, 40, 0, 28),
 Text = tostring(cfg[key]), Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Center,
 })
 local minus = mk("-", -78)
@@ -7140,7 +7057,7 @@ minus.MouseButton1Click:Connect(function() bump(-1) end)
 end
 local sliderRefresh = {}
 local function addSlider(c, text, key, lo, hi, pairKey, isMin, suffix, scale)
-local HANDLE, KNOB_H, TRACK_H = 16, 28, 14
+local HANDLE, TRACK_H = 26, 14
 suffix = suffix or ""
 local function shown(v) return tostring(scale and (v * scale) or v) end
 cfg[key] = math.clamp(math.floor(tonumber(cfg[key]) or lo), lo, hi)
@@ -7164,16 +7081,17 @@ local fill = new("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.a
 U.round(fill, UDim.new(0.5, 0))
 new("UIGradient", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc) }, fill)
 U.glow(fill, UDim.new(0.5, 0), 3, 0.78)
-local knob = new("ImageLabel", {
-AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(HANDLE, KNOB_H),
-BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.asset("vSlider"), ScaleType = Enum.ScaleType.Fit, ZIndex = 5,
+local knob = new("Frame", {
+AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(HANDLE, HANDLE),
+BackgroundTransparency = 1, ZIndex = 5,
 }, track)
 local knobScale = new("UIScale", {}, knob)
+U.buildCrystal(knob, HANDLE, false, 5)
 local function frac() return (cfg[key] - lo) / math.max(1, hi - lo) end
 local function place(f, animate)
 f = math.clamp(f, 0, 1)
 fill.Visible = f > 0.004
-local fs, kp, kr = UDim2.new(f, 0, 1, 0), UDim2.new(f, 0, 0.5, 0), 0
+local fs, kp, kr = UDim2.new(f, 0, 1, 0), UDim2.new(f, 0, 0.5, 0), f * 120
 if animate then
 U.tween(fill, { Size = fs })
 U.tween(knob, { Position = kp, Rotation = kr })
@@ -7252,10 +7170,16 @@ end
 local function addTextBox(c, text, key, placeholder, onChange)
 local r = row(c)
 U.lbl(r, { Size = UDim2.new(0.5, 0, 1, 0), Text = text, TextColor3 = C.dim })
-local box = U.field(r, {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.45, 0, 0, 30),
-}, { PlaceholderText = placeholder or "", Text = tostring(cfg[key]) })
+local box = new("TextBox", {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.45, 0, 0, 28),
+BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
+PlaceholderText = placeholder or "", PlaceholderColor3 = C.faint, Text = tostring(cfg[key]), ClearTextOnFocus = false,
+}, r)
+U.round(box, 10)
+local st = U.stroke(box, C.line, 1, 0.1)
+box.Focused:Connect(function() U.tween(st, { Color = C.acc }) end)
 box.FocusLost:Connect(function()
+U.tween(st, { Color = C.line })
 cfg[key] = box.Text
 saveCfg()
 if onChange then onChange(box.Text) end
@@ -7263,9 +7187,13 @@ end)
 return box
 end
 local function addButton(c, text, cb, color)
-local asset = (text == "Reset session" or text == "Planter debug") and "longGrad" or "longBluePink"
-local b = U.imgBtn(c, asset, { Size = UDim2.new(1, 0, 0, 34), LayoutOrder = U.nextOrder(c) }, text)
-U.imgHover(b)
+local b = new("TextButton", {
+Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = color or C.btn, BorderSizePixel = 0, Text = text,
+Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, LayoutOrder = U.nextOrder(c), AutoButtonColor = false,
+}, c)
+U.round(b, 10)
+local st = U.stroke(b, C.line, 1, 0.2)
+U.hoverFx(b, color or C.btn, st)
 U.pressFx(b)
 b.MouseButton1Click:Connect(function() cb(b) end)
 return b
@@ -7285,34 +7213,39 @@ TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder =
 end
 local controls = {}
 local function addStatusCard(page)
-local f = new("ImageLabel", {
-Size = UDim2.new(1, 0, 0, 128), BackgroundTransparency = 1, BorderSizePixel = 0, LayoutOrder = U.nextOrder(page),
-Image = U.asset("cardMedium"), ScaleType = Enum.ScaleType.Stretch,
+local f = new("Frame", {
+Size = UDim2.new(1, 0, 0, 128), BackgroundColor3 = C.status, BorderSizePixel = 0, LayoutOrder = U.nextOrder(page),
 }, page)
+U.round(f, 14)
+U.stroke(f, C.statusLine, 1, 0.1)
 U.pad(f, 12, 14, 12, 14)
-local dot = new("ImageLabel", {
-AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 8, 0, 12), Size = UDim2.fromOffset(16, 16),
-BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.asset("statusDot"), ScaleType = Enum.ScaleType.Fit,
-ImageColor3 = C.faint, ImageTransparency = 0.25,
-}, f)
-local head = U.lbl(f, { Position = UDim2.new(0, 24, 0, 0), Size = UDim2.new(1, -100, 0, 24), Text = "Stopped", Font = Enum.Font.GothamBold, TextSize = 17 })
-local tag = new("ImageLabel", {
-AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.new(0, 56, 0, 22),
-BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.asset("smallLavender"), ScaleType = Enum.ScaleType.Stretch,
-}, f)
-U.lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+local dot = new("Frame", { Position = UDim2.new(0, 0, 0, 7), Size = UDim2.new(0, 10, 0, 10), BackgroundColor3 = C.faint, BorderSizePixel = 0 }, f)
+U.round(dot, 5)
+local _, dotGlow = U.glow(dot, 5, 4, 1)
+local head = U.lbl(f, { Position = UDim2.new(0, 20, 0, 0), Size = UDim2.new(1, -100, 0, 24), Text = "Stopped", Font = Enum.Font.GothamBold, TextSize = 17 })
+local tag = new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.new(0, 56, 0, 22), BackgroundColor3 = C.pill, BorderSizePixel = 0 }, f)
+U.round(tag, 11)
+U.stroke(tag, C.line, 1, 0.3)
+U.lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local sub = U.lbl(f, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 20), Text = statusText, TextSize = 13, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 FHK.statusLabels[#FHK.statusLabels + 1] = sub
-local startBtn, startLbl = U.imgBtn(f, "btnWideCyan", {
-Position = UDim2.new(0, 0, 1, -38), Size = UDim2.new(0.58, -4, 0, 38),
-}, "Start", { Font = Enum.Font.GothamBold, TextSize = 15 })
-U.imgHover(startBtn)
+local startBtn = new("TextButton", {
+Position = UDim2.new(0, 0, 1, -38), Size = UDim2.new(0.58, -4, 0, 38), BackgroundColor3 = C.acc, BorderSizePixel = 0,
+Text = "Start", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.bg, AutoButtonColor = false,
+}, f)
+U.round(startBtn, 12)
+local startStroke = U.stroke(startBtn, C.acc, 1, 1)
+U.glow(startBtn, 12, 4, 0.88)
+U.hoverFx(startBtn, function() return cfg.enabled and C.sel or C.acc end)
 U.pressFx(startBtn)
-local hopBtn, hopLbl = U.imgBtn(f, "btnShortPink", {
+local hopBtn = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 1, -38), Size = UDim2.new(0.42, -4, 0, 38),
-ImageTransparency = 0.45,
-}, "Hop server", { TextColor3 = C.faint })
-U.imgHover(hopBtn)
+BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "Hop server", Font = Enum.Font.GothamMedium, TextSize = 14,
+TextColor3 = C.faint, AutoButtonColor = false,
+}, f)
+U.round(hopBtn, 12)
+U.stroke(hopBtn, C.line, 1, 0.2)
+U.hoverFx(hopBtn, function() return cfg.enabled and C.btn or C.card end)
 U.pressFx(hopBtn)
 startBtn.MouseButton1Click:Connect(function() setEnabled(not cfg.enabled) end)
 hopBtn.MouseButton1Click:Connect(function()
@@ -7321,27 +7254,26 @@ setStatus("Manual hop")
 hop()
 end
 end)
-controls[#controls + 1] = { dot = dot, head = head, start = startBtn, startLbl = startLbl, hop = hopBtn, hopLbl = hopLbl }
+controls[#controls + 1] = { dot = dot, dotGlow = dotGlow, head = head, start = startBtn, startStroke = startStroke, hop = hopBtn }
 end
 refreshControls = function()
 for _, c in ipairs(controls) do
 c.head.Text = cfg.enabled and "Running" or "Stopped"
-U.tween(c.dot, { ImageColor3 = cfg.enabled and U.WHITE or C.faint, ImageTransparency = cfg.enabled and 0 or 0.25 })
-c.startLbl.Text = cfg.enabled and "Stop" or "Start"
-c.start.Image = U.asset(cfg.enabled and "btnWideBlue" or "btnWideCyan")
-U.tween(c.hopLbl, { TextColor3 = cfg.enabled and C.text or C.faint })
-U.tween(c.hop, { ImageTransparency = cfg.enabled and 0 or 0.45 })
+U.tween(c.dot, { BackgroundColor3 = cfg.enabled and C.acc or C.faint })
+U.tween(c.dotGlow, { Transparency = cfg.enabled and 0.7 or 1 })
+c.start.Text = cfg.enabled and "Stop" or "Start"
+U.tween(c.start, { BackgroundColor3 = cfg.enabled and C.sel or C.acc, TextColor3 = cfg.enabled and C.acc or C.bg })
+U.tween(c.startStroke, { Transparency = cfg.enabled and 0.2 or 1 })
+U.tween(c.hop, { TextColor3 = cfg.enabled and C.text or C.faint, BackgroundColor3 = cfg.enabled and C.btn or C.card })
 end
 end
 local function addTiles(page, defs)
 local f = new("Frame", { Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, LayoutOrder = U.nextOrder(page) }, page)
 new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, f)
 for i, d in ipairs(defs) do
-local TILE_ART = { "statBlue", "statPurple", "statCyan", "statPink" }
-local t = new("ImageLabel", {
-Size = UDim2.new(0.25, -4.5, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, LayoutOrder = i,
-Image = U.asset(TILE_ART[((i - 1) % #TILE_ART) + 1]), ScaleType = Enum.ScaleType.Stretch,
-}, f)
+local t = new("Frame", { Size = UDim2.new(0.25, -4.5, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i }, f)
+U.round(t, 14)
+U.stroke(t, C.line, 1, 0.35)
 local v = U.lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
 U.lbl(t, { Position = UDim2.new(0, 10, 0, 36), Size = UDim2.new(1, -12, 0, 16), Text = d[1], TextSize = 11, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 live[#live + 1] = function() v.Text = d[2]() end
@@ -7433,10 +7365,8 @@ local accRows = {}
 for i = 1, 8 do
 local r = row(cAcc, 46)
 r.Visible = false
-local dot = new("ImageLabel", {
-AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 6, 0, 13), Size = UDim2.fromOffset(12, 12),
-BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.asset("statusDot"), ScaleType = Enum.ScaleType.Fit, ImageColor3 = C.faint,
-}, r)
+local dot = new("Frame", { AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(0, 0, 0, 9), Size = UDim2.fromOffset(8, 8), BackgroundColor3 = C.faint, BorderSizePixel = 0 }, r)
+U.round(dot, 4)
 local nm = U.lbl(r, { Position = UDim2.new(0, 16, 0, 2), Size = UDim2.new(0.5, -16, 0, 22), Text = "", Font = Enum.Font.GothamMedium, TextTruncate = Enum.TextTruncate.AtEnd })
 local st = U.lbl(r, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 2), Size = UDim2.new(0.5, 0, 0, 22), Text = "", TextSize = 13, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd })
 local act = U.lbl(r, { Position = UDim2.new(0, 16, 0, 24), Size = UDim2.new(1, -16, 0, 18), Text = "", TextSize = 11, TextColor3 = C.faint, TextTruncate = Enum.TextTruncate.AtEnd })
@@ -7483,7 +7413,7 @@ if e then
 r.nm.Text = e.name
 r.st.Text = e.st
 r.act.Text = e.act or ""
-r.dot.ImageColor3 = e.on and U.WHITE or C.faint
+r.dot.BackgroundColor3 = e.on and C.acc or C.faint
 end
 end
 end
@@ -7509,8 +7439,13 @@ local keyBox
 local lastGood = cfg.roomKey
 local genRow = row(cAlt, 36)
 local function keyBtn(text, pos, size)
-local b = U.imgBtn(genRow, "btnShortBlue", { Position = pos, Size = size }, text)
-U.imgHover(b)
+local b = new("TextButton", {
+Position = pos, Size = size, BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = text,
+Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, AutoButtonColor = false,
+}, genRow)
+U.round(b, 10)
+local st = U.stroke(b, C.line, 1, 0.2)
+U.hoverFx(b, C.btn, st)
 U.pressFx(b)
 return b
 end
@@ -7584,10 +7519,18 @@ local mainStatus
 do
 local mr = row(mainGroup, 36)
 U.lbl(mr, { Size = UDim2.new(0, 96, 1, 0), Text = "Main username", TextColor3 = C.dim })
-local mbox = U.field(mr, {
+local mbox = new("TextBox", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 100, 0.5, 0), Size = UDim2.new(1, -198, 0, 30),
-}, { PlaceholderText = "Main username", Text = cfg.mainName, TextXAlignment = Enum.TextXAlignment.Left })
+BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
+PlaceholderText = "Main username", PlaceholderColor3 = C.faint, Text = cfg.mainName, ClearTextOnFocus = false,
+TextXAlignment = Enum.TextXAlignment.Left,
+}, mr)
+U.round(mbox, 10)
+U.pad(mbox, 0, 8, 0, 8)
+local mst = U.stroke(mbox, C.line, 1, 0.1)
+mbox.Focused:Connect(function() U.tween(mst, { Color = C.acc }) end)
 mbox.FocusLost:Connect(function()
+U.tween(mst, { Color = C.line })
 local t = RLY.trim(mbox.Text)
 local res = RLY.checkOne(t, {})
 if res == "ok" or res == "empty" then
@@ -7617,10 +7560,14 @@ do
 local WARN = Color3.fromRGB(255, 150, 120)
 local head = row(altGroup, 34)
 local headLbl = U.lbl(head, { Size = UDim2.new(1, -44, 1, 0), Text = "Alt usernames", TextColor3 = C.dim })
-local plus = U.imgBtn(head, "squareCtl", {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 30, 0, 30), ScaleType = Enum.ScaleType.Fit,
-}, "+", { Font = Enum.Font.GothamBold, TextSize = 20, TextColor3 = C.acc, TextTruncate = Enum.TextTruncate.None })
-U.imgHover(plus)
+local plus = new("TextButton", {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 36, 0, 30),
+BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "+", Font = Enum.Font.GothamBold, TextSize = 20,
+TextColor3 = C.acc, AutoButtonColor = false,
+}, head)
+U.round(plus, 10)
+local plusStroke = U.stroke(plus, C.line, 1, 0.2)
+U.hoverFx(plus, C.btn, plusStroke)
 U.pressFx(plus)
 local listF = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(altGroup) }, altGroup)
 U.listLayout(listF, 4)
@@ -7658,20 +7605,32 @@ end
 local function addAltRow(text)
 local r = { committed = text or "" }
 r.frame = new("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1 }, listF)
-r.box = U.field(r.frame, {
+r.box = new("TextBox", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, -146, 0, 30),
-}, { PlaceholderText = "Alt username", Text = text or "", TextXAlignment = Enum.TextXAlignment.Left })
+BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
+PlaceholderText = "Alt username", PlaceholderColor3 = C.faint, Text = text or "", ClearTextOnFocus = false,
+TextXAlignment = Enum.TextXAlignment.Left,
+}, r.frame)
+U.round(r.box, 10)
+U.pad(r.box, 0, 8, 0, 8)
+local st = U.stroke(r.box, C.line, 1, 0.1)
+r.box.Focused:Connect(function() U.tween(st, { Color = C.acc }) end)
 r.box.FocusLost:Connect(function()
+U.tween(st, { Color = C.line })
 commit(r)
 end)
 r.status = U.lbl(r.frame, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.new(0, 104, 0, 30),
 Text = "", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
 })
-r.minus = U.imgBtn(r.frame, "squareCtl", {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 30, 0, 30), ScaleType = Enum.ScaleType.Fit,
-}, "-", { Font = Enum.Font.GothamBold, TextSize = 18, TextTruncate = Enum.TextTruncate.None })
-U.imgHover(r.minus)
+r.minus = new("TextButton", {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 32, 0, 30),
+BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "-", Font = Enum.Font.GothamBold, TextSize = 18,
+TextColor3 = C.text, AutoButtonColor = false,
+}, r.frame)
+U.round(r.minus, 10)
+local mst = U.stroke(r.minus, C.line, 1, 0.2)
+U.hoverFx(r.minus, C.btn, mst)
 U.pressFx(r.minus)
 r.minus.MouseButton1Click:Connect(function()
 if #rowsT <= 1 then return end
@@ -7882,22 +7841,25 @@ if not LEAN then
 addStatusCard(pPlant)
 
 local function collapsible(page, title, startOpen)
-local f = new("ImageLabel", {
-Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-BorderSizePixel = 0, LayoutOrder = U.nextOrder(page), Image = U.asset("cardLarge"), ScaleType = Enum.ScaleType.Stretch,
+local f = new("Frame", {
+Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
+BorderSizePixel = 0, LayoutOrder = U.nextOrder(page),
 }, page)
-U.autoSlice(f, "cardLarge")
+U.round(f, 14)
+U.stroke(f, C.line, 1, 0.35)
 U.pad(f, 4, 14, 4, 14)
 U.listLayout(f, 0)
-local head = U.imgBtn(f, "pillPurple", { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = U.nextOrder(f) })
-U.imgHover(head)
-U.lbl(head, { Position = UDim2.new(0, 14, 0, 0), Size = UDim2.new(1, -56, 1, 0), Text = title, Font = Enum.Font.GothamBold, TextSize = 14, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 })
-local arrow = U.chevron(head, { Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(26, 20), Rotation = startOpen and 0 or 90 })
+local head = new("TextButton", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = U.nextOrder(f) }, f)
+U.lbl(head, { Size = UDim2.new(1, -30, 1, 0), Text = title, Font = Enum.Font.GothamBold, TextSize = 14 })
+local arrow = U.lbl(head, {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 24, 1, 0),
+Text = startOpen and "▼" or "◀", TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.dim, Font = Enum.Font.GothamBold,
+})
 local body = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(f), Visible = startOpen }, f)
 U.listLayout(body, 0)
 head.MouseButton1Click:Connect(function()
 body.Visible = not body.Visible
-U.tween(arrow, { Rotation = body.Visible and 0 or 90 })
+arrow.Text = body.Visible and "▼" or "◀"
 end)
 return body
 end
@@ -7905,34 +7867,38 @@ end
 local function dropdown(c, getLabel, options, onPick)
 local box = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(c) }, c)
 U.listLayout(box, 4)
-local head = U.imgBtn(box, "dropPill", { Size = UDim2.new(1, 0, 0, 36), LayoutOrder = 1 })
-U.imgHover(head)
-U.pressFx(head)
-local txt = U.lbl(head, { Position = UDim2.new(0, 16, 0, 0), Size = UDim2.new(1, -62, 1, 0), Text = getLabel(), Font = Enum.Font.GothamBold, TextSize = 14, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 })
-local arrow = U.chevron(head, {})
-local list = new("ImageLabel", {
-Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, BorderSizePixel = 0,
-Image = U.asset("cardLarge"), ScaleType = Enum.ScaleType.Stretch, Visible = false, LayoutOrder = 2,
+local head = new("TextButton", {
+Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = 1,
 }, box)
-U.autoSlice(list, "cardLarge")
+U.round(head, 10)
+local st = U.stroke(head, C.line, 1, 0.2)
+U.hoverFx(head, C.btn, st)
+U.pressFx(head)
+local txt = U.lbl(head, { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -40, 1, 0), Text = getLabel(), Font = Enum.Font.GothamBold, TextSize = 14 })
+local arrow = U.lbl(head, {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.new(0, 20, 1, 0),
+Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.GothamBold,
+})
+local list = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.deep, BorderSizePixel = 0, Visible = false, LayoutOrder = 2 }, box)
+U.round(list, 10)
 U.pad(list, 4, 6, 4, 6)
 U.listLayout(list, 2)
 local function refresh() txt.Text = getLabel() end
 for i, opt in ipairs(options) do
-local b = U.imgBtn(list, "pillCyanPink", { Size = UDim2.new(1, 0, 0, 34), LayoutOrder = i, ImageTransparency = 1 }, "  " .. opt,
-{ Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left })
-b.MouseEnter:Connect(function() U.tween(b, { ImageTransparency = 0.35 }) end)
-b.MouseLeave:Connect(function() U.tween(b, { ImageTransparency = 1 }) end)
+local b = new("TextButton", {
+Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Text = "  " .. opt, Font = Enum.Font.GothamBold, TextSize = 14,
+TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, LayoutOrder = i,
+}, list)
 b.MouseButton1Click:Connect(function()
 list.Visible = false
-U.tween(arrow, { Rotation = 0 })
+arrow.Text = "▼"
 onPick(opt)
 refresh()
 end)
 end
 head.MouseButton1Click:Connect(function()
 list.Visible = not list.Visible
-U.tween(arrow, { Rotation = list.Visible and 180 or 0 })
+arrow.Text = list.Visible and "▲" or "▼"
 end)
 return refresh, list
 end
@@ -8334,11 +8300,16 @@ RLY.F.cRare = card(pSet, "Rare Drops")
 addToggle(RLY.F.cRare, "Collect rare drops", "rareOn")
 addToggle(RLY.F.cRare, "Collect attack tokens in fights", "damageTokens")
 RLY.F.buildRare = function()
-local head = U.imgBtn(RLY.F.cRare, "dropPill", { Size = UDim2.new(1, 0, 0, 36), LayoutOrder = U.nextOrder(RLY.F.cRare) })
-U.imgHover(head)
+local head = new("TextButton", {
+Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "",
+AutoButtonColor = false, LayoutOrder = U.nextOrder(RLY.F.cRare),
+}, RLY.F.cRare)
+U.round(head, 10)
+local hst = U.stroke(head, C.line, 1, 0.2)
+U.hoverFx(head, C.btn, hst)
 U.pressFx(head)
-local htxt = U.lbl(head, { Size = UDim2.new(1, -62, 1, 0), Position = UDim2.new(0, 16, 0, 0), Text = "Rare drops to fast tween to", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 })
-local arrow = U.chevron(head, {})
+local htxt = U.lbl(head, { Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 12, 0, 0), Text = "Rare drops to fast tween to", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text })
+local arrow = U.lbl(head, { Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(1, -30, 0, 0), Text = "v", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Center })
 local body = new("Frame", {
 Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
 BorderSizePixel = 0, LayoutOrder = U.nextOrder(RLY.F.cRare), Visible = cfg.rareOpen == true,
@@ -8353,7 +8324,7 @@ saveCfg()
 end
 addButton(body, "Enable all rares", function() setAll(true) end)
 addButton(body, "Disable all rares", function() setAll(false) end)
-local function paintArrow() U.tween(arrow, { Rotation = body.Visible and 180 or 0 }) end
+local function paintArrow() arrow.Text = body.Visible and "^" or "v" end
 paintArrow()
 head.MouseButton1Click:Connect(function()
 body.Visible = not body.Visible
@@ -8370,11 +8341,13 @@ if not LEAN then addToggle(cPanel, "Pop-ups for kills", "popups") end
 addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
 if not LEAN then
 RLY.F.popup = function(text)
-local f = new("ImageLabel", {
+local f = new("TextLabel", {
 AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -44), Size = UDim2.fromOffset(260, 34),
-BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.asset("widePill"), ScaleType = Enum.ScaleType.Stretch, ZIndex = 60,
+BackgroundColor3 = C.card, BorderSizePixel = 0, Text = text, Font = Enum.Font.GothamMedium, TextSize = 14,
+TextColor3 = C.text, ZIndex = 60,
 }, gui)
-U.lbl(f, { Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(12, 0), Text = text, Font = Enum.Font.GothamMedium, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 61 })
+U.round(f, 12)
+U.stroke(f, C.acc, 1, 0.2)
 U.tween(f, { Position = UDim2.new(0.5, 0, 0, 14) }, U.TI_SLOW)
 task.delay(3, function()
 U.tween(f, { Position = UDim2.new(0.5, 0, 0, -44) }, U.TI_SLOW)
@@ -8513,9 +8486,9 @@ for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 pcall(function() gui:Destroy() end)
 pcall(saveCfg)
 pcall(saveRewards)
-if genv.__LUNARHOP and genv.__LUNARHOP.shutdown == shutdown then genv.__LUNARHOP = nil end
+if genv.__FROSTHOP and genv.__FROSTHOP.shutdown == shutdown then genv.__FROSTHOP = nil end
 end
-genv.__LUNARHOP = { shutdown = shutdown }
+genv.__FROSTHOP = { shutdown = shutdown }
 
 conns[#conns + 1] = UserInputService.InputBegan:Connect(function(i, processed)
 if processed then return end
