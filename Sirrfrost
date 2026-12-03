@@ -96,7 +96,7 @@ hopWindy = false,
 windyMin = 1,
 windyMax = 25,
 windyWait = 20,
-tokenGap = 0.022,
+tokenGap = 0.032,
 windyRespawn = 120,
 followJob = "",
 followAt = 0,
@@ -4153,7 +4153,7 @@ F.tok = t
 if not t then return false, false end
 local got = collect(t, abort)
 F.tok = nil
-task.wait(tonumber(cfg.tokenGap) or 0.022)
+task.wait(tonumber(cfg.tokenGap) or 0.032)
 return true, got
 end
 
@@ -4712,6 +4712,31 @@ function F.cocoDamageOk(p)
 local it = F.damageItemOf(p)
 return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Melody" or it[1] == "Vicious Bee Impale")
 end
+local function kingKite(m)
+local ang = 0
+while on() and not monsterDead(m) do
+local _, h, hum = parts()
+local r = rootOf(m)
+if not h or not r then break end
+if os.clock() - (F.preAt or 0) > 0.5 then
+F.preAt = os.clock()
+if F.sproutUp() then break end
+end
+local c = r.Position
+local dist = flat(h.Position, c)
+if dist > 15 then
+if hum then hum:MoveTo(h.Position) end
+setAct("Attacking King Beetle", "waiting, it is " .. math.floor(dist) .. " studs away")
+task.wait(0.2)
+else
+ang = ang + 0.5
+local goal = Vector3.new(c.X + math.cos(ang) * 15, h.Position.Y, c.Z + math.sin(ang) * 15)
+if hum then hum:MoveTo(goal) end
+setAct("Attacking King Beetle", "circling at 15 studs")
+task.wait(0.2)
+end
+end
+end
 local function combat(t)
 local m = t.m
 local isCoco, isTunnel = t.label == "Coconut Crab", t.label == "Tunnel Bear"
@@ -4752,8 +4777,13 @@ local ground = groundBelow(root.Position)
 local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
 local _, hrpT = parts()
+local isKing = t.label == "King Beetle"
+if isKing then
+kingKite(m)
+if not monsterDead(m) then F.lock = nil return end
+end
 
-if not isTunnel then
+if not isTunnel and not isKing then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
@@ -4769,7 +4799,7 @@ setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
 setNoclip(true)
-else
+elseif not isKing then
 plat = makePlatform(m, 0, false, false)
 end
 if not plat and not isTunnel then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
@@ -5649,7 +5679,7 @@ end
 if not epos then F.kingNote = "no King Beetle's Lair Entrance, spawner or Clover Field in this server" return false end
 F.mode = "Bosses"
 F.kingStart = F.kingStart or os.clock()
-if os.clock() - F.kingStart > 100 then
+if os.clock() - F.kingStart > 20 then
 F.kingStart, F.kingQuiet = nil, os.clock() + 120
 F.attempt.king = os.clock()
 return false
@@ -5694,7 +5724,9 @@ local _, hrp = parts()
 if not hrp then break end
 local best, bd
 for _, tk in ipairs(tokensNear(hrp.Position, 600, false, 200)) do
-if tk.rare then
+local riK = F.rareItemOf(tk.part)
+local rkK = riK and F.REWARD_RANK[riK[1]]
+if tk.rare and rkK and rkK <= 20 then
 local d = (tk.pos - hrp.Position).Magnitude
 if not best or d < bd then best, bd = tk, d end
 end
@@ -6004,6 +6036,7 @@ if F.babyGrab(nil, nil, nil) then return end
 if sproutPhase() then return end
 local t = findTargetCached()
 if t and not (F.tunnelDeathAt and t.label == "Tunnel Bear") then combat(t) return end
+if F.kingStart and F.kingPhase() then return end
 if F.sproutFirst() then return end
 if F.rarePhase() then return end
 if F.othersPhase() then return end
