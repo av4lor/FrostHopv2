@@ -1,13 +1,13 @@
 local FHK = {}
 FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
-FHK.UI_NAME = "FrostHop"
+FHK.UI_NAME = "SkyHop"
 FHK.VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
-if genv.__FROSTHOP and genv.__FROSTHOP.shutdown then
-pcall(genv.__FROSTHOP.shutdown)
+if genv.__SKYHOP and genv.__SKYHOP.shutdown then
+pcall(genv.__SKYHOP.shutdown)
 end
 if genv.__BSSHOPPER then
-warn("[FrostHop] the old BSS Hopper build is still running; it is NOT shut down by FrostHop. Two hoppers will fight over teleports.")
+warn("[SkyHop] the old BSS Hopper build is still running; it is NOT shut down by SkyHop. Two hoppers will fight over teleports.")
 end
 if game.PlaceId ~= 0 and game.PlaceId ~= 1537690962 then return end
 local Players = game:GetService("Players")
@@ -109,7 +109,7 @@ maxPlayers = 6,
 maxPing = 0,
 maxStay = 900,
 hideKey = "RightShift",
-bgSnow = true,
+bgSnow = false,
 fpsHideBees = true,
 fpsDestroyTextures = false,
 fpsDestroyDecor = true,
@@ -144,6 +144,7 @@ rareSilverEgg = true, rareGoldEgg = true, rareDiamondEgg = true, rareGiftedSilve
 rareGiftedDiamondEgg = true, rareStarEgg = true, rareMythicEgg = true, rareGiftedMythicEgg = true, rareChooseAMythicEgg = true,
 rareTicket = true, rareTropicalDrink = true, rareSmoothDice = true, rareLoadedDice = true,
 rareMoonCharm = true, rareBlueberry = true, rareStrawberry = true, rarePineapple = true, rareSunflowerSeed = true,
+rareRoboPass = true, rareVoucher = true, rareSoftWax = true, rareHardWax = true, rareCausticWax = true, rareSwirledWax = true,
 sproutSprinklers = true,
 sproutSwing = true,
 sprinklerCount = 1,
@@ -907,7 +908,7 @@ local r = PLT.read()
 local lines = { r.root and string.format("yours/assumed yours: %d | ready (100%%): %d | others: %d", r.placed, r.ready, r.other) or "workspace.Planters NOT FOUND" }
 for _, e in ipairs(r.list) do lines[#lines + 1] = e[1] .. (e[3] and " [owner unknown; treated as yours]" or "") .. " | " .. tostring(e[4] or "?") .. " | growth " .. (e[2] and (string.format("%.1f", e[2]) .. "%") or "NOT FOUND") end
 local report = table.concat(lines, "\n")
-print("[FrostHop] planter check:\n" .. report)
+print("[SkyHop] planter check:\n" .. report)
 return report
 end
 end
@@ -1340,7 +1341,7 @@ local state = not cfg["nectar" .. N] and "off" or (covered and "planter growing"
 lines[#lines + 1] = string.format("%s nectar: %.1fh now, %.1fh after growing planters (estimate) | min %dh | priority %s | %s", N, lvl, after, min, tostring(cfg["nectar" .. N .. "Pri"] or "?"), state)
 end
 local report = table.concat(lines, "\n")
-print("[FrostHop] planter debug:\n" .. report)
+print("[SkyHop] planter debug:\n" .. report)
 return report
 end
 end
@@ -1381,7 +1382,7 @@ if extra <= 4 then lines[#lines + 1] = "outside Monsters: " .. d:GetFullName() e
 end
 end
 local text = table.concat(lines, "\n")
-print("[FrostHop] " .. word .. " check:\n" .. text)
+print("[SkyHop] " .. word .. " check:\n" .. text)
 return counted, text
 end
 local sproutSet = {}
@@ -2669,7 +2670,7 @@ end)
 end
 local function hop(skipPre)
 if hopping then return end
-print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
+print("[SkyHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
 hopping = true
 local function tpTo(sv)
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
@@ -2759,6 +2760,29 @@ elseif e >= (s.fromAlt and 6 or 15) then
 break
 end
 task.wait(0.25)
+end
+if hopping and tpFailed and not s.fromAlt and FHK.saveBlockUntil <= os.clock() then
+local okL, list = pcall(fetchShared)
+local cands = {}
+if okL and type(list) == "table" then
+for i, sv in ipairs(list) do
+if sv.id ~= game.JobId and sv.p < sv.m then cands[#cands + 1] = { sv = sv, k = sv.p + i * 1e-6 } end
+end
+end
+table.sort(cands, function(a, b) return a.k < b.k end)
+for i = 1, math.min(10, #cands) do
+if not hopping or tpBusy then break end
+local sv = cands[i].sv
+FHK.markSeen(sv.id)
+setStatus("Teleport failed, trying lowest player server " .. i .. "/10 (" .. tostring(sv.p) .. " players)")
+tpFailed = false
+pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
+local t1 = os.clock()
+while hopping and os.clock() - t1 < 1 and not tpBusy do task.wait(0.1) end
+if tpBusy and not tpFailed then break end
+end
+local t2 = os.clock()
+while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
 end
 if hopping and s.fromAlt and s.ts and os.time() - s.ts < RLY.FIND_TTL then
 nextServer, nextServerAt = s, os.clock()
@@ -3209,8 +3233,8 @@ do
 local list, forChar, at = {}, nil, 0
 local seen = setmetatable({}, { __mode = "k" })
 local warned, lastRun = false, 0
-pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
-RunService:BindToRenderStep("FrostHopShowSelf", Enum.RenderPriority.Last.Value, function()
+pcall(function() RunService:UnbindFromRenderStep("SkyHopShowSelf") end)
+RunService:BindToRenderStep("SkyHopShowSelf", Enum.RenderPriority.Last.Value, function()
 local c = lp.Character
 if not c or shuttingDown then return end
 if (F.moving or 0) <= 0 and not F.platform then
@@ -3230,7 +3254,7 @@ if seen[d] == nil or tr < seen[d] then seen[d] = tr end
 local fixed = nil
 if part and d.LocalTransparencyModifier ~= 0 then d.LocalTransparencyModifier = 0 fixed = "LocalTransparencyModifier" end
 if tr >= 0.99 and seen[d] < 0.99 then d.Transparency = seen[d] fixed = "Transparency" end
-if fixed and not warned then warned = true warn("[FrostHop] restored visibility: " .. d:GetFullName() .. " (" .. fixed .. ")") end
+if fixed and not warned then warned = true warn("[SkyHop] restored visibility: " .. d:GetFullName() .. " (" .. fixed .. ")") end
 end
 end)
 end
@@ -3501,6 +3525,7 @@ F.RARE_ITEMS = {
 { "Choose-A-Mythic Egg", "rareChooseAMythicEgg" },
 { "Ticket", "rareTicket" }, { "Tropical Drink", "rareTropicalDrink" }, { "Smooth Dice", "rareSmoothDice" }, { "Loaded Dice", "rareLoadedDice" },
 { "Moon Charm", "rareMoonCharm" }, { "Blueberry", "rareBlueberry" }, { "Strawberry", "rareStrawberry" }, { "Pineapple", "rarePineapple" }, { "Sunflower Seed", "rareSunflowerSeed" },
+{ "Robo Pass", "rareRoboPass" }, { "Voucher", "rareVoucher" }, { "Soft Wax", "rareSoftWax" }, { "Hard Wax", "rareHardWax" }, { "Caustic Wax", "rareCausticWax" }, { "Swirled Wax", "rareSwirledWax" },
 }
 
 F.OTHER_ITEMS = {}
@@ -4548,7 +4573,7 @@ local p = F.fieldPos(w)
 lines[#lines + 1] = "field '" .. w .. "': " .. (p and fmt(p) or "NOT FOUND")
 end
 local text = table.concat(lines, "\n")
-print("[FrostHop] boss landmarks:\n" .. text)
+print("[SkyHop] boss landmarks:\n" .. text)
 return text
 end
 local function converterPos()
@@ -4829,7 +4854,6 @@ while on() and not monsterDead(m) and os.clock() - tw < 3 do
 setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
-setNoclip(true)
 elseif not isKing then
 plat = makePlatform(m, 0, false, false)
 end
@@ -4846,7 +4870,7 @@ local r = rootOf(m)
 if r then lastPos = r.Position end
 local did = false
 if isTunnel and r then
-F.tunnelHold(m)
+F.tunnelKite(m)
 did = true
 end
 local hp
@@ -5325,7 +5349,7 @@ while alive() and os.clock() - t0 < 40 and parts() do
 if not F.planterRound(alive) then break end
 end
 end)
-if not ok then warn("[FrostHop] planter error: " .. tostring(err)) end
+if not ok then warn("[SkyHop] planter error: " .. tostring(err)) end
 done = true
 end)
 while not done and os.clock() - t0 < 45 do task.wait(0.1) end
@@ -5428,7 +5452,7 @@ return false
 end
 function F.cleanup()
 if F.ncConn then pcall(function() F.ncConn:Disconnect() end) F.ncConn = nil end
-pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
+pcall(function() RunService:UnbindFromRenderStep("SkyHopShowSelf") end)
 if F.walkConn then pcall(function() F.walkConn:Disconnect() end) F.walkConn = nil end
 setNoclip(false)
 removePlatform()
@@ -5463,7 +5487,7 @@ local e = ids[id]
 lines[#lines + 1] = id .. " x" .. e.n .. " " .. e.kind .. (e.drop and " DROP" or "") .. (e.item and (" RARE=" .. e.item) or "") .. " name=" .. tostring(e.name) .. (e.attrs ~= "" and (" attrs=" .. e.attrs) or "")
 end
 local dump = table.concat(lines, "\n")
-print("[FrostHop] token textures nearby:\n" .. dump)
+print("[SkyHop] token textures nearby:\n" .. dump)
 if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/tokens_seen.txt", dump) end
 return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, %d baby love, %d attack | %d count as drops | %d item pictures read from the game (%d parts in Collectibles) | texture IDs printed and saved to FrostHop/tokens_seen.txt", n.ability, n.honey, n.treat, n.rare, n.babylove, n.damage, drops, F.gameIds, #folder:GetChildren())
 end
@@ -5537,6 +5561,24 @@ local np = cur + delta.Unit * math.min(d, spd * dt)
 h.CFrame = CFrame.new(np) * (h.CFrame - h.CFrame.Position)
 end
 h.AssemblyLinearVelocity = Vector3.zero
+end
+function F.tunnelKite(m)
+local _, h, hum = parts()
+local r = rootOf(m)
+if not (h and r) then return end
+local c = r.Position
+local away = Vector3.new(h.Position.X - c.X, 0, h.Position.Z - c.Z)
+local dist = away.Magnitude
+if dist > 20 then
+if hum then hum:MoveTo(h.Position) end
+setAct("Attacking Tunnel Bear", "waiting, it is " .. math.floor(dist) .. " studs away")
+else
+local dir = dist > 0.1 and away.Unit or Vector3.new(1, 0, 0)
+local goal = Vector3.new(c.X + dir.X * 20, h.Position.Y, c.Z + dir.Z * 20)
+if hum then hum:MoveTo(goal) end
+setAct("Attacking Tunnel Bear", "backing away at 20 studs")
+end
+task.wait(0.2)
 end
 local function tunnelPhase()
 if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
@@ -6120,7 +6162,7 @@ setNoclip(false)
 removePlatform()
 F.lock = nil
 setAct("Error", tostring(err))
-warn("[FrostHop] farm error: " .. tostring(err))
+warn("[SkyHop] farm error: " .. tostring(err))
 task.wait(1)
 end
 else
@@ -6143,14 +6185,19 @@ side = hex("#0B1220"),
 card = hex("#111D2D"),
 sel = hex("#1A3452"),
 line = hex("#2B4968"),
-acc = hex("#69D9FF"),
+acc = hex("#8EEBFF"),
 text = hex("#E5F8FF"),
-dim = hex("#91A5C2"),
+dim = hex("#A9B6D6"),
 faint = hex("#5C7291"),
 deep = hex("#0A1424"),
-ice = hex("#BDEBFF"),
+ice = hex("#C7B3FF"),
 }
 C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
+C.cyan = hex("#8EEBFF"); C.blue = hex("#7DA8FF"); C.lav = hex("#C7B3FF"); C.pink = hex("#FFB2E0")
+C.gradSeq = ColorSequence.new({
+ColorSequenceKeypoint.new(0, C.cyan), ColorSequenceKeypoint.new(0.35, C.blue),
+ColorSequenceKeypoint.new(0.7, C.lav), ColorSequenceKeypoint.new(1, C.pink),
+})
 end
 FHK.TI = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local U = {}
@@ -6239,7 +6286,6 @@ return s .. "s"
 end
 local live = {}
 function U.buildCrystal(root, S, lite, z)
-z = z or 1
 local parts = {}
 local c = S / 2
 local function part(w, h, x, y, rot, color, tr, zi, circle)
@@ -6261,23 +6307,21 @@ f.Parent = root
 parts[#parts + 1] = f
 return f
 end
-part(S * 0.64, S * 0.64, c, c, 0, C.acc, 0.8, z, true)
-local barT = math.max(1.5, S * 0.075)
-for k = 0, 2 do
-part(S * 0.96, barT, c, c, k * 60, C.ice, 0, z + 1, true)
-end
-for k = 0, 5 do
-local a = k * 60
-local rad = math.rad(a)
-local d = math.max(2.5, S * 0.19)
-part(d, d, c + math.cos(rad) * S * 0.43, c + math.sin(rad) * S * 0.43, a + 45, C.text, 0, z + 2)
+-- orbit ring with a pastel gradient stroke
+local ring = part(S * 0.96, S * 0.42, c, c, -22, C.cyan, 1, z, true)
+local ringStroke = Instance.new("UIStroke")
+ringStroke.Color = Color3.new(1, 1, 1)
+ringStroke.Thickness = math.max(1.2, S * 0.06)
+ringStroke.Parent = ring
+local ringGrad = Instance.new("UIGradient")
+ringGrad.Color = C.gradSeq
+ringGrad.Parent = ringStroke
+-- four-point star (rotated diamonds)
+part(S * 0.38, S * 0.38, c, c, 45, C.cyan, 0, z + 1)
+part(S * 0.16, S * 0.16, c, c, 45, C.text, 0, z + 2)
 if not lite then
-local d2 = math.max(2, S * 0.12)
-part(d2, d2, c + math.cos(rad) * S * 0.26, c + math.sin(rad) * S * 0.26, a + 45, C.text, 0.1, z + 2)
+part(S * 0.12, S * 0.12, c + S * 0.36, c - S * 0.1, 45, C.pink, 0, z + 2)
 end
-end
-part(S * 0.2, S * 0.2, c, c, 45, C.acc, 0, z + 3)
-part(S * 0.09, S * 0.09, c, c, 45, C.text, 0, z + 4)
 return parts
 end
 function U.makeLogoBox(parent, size, props, class, circle)
@@ -6296,7 +6340,7 @@ U.glow(box, r, 5, 0.87)
 end
 local inner = math.floor(size * 0.72)
 local crystalRoot = new("Frame", {
-Name = "FrostHopCrystal",
+Name = "SkyHopLogo",
 AnchorPoint = Vector2.new(0.5, 0.5),
 Position = UDim2.fromScale(0.5, 0.5),
 Size = UDim2.fromOffset(inner, inner),
@@ -6315,11 +6359,11 @@ local ok, cg = pcall(function() return game:GetService("CoreGui") end)
 guiParent = ok and cg or lp:WaitForChild("PlayerGui")
 end
 pcall(function()
-local stale = guiParent:FindFirstChild("FrostHop_UI_x7q")
+local stale = guiParent:FindFirstChild("SkyHop_UI_x7q")
 if stale then stale:Destroy() end
 end)
 local gui = new("ScreenGui", {
-Name = "FrostHop_UI_x7q", ResetOnSpawn = false, DisplayOrder = 1, IgnoreGuiInset = false,
+Name = "SkyHop_UI_x7q", ResetOnSpawn = false, DisplayOrder = 1, IgnoreGuiInset = false,
 ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, guiParent)
 
@@ -6350,6 +6394,8 @@ BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = 
 U.round(main, 20)
 local mainStroke = U.stroke(main, C.line, 1, 0)
 local uiScale = new("UIScale", {}, main)
+task.defer(function() U.skinAll(gui) end)
+conns[#conns + 1] = gui.DescendantAdded:Connect(function(d) U.skinOne(d) end)
 if not LEAN then
 local shimmer = new("UIGradient", {
 Color = ColorSequence.new({
@@ -6363,9 +6409,9 @@ TweenService:Create(shimmer, TweenInfo.new(5, Enum.EasingStyle.Linear, Enum.Easi
 { Offset = Vector2.new(1, 0) }):Play()
 end
 local snow = new("Frame", {
-Name = "Snow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
+Name = "Snow", Visible = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
 }, main)
-if cfg.bgSnow and not LEAN then
+if false and cfg.bgSnow and not LEAN then
 for _ = 1, 9 do
 local sz = math.random(2, 4)
 local x = math.random(5, 95) / 100
@@ -6383,6 +6429,16 @@ local vp = viewport()
 return math.min(1, (vp.X - 16) / W, (vp.Y - 16) / H)
 end
 local function fitScale() uiScale.Scale = targetScale() end
+local SKIN_SKIP = { Snow = true, Veil = true, FrostFX = true, FrostFlakes = true, Glow = true, SkyHopLogo = true }
+function U.skinOne(d)
+if d:IsA("UIStroke") and not d:FindFirstChildOfClass("UIGradient") then
+d.Color = Color3.new(1, 1, 1)
+new("UIGradient", { Color = C.gradSeq, Rotation = 30 }, d)
+end
+end
+function U.skinAll(root)
+for _, d in ipairs(root:GetDescendants()) do U.skinOne(d) end
+end
 local function clampFrame(f, w, h, s)
 local vp = viewport()
 local x = math.clamp(f.Position.X.Offset, 0, math.max(0, vp.X - w * s))
@@ -6395,7 +6451,7 @@ ZIndex = 50, Visible = false,
 }, main)
 do
 local fx = new("Frame", {
-Name = "FrostFX", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+Name = "FrostFX", Visible = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
 ClipsDescendants = true, ZIndex = 60, Active = false,
 }, main)
 local P_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -6594,7 +6650,7 @@ local ex, ey = square.Position.X.Offset + 180, square.Position.Y.Offset + 27
 local FL = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 pcall(function()
 local layer = new("Frame", {
-Name = "FrostFlakes", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+Name = "FrostFlakes", Visible = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
 ZIndex = 100, Active = false,
 }, gui)
 local canvas = true
@@ -8444,9 +8500,9 @@ for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 pcall(function() gui:Destroy() end)
 pcall(saveCfg)
 pcall(saveRewards)
-if genv.__FROSTHOP and genv.__FROSTHOP.shutdown == shutdown then genv.__FROSTHOP = nil end
+if genv.__SKYHOP and genv.__SKYHOP.shutdown == shutdown then genv.__SKYHOP = nil end
 end
-genv.__FROSTHOP = { shutdown = shutdown }
+genv.__SKYHOP = { shutdown = shutdown }
 
 conns[#conns + 1] = UserInputService.InputBegan:Connect(function(i, processed)
 if processed then return end
