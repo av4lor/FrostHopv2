@@ -1509,7 +1509,14 @@ if h >= 0.45 and h < 0.52 and s > 0.35 then return "legendary sprout" end
 if h >= 0.52 and h < 0.72 and s > 0.35 and v > 0.7 then return "moon sprout" end
 return "sprout"
 end
-FHK.RLY_SPROUT_POS = function()
+FHK.RLY_SPROUT_POS = function(prefer, only)
+if prefer then
+if prefer:IsDescendantOf(workspace) and sproutValid(prefer) then
+local ok, cf = pcall(function() return prefer:GetPivot() end)
+if ok and cf then return cf.Position, prefer.Name, prefer end
+end
+if only then return nil end
+end
 for d in pairs(sproutSet) do
 if d:IsDescendantOf(workspace) and sproutValid(d) then
 local ok, cf = pcall(function() return d:GetPivot() end)
@@ -2947,6 +2954,7 @@ local goneAt = {}
 local stingBase, vicStingAt = nil, nil
 local lastWindyLvl = 0
 local reported, reportedAt = false, 0
+local sprRewardAt = nil
 while alive() do
 r = scan()
 local now = os.clock()
@@ -3080,7 +3088,17 @@ if saw.windy then
 wait = math.max(wait, windyBelowMax and cfg.windyRespawn or cfg.windyWait)
 end
 local remain = (lastGone + wait) - now
-if (saw.spr or saw.mondo or saw.boss) and not (saw.vic or saw.windy) then
+if saw.spr and goneAt.spr and not (saw.vic or saw.windy or saw.mondo or saw.boss) then
+local F2 = RLY.F
+local last = sprRewardAt or 0
+if F2 then
+if F2.rewardUp and F2.rewardUp(F2.lootCenter) then last = now
+elseif (F2.lastTokenAt or 0) >= goneAt.spr then last = math.max(last, F2.lastTokenAt) end
+end
+if last >= goneAt.spr then sprRewardAt = last else sprRewardAt = nil end
+if sprRewardAt then remain = sprRewardAt + 3 - now else remain = goneAt.spr + 5 - now end
+if now - goneAt.spr > 60 then remain = 0 end
+elseif (saw.spr or saw.mondo or saw.boss) and not (saw.vic or saw.windy) then
 local quietAt = math.max(RLY.F.lastTokenAt or 0, lastGone + 2)
 remain = math.max(remain, quietAt + 2 - now, (RLY.F.lootUntil or 0) - now)
 end
@@ -4004,6 +4022,13 @@ end
 return out
 end
 local function countToken() cfg.session.tokens = (cfg.session.tokens or 0) + 1 end
+function F.rewardUp(center)
+if not center then return false end
+for _, tk in ipairs(tokensNear(center, 90, false, 60, true)) do
+if tk.kind == "rare" or tk.kind == "other" then return true end
+end
+return false
+end
 
 function F.touchToken(p, abort, maxd, walk, quick)
 local t0 = os.clock()
@@ -4406,6 +4431,7 @@ F.inLoot, F.inLootAt = true, os.clock()
 local untilT = os.clock() + secs
 local hardEnd = os.clock() + math.max(secs * 3, 60)
 local quietSince = os.clock()
+local gotAny = false
 F.lootCenter, F.lootUntil, F.lootSkip = center, untilT, skipHT
 while on() and os.clock() < F.lootUntil and os.clock() < hardEnd do
 if interrupt() then return end
@@ -4414,8 +4440,9 @@ if not hrp then return end
 setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
 local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly)
 
-if tried then quietSince = os.clock() F.lastTokenAt = quietSince end
-if os.clock() - quietSince > 2 then F.lootUntil = 0 end
+if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true end
+local quietLimit = F.sprLooting and (gotAny and 3 or 5) or 2
+if os.clock() - quietSince > quietLimit then F.lootUntil = 0 end
 if not tried then
 if not F.abilityLocked() and flat(hrp.Position, center) > 40 then
 goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
@@ -4426,6 +4453,7 @@ end
 end
 F.lootUntil = 0
 F.inLoot = false
+F.sprLooting = false
 end
 
 F.LM = {
@@ -4944,13 +4972,23 @@ local function sproutPhase()
 local fn = genv.__FH_sproutPos
 if not (cfg.hopSprouts and fn) then return false end
 if F.sproutBlock and os.clock() < F.sproutBlock then return false end
-local pos, name, mdl = fn()
+local lock = F.sprLock
+if lock and not fn(lock, true) then
+F.sprLock, lock = nil, nil
+F.sprLooting = true
+end
+if F.sprLooting then
+if cfg.farmTokens and F.lootCenter and os.clock() < F.lootUntil then return false end
+F.sprLooting = false
+end
+local pos, name, mdl = fn(lock)
 if not pos then F.sprinkledAt = nil return false end
+if mdl ~= lock then F.sprLock = mdl end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Sprouts"
 setAct("Sprout", mdl and FHK.sproutLabel(mdl) or "sprout")
-local function gone() local p2 = fn() return p2 == nil end
+local function gone() return fn(mdl, true) == nil end
 F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + 60, false
 local zone = zoneAt(pos)
 
