@@ -96,7 +96,7 @@ hopWindy = false,
 windyMin = 1,
 windyMax = 25,
 windyWait = 20,
-tokenGap = 0.032,
+tokenGap = 0.022,
 windyRespawn = 120,
 followJob = "",
 followAt = 0,
@@ -265,6 +265,7 @@ cfg.rareTweenSpeed = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 
 cfg.mobDodgeRange, cfg.tweenSpeed, cfg.lootTweenSpeed, cfg.rareTweenSpeed, cfg.walkRadius = 15, 40, 200, 400, 35
 cfg.walkSpeed = math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
+cfg.tokenGap = 0.022
 if not cfg.allOnV1 then
 for k in pairs(cfg) do
 if string.find(k, "^rare%u") then cfg[k] = true end
@@ -1475,6 +1476,8 @@ end
 
 FHK.sproutColorSeen = setmetatable({}, { __mode = "k" })
 FHK.sproutLabel = function(d)
+local nk = sproutKind(d.Name)
+if nk then return string.lower(nk) .. " sprout" end
 local ps = {}
 if d:IsA("BasePart") then ps[1] = d end
 for _, x in ipairs(d:GetDescendants()) do if x:IsA("BasePart") then ps[#ps + 1] = x end end
@@ -1796,7 +1799,7 @@ task.wait(1.5 + math.random() * 2.5)
 local c3 = shJson(SH_SERVERS)
 return (c3 and c3.s and #c3.s > 0 and c3.s) or stale
 end
-setStatus("Refreshing server list...")
+setStatus("Server hopping")
 local list, have = {}, {}
 local good = 0
 local limited = false
@@ -3998,7 +4001,7 @@ if hrp and hum and hum.HipHeight > 0 then return hum.HipHeight + hrp.Size.Y / 2 
 return 3
 end
 F.FIELD_ONLY = { ["Blueberry"] = true, ["Strawberry"] = true, ["Pineapple"] = true, ["Sunflower Seed"] = true }
-local function tokensNear(center, radius, skipHT, maxDy, dropsOnly)
+local function tokensNear(center, radius, skipHT, maxDy, dropsOnly, noAb)
 local out = {}
 local _, myHrp = parts()
 local myZone = myHrp and zoneAt(myHrp.Position)
@@ -4037,6 +4040,7 @@ local fs = F.firstSeen[p]
 
 if okTok and k == "ability" and (not fs or (texOf(p) == "" and now2 - fs < 4)) then okTok = false end
 end
+if okTok and noAb and (k == "ability" or k == "damage") then okTok = false end
 if okTok and (dropsOnly or F.abilityLocked()) then okTok = (k == "rare") or (k == "other") or (k == "babylove" and F.babyOK == true and not hopping) end
 if okTok then
 out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil, other = (k == "other") or nil }
@@ -4159,12 +4163,28 @@ local function touchAt(kind)
 local _, h = parts()
 if h and firetouchinterest then pcall(firetouchinterest, h, p, kind) end
 end
+if isDropTok or isOther then
+touchAt(0)
+touchAt(1)
+RunService.Heartbeat:Wait()
+if p.Parent and not F.isCollecting(p) then
+touchAt(0)
+touchAt(1)
+end
+else
 touchAt(0)
 task.wait()
 touchAt(0)
 task.wait()
 touchAt(1)
+end
 F.touchedAt[p] = os.clock()
+if F.sprFast then
+task.wait(0.05)
+if p.Parent and not F.isCollecting(p) then
+pcall(F.touchToken, p, ab, 10, false, true)
+end
+end
 countToken()
 return true
 end
@@ -4190,20 +4210,43 @@ elseif tk.rare then rank = 99 end
 local fs = F.firstSeen[tk.part] or os.clock()
 return rank * 1e8 + fs
 end
-local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly)
+F.TOKEN_LIFE = 4
+F.NEW_AGE = 0.3
+F.LATE_MARGIN = 0.5
+function F.rankOf(tk)
+local ri = F.rareItemOf(tk.part)
+if ri then return F.REWARD_RANK[ri[1]] or 99 end
+if tk.rare then return 99 end
+return 100
+end
+local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly, lootMode)
 local _, hrp = parts()
 if not hrp then return false, false end
 local best, bd = nil, 1e18
-for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly)) do
+local bestB, bdB = nil, 1e18
+local now = os.clock()
+for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly, lootMode)) do
+if lootMode then
+local rank = F.rankOf(tk)
+local fs = F.firstSeen[tk.part] or now
+if rank <= 20 then
+local sc = rank * 1e8 + fs
+if sc < bd then best, bd = tk, sc end
+else
+local age = now - fs
+if age >= F.NEW_AGE and age <= F.TOKEN_LIFE - F.LATE_MARGIN and fs < bdB then bestB, bdB = tk, fs end
+end
+else
 local sc = F.rewardScore(tk)
 if sc < bd then best, bd = tk, sc end
 end
-local t = best
+end
+local t = best or bestB
 F.tok = t
 if not t then return false, false end
 local got = collect(t, abort)
 F.tok = nil
-task.wait(tonumber(cfg.tokenGap) or 0.032)
+task.wait(tonumber(cfg.tokenGap) or 0.022)
 return true, got
 end
 
@@ -4463,7 +4506,7 @@ if interrupt() then return end
 local _, hrp = parts()
 if not hrp then return end
 setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
-local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly)
+local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly, true)
 
 if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true end
 local quietLimit = F.sprLooting and (gotAny and 3 or 5) or 2
@@ -4800,8 +4843,8 @@ local isCoco, isTunnel = t.label == "Coconut Crab", t.label == "Tunnel Bear"
 local isVic, isWindy = t.kind == "vic", t.kind == "windy"
 local giftedVic = isVic and string.find(m.Name, "Gifted", 1, true) ~= nil
 local windyHigh = isWindy and (FHK.levelInfo(m)) >= 7
-local noAbility = (isVic and not giftedVic) or isWindy
-local dmgAllowed = not isTunnel and not (isVic and not giftedVic) and not (isWindy and not windyHigh)
+local noAbility = isVic or isWindy or isTunnel
+local dmgAllowed = not isTunnel and not isVic and not isWindy
 local root = rootOf(m)
 if not root then F.lock = nil return end
 F.lock = t
@@ -5031,7 +5074,11 @@ if F.placeSprinklers(pos, gone) then F.sprinkledAt = pos F.sprTries = 0
 else task.wait(0.3) end
 return true
 end
-if sweep(pos, 60, true, gone, 30, false) then return true end
+F.fastRewards, F.sprFast = true, true
+local okSw, swRes = pcall(sweep, pos, 60, true, gone, 30, false, true)
+F.fastRewards, F.sprFast = false, false
+if not okSw then error(swRes, 0) end
+if swRes then return true end
 
 F.wander = (F.wander or 0) + 0.8
 local radius = (math.floor(F.wander / 6.3) % 2 == 0) and 16 or 24
