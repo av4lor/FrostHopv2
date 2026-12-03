@@ -4843,11 +4843,29 @@ part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = 
 part.Transparency, part.Size = 1, Vector3.new(14, 1, 14)
 part.Parent = workspace
 F.cocoFloatPart = part
+local rp, rpAt = nil, 0
+local groundY = nil
 F.cocoFloatConn = RunService.Heartbeat:Connect(function()
 if not part.Parent then return end
 local _, h = parts()
 if not h then return end
-local ground = F.floorY(h.Position) or (h.Position.Y - F.COCO_HEIGHT)
+-- ground lookup ignores the float itself and my character, otherwise the ray hits the float and it climbs forever
+if not rp or os.clock() - rpAt > 1 then
+rpAt = os.clock()
+rp = RaycastParams.new()
+rp.FilterType = Enum.RaycastFilterType.Exclude
+rp.RespectCanCollide = true
+local ex = { part }
+if lp.Character then ex[#ex + 1] = lp.Character end
+for _, n in ipairs({ "Monsters", "Collectibles", "Bees", "Particles" }) do
+local f = workspace:FindFirstChild(n)
+if f then ex[#ex + 1] = f end
+end
+rp.FilterDescendantsInstances = ex
+end
+local hit = workspace:Raycast(h.Position + Vector3.new(0, 2, 0), Vector3.new(0, -60, 0), rp)
+if hit and math.abs(hit.Position.Y - h.Position.Y) <= 60 then groundY = hit.Position.Y end
+local ground = groundY or (h.Position.Y - F.COCO_HEIGHT)
 local want = ground + F.COCO_HEIGHT
 part.CFrame = CFrame.new(h.Position.X, want - 0.5, h.Position.Z)
 if math.abs(h.Position.Y - want) > 1.5 then
