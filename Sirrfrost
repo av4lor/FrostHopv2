@@ -4834,6 +4834,32 @@ if h.CanCollide then return false end
 end
 return true
 end
+F.COCO_HEIGHT = 15
+function F.startCocoFloat()
+F.stopCocoFloat()
+local part = Instance.new("Part")
+part.Name = "FH_CocoFloat"
+part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, true, false, false, false
+part.Transparency, part.Size = 1, Vector3.new(14, 1, 14)
+part.Parent = workspace
+F.cocoFloatPart = part
+F.cocoFloatConn = RunService.Heartbeat:Connect(function()
+if not part.Parent then return end
+local _, h = parts()
+if not h then return end
+local ground = F.floorY(h.Position) or (h.Position.Y - F.COCO_HEIGHT)
+local want = ground + F.COCO_HEIGHT
+part.CFrame = CFrame.new(h.Position.X, want - 0.5, h.Position.Z)
+if math.abs(h.Position.Y - want) > 1.5 then
+h.CFrame = CFrame.new(h.Position.X, want, h.Position.Z) * (h.CFrame - h.CFrame.Position)
+h.AssemblyLinearVelocity = Vector3.zero
+end
+end)
+end
+function F.stopCocoFloat()
+if F.cocoFloatConn then F.cocoFloatConn:Disconnect() F.cocoFloatConn = nil end
+if F.cocoFloatPart then F.cocoFloatPart:Destroy() F.cocoFloatPart = nil end
+end
 local function removePlatform()
 if F.conn then pcall(function() F.conn:Disconnect() end) F.conn = nil end
 if F.platform then
@@ -5430,6 +5456,25 @@ if total > F.beeMaxOwned then F.beeMaxOwned = total end
 local need = math.min(35, F.beeMaxOwned)
 local ready = total > 0 and nearAwake >= need
 F.dbg.bees = string.format("%d owned, %d awake within 25 studs, need %d", total, nearAwake, need)
+if total == 0 and not F.dbg.beeDump then
+F.dbg.beeDump = {}
+local kids = folder:GetChildren()
+F.dbg.beeDump.folderCount = #kids
+for i = 1, math.min(3, #kids) do
+local k = kids[i]
+local attrs = {}
+for n, v in pairs(k:GetAttributes()) do attrs[#attrs + 1] = n .. "=" .. tostring(v) end
+F.dbg.beeDump[i] = k.Name .. " (" .. k.ClassName .. ") attrs: " .. table.concat(attrs, ", ")
+end
+local okS, st = pcall(function() return require(game:GetService("ReplicatedStorage").ClientStatCache):Get() end)
+if okS and type(st) == "table" then
+local keys = {}
+for n, v in pairs(st) do
+if string.find(string.lower(tostring(n)), "bee") then keys[#keys + 1] = tostring(n) end
+end
+F.dbg.beeStatKeys = table.concat(keys, ", ")
+end
+end
 if sample and not F.dbg.beeAttrs then
 local names = {}
 for n, v in pairs(sample:GetAttributes()) do names[#names + 1] = n .. "=" .. tostring(v) end
@@ -5545,6 +5590,7 @@ local dmgAllowed = not isTunnel and not isVic and not isWindy
 local root = rootOf(m)
 if not root then F.lock = nil return end
 F.lock = t
+if not (t.label == "Coconut Crab") then F.stopCocoFloat() end
 F.mode = t.kind == "vic" and "Vichop" or (t.kind == "windy" and "Windy" or "Bosses")
 local started = os.clock()
 local genAtStart = F.gen
@@ -5585,7 +5631,7 @@ goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
 local plat
-if isCoco then plat = nil
+if isCoco then plat = nil F.startCocoFloat()
 elseif isTunnel then
 
 if not F.tunnelMove(F.TB_SPOT) then F.lock = nil return end
@@ -5616,7 +5662,7 @@ did = true
 end
 if isCoco and r then
 if F.gen ~= genAtStart then break end
-if not F.cocoDodge(m) then F.kiteAway(m, "Coconut Crab", 70) end
+if not F.cocoDodge(m) then F.kiteAway(m, "Coconut Crab", 55) end
 did = true
 end
 local hp
@@ -5673,7 +5719,7 @@ local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(r.Position, isCoco and 150 or 60, true, isCoco and 150 or 50)) do
 local okTk = true
 if isCoco or isTunnel then
-if isCoco then okTk = tk.kind == "rare" or (tk.kind == "ability" and (tk.pos - hrp.Position).Magnitude <= 20 and zoneAt(tk.pos) ~= nil and zoneAt(tk.pos) == zoneAt(r.Position)) else okTk = tk.kind == "rare" or tk.kind == "other" end
+if isCoco then okTk = tk.kind == "rare" or (tk.kind == "ability" and (tk.pos - hrp.Position).Magnitude <= 30 and zoneAt(tk.pos) ~= nil and zoneAt(tk.pos) == zoneAt(r.Position)) else okTk = tk.kind == "rare" or tk.kind == "other" end
 elseif noAbility then
 okTk = tk.kind == "rare" or tk.kind == "other"
 end
@@ -5701,6 +5747,7 @@ if isTunnel and not monsterDead(m) and not hrpNow then F.tunnelDeathAt = os.cloc
 if isTunnel and on() then F.tunnelMove(F.TB_SPOT) end
 if isTunnel then setNoclip(false) end
 removePlatform()
+if isCoco then F.stopCocoFloat() end
 F.lock = nil
 
 local hh = m:FindFirstChildOfClass("Humanoid")
