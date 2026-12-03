@@ -4634,7 +4634,7 @@ local tp0 = F.topRare()
 if tp0 and not inRt[tp0.part] and flat(tp0.pos, center) > 60 then return end
 end
 local cands = {}
-for _, tk in ipairs(tokensNear(center, 60, true, 30, false, false)) do
+for _, tk in ipairs(tokensNear(center, 100, true, 30, false, false)) do
 if not inRt[tk.part] then
 tk.rtScore = F.rtValue(tk) / ((tk.pos - hrp.Position).Magnitude + 10)
 cands[#cands + 1] = tk
@@ -5008,7 +5008,7 @@ if interrupt() then return end
 local _, hrp = parts()
 if not hrp then return end
 setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
-local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly, true, true)
+local tried, got = sweep(center, 130, skipHT, interrupt, 60, dropsOnly, true, true)
 
 if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true
 elseif F.rewardUp(center) then quietSince = os.clock() end
@@ -5532,10 +5532,11 @@ end
 end
 end
 
-function F.inZone(zone, p, y)
+function F.inZone(zone, p, y, margin)
 if zone then
 local rel = zone.CFrame:PointToObjectSpace(p)
-local hx, hz = math.max(zone.Size.X / 2 - 4, 0), math.max(zone.Size.Z / 2 - 4, 0)
+local m = margin or 4
+local hx, hz = math.max(zone.Size.X / 2 - m, 0), math.max(zone.Size.Z / 2 - m, 0)
 p = zone.CFrame:PointToWorldSpace(Vector3.new(math.clamp(rel.X, -hx, hx), rel.Y, math.clamp(rel.Z, -hz, hz)))
 end
 return Vector3.new(p.X, y, p.Z)
@@ -5589,21 +5590,21 @@ F.sprRoute, F.rtErr = false, tostring(swRes)
 pcall(warn, "[FrostHop] sprout route error, using old sweep: " .. F.rtErr)
 end
 end
-if F.sprRoute == false then okSw, swRes = pcall(sweep, pos, 60, true, gone, 30, false, true, true) end
+if F.sprRoute == false then okSw, swRes = pcall(sweep, pos, 100, true, gone, 30, false, true, true) end
 F.fastRewards, F.sprFast = false, false
 if not okSw then error(swRes, 0) end
 if swRes then return true end
 
 F.wander = (F.wander or 0) + 0.8
 local radius = (math.floor(F.wander / 6.3) % 2 == 0) and 16 or 24
-local spot = F.inZone(zone, pos + Vector3.new(math.cos(F.wander) * radius, 0, math.sin(F.wander) * radius), hrp.Position.Y)
+local spot = F.inZone(zone, pos + Vector3.new(math.cos(F.wander) * radius, 0, math.sin(F.wander) * radius), hrp.Position.Y, 0)
 local checkAt, found = 0, false
 local res = goTo(spot, 4, function()
 if os.clock() >= checkAt then
 checkAt = os.clock() + 0.1
 found = interrupt()
 if not found then
-found = #tokensNear(pos, 60, true, 30, false, false) > 0
+found = #tokensNear(pos, 100, true, 30, false, false) > 0
 end
 end
 return found or gone()
@@ -6558,6 +6559,9 @@ local function swingWarn(key, msg)
 	swingWarned[key] = true
 	warn("[FrostHop swing] " .. msg)
 end
+local function swingClick(tool)
+	return tool:FindFirstChild("ClickEvent", true)
+end
 
 task.spawn(function()
 	while not shuttingDown do
@@ -6574,12 +6578,23 @@ task.spawn(function()
 				end
 				if flat(hrp.Position, pos) > 60 then return end
 
-				local tool = c:FindFirstChildOfClass("Tool")
-				if not tool then
+				local tools = {}
+				for _, t in ipairs(c:GetChildren()) do
+					if t:IsA("Tool") then tools[#tools + 1] = t end
+				end
+				if #tools == 0 then
 					local bp = lp:FindFirstChild("Backpack")
-					local held = bp and bp:FindFirstChildOfClass("Tool")
-					if held then
-						hum:EquipTool(held)
+					local pick
+					if bp then
+						for _, t in ipairs(bp:GetChildren()) do
+							if t:IsA("Tool") then
+								if swingClick(t) then pick = t break end
+								pick = pick or t
+							end
+						end
+					end
+					if pick then
+						hum:EquipTool(pick)
 					else
 						swingWarn("notool", "no tool equipped or in backpack")
 					end
@@ -6589,9 +6604,20 @@ task.spawn(function()
 				local ev = ReplicatedStorage:FindFirstChild("Events")
 				local remote = ev and ev:FindFirstChild("ToolCollect")
 				if remote then remote:FireServer() end
-				local click = tool:FindFirstChild("ClickEvent")
-				if click then click:FireServer() end
-				tool:Activate()
+
+				for _, tool in ipairs(tools) do
+					local click = swingClick(tool)
+					if click and click:IsA("RemoteEvent") then
+						click:FireServer()
+					else
+						local names = {}
+						for _, d in ipairs(tool:GetDescendants()) do
+							if #names < 15 then names[#names + 1] = d.ClassName .. ":" .. d.Name end
+						end
+						swingWarn("noclick" .. tool.Name, "no ClickEvent inside '" .. tool.Name .. "'. contents: " .. table.concat(names, ", "))
+					end
+					tool:Activate()
+				end
 			end)
 			if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
 		end
@@ -6745,7 +6771,7 @@ if lootPhase() then return end
 if F.mondoPhase() then return end
 setAct("Idle", "")
 if cfg.farmTokens then
-if sweep(hrp.Position, 90, false, nil, nil, nil, nil, true) then return end
+if sweep(hrp.Position, 130, false, nil, nil, nil, nil, true) then return end
 end
 task.wait(0.25)
 end
