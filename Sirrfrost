@@ -96,7 +96,7 @@ hopWindy = false,
 windyMin = 1,
 windyMax = 25,
 windyWait = 20,
-tokenGap = 0.002,
+tokenGap = 0.022,
 windyRespawn = 120,
 followJob = "",
 followAt = 0,
@@ -4133,31 +4133,27 @@ for i, g in ipairs(F.REWARD_GROUPS) do
 for _, n in ipairs(g) do F.REWARD_RANK[n] = i end
 end
 function F.rewardScore(tk)
-local rank = 100 
-if tk.rare then
+local rank = 100
 local ri = F.rareItemOf(tk.part)
-rank = (ri and F.REWARD_RANK[ri[1]]) or 99
-end
+if ri then rank = F.REWARD_RANK[ri[1]] or 99
+elseif tk.rare then rank = 99 end
 local fs = F.firstSeen[tk.part] or os.clock()
 return rank * 1e8 + fs
 end
 local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly)
 local _, hrp = parts()
 if not hrp then return false, false end
-local t = F.tok
-if not (t and t.part.Parent and not blockedNow(t.part)) then
 local best, bd = nil, 1e18
 for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly)) do
 local sc = F.rewardScore(tk)
 if sc < bd then best, bd = tk, sc end
 end
-t = best
+local t = best
 F.tok = t
-end
 if not t then return false, false end
 local got = collect(t, abort)
 F.tok = nil
-task.wait(tonumber(cfg.tokenGap) or 0.002)
+task.wait(tonumber(cfg.tokenGap) or 0.022)
 return true, got
 end
 
