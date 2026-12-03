@@ -117,6 +117,7 @@ fpsBoost = true,
 fpsHidePlayers = true,
 fpsHideTokens = true,
 fpsHideMarks = true,
+fpsHideEffects = true,
 farmOn = true,
 autoClaimHive = true,
 walkSpeed = 50,
@@ -280,15 +281,18 @@ FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
 local shuttingDown = false
 FHK.sessionTick = function()
-local now = os.time()
-local s = cfg.session
-local last = tonumber(s.alive) or 0
-if last > 0 and cfg.enabled then
-local dt = now - last
-if dt > 0 and dt <= FHK.SESSION_GRACE then s.secs = (tonumber(s.secs) or 0) + dt end
+cfg.session.alive = os.time()
 end
-s.alive = now
+-- session time: one second per real second while the session is on and you are inside Roblox. Loading screens count;
+-- when you are not in Roblox (no server) it does not.
+task.spawn(function()
+while not shuttingDown do
+task.wait(1)
+if cfg.enabled and game.JobId ~= "" then
+cfg.session.secs = (tonumber(cfg.session.secs) or 0) + 1
 end
+end
+end)
 local function saveCfg()
 if not FHK.canFile then return end
 FHK.sessionTick()
@@ -1467,17 +1471,55 @@ if isSproutClass(c) and sproutValid(c) then return c.Name end
 end
 return nil
 end
+-- sprout type from its colour (the documented visual colours). Common = "basic sprout". Anything that does not match is "sprout".
+local sproutColorSeen = setmetatable({}, { __mode = "k" })
+FHK.sproutLabel = function(d)
+local ps = {}
+if d:IsA("BasePart") then ps[1] = d end
+for _, x in ipairs(d:GetDescendants()) do if x:IsA("BasePart") then ps[#ps + 1] = x end end
+if #ps == 0 then return "sprout" end
+local h, s, v = ps[1].Color:ToHSV()
+-- colour changing (rainbow): the first colour sampled is compared with a later one, within 3s
+local now = os.clock()
+local rec = sproutColorSeen[d]
+if not rec then rec = { h = h, t = now, moved = false } sproutColorSeen[d] = rec end
+if not rec.moved and now - rec.t <= 3 then
+local dh = math.abs(h - rec.h)
+dh = math.min(dh, 1 - dh)
+if dh > 0.08 then rec.moved = true end
+end
+if rec.moved then return "sticker sprout" end
+-- festive: red and white together (stripes)
+local red, white = false, false
+for _, x in ipairs(ps) do
+local hx, sx, vx = x.Color:ToHSV()
+if (hx < 0.05 or hx > 0.95) and sx > 0.4 and vx > 0.4 then red = true end
+if sx < 0.15 and vx > 0.85 then white = true end
+end
+if red and white then return "festive sprout" end
+if v < 0.2 then return "debug sprout" end
+if ps[1].Transparency > 0.2 and (h > 0.8 or h < 0.02) and s > 0.2 then return "gummy sprout" end
+if s < 0.15 and v > 0.45 then return "rare sprout" end
+if h >= 0.08 and h < 0.17 and s > 0.4 and v > 0.5 then return "epic sprout" end
+if h >= 0.22 and h < 0.45 and s > 0.35 then
+if v > 0.85 and s > 0.5 then return "supreme sprout" end
+if v >= 0.35 then return "basic sprout" end
+end
+if h >= 0.45 and h < 0.52 and s > 0.35 then return "legendary sprout" end
+if h >= 0.52 and h < 0.72 and s > 0.35 and v > 0.7 then return "moon sprout" end
+return "sprout"
+end
 FHK.RLY_SPROUT_POS = function()
 for d in pairs(sproutSet) do
 if d:IsDescendantOf(workspace) and sproutValid(d) then
 local ok, cf = pcall(function() return d:GetPivot() end)
-if ok and cf then return cf.Position, d.Name end
+if ok and cf then return cf.Position, d.Name, d end
 end
 end
 for _, c in ipairs(sproutFolderChildren()) do
 if isSproutClass(c) and sproutValid(c) then
 local ok, cf = pcall(function() return c:GetPivot() end)
-if ok and cf then return cf.Position, c.Name end
+if ok and cf then return cf.Position, c.Name, c end
 end
 end
 return nil
@@ -2822,6 +2864,7 @@ local function startRun()
 runId = runId + 1
 local my = runId
 local function alive() return my == runId and cfg.enabled end
+F.hiveBusy = (cfg.autoClaimHive and not cfg.roleAlt) and true or false
 task.spawn(function()
 setStatus("Loading server...")
 prefetch()
@@ -2854,7 +2897,8 @@ end
 if cfg.followJob ~= "" then cfg.followJob, cfg.followAt = "", 0 saveCfg() end
 local checkSecs = math.max(1, tonumber(cfg.checkTime) or 5)
 if followed then checkSecs = math.max(checkSecs, 5) setStatus("In the alt's server, looking for the find") end
-local deadline = os.clock() + checkSecs
+-- nothing found on the first scan: hop at once. Only a followed alt server keeps its check time.
+local deadline = followed and (os.clock() + checkSecs) or os.clock()
 local badSeen = 0
 while alive() and not (r.vic or r.windy or r.spr or r.mondo or r.boss) and (os.clock() < deadline or (cfg.roleMain and not followed and not RLY.polled and RLY.ready() and os.clock() < deadline + 3)) do
 if cfg.roleMain and not followed and RLY.hasFind() then
@@ -2885,6 +2929,7 @@ hop()
 return
 end
 if cfg.autoClaimHive and not cfg.roleAlt and RLY.F and RLY.F.ensureHive then pcall(RLY.F.ensureHive, alive) end
+F.hiveBusy = false
 if not alive() then return end
 local stayStart = os.clock()
 local saw = { vic = false, windy = false, spr = false, mondo = false, boss = false }
@@ -3896,6 +3941,7 @@ if flat(pos, center) <= radius and math.abs(pos.Y - center.Y) <= (maxDy or 30) a
 local k = kindOf(p)
 local ri = k == "rare" and F.rareItemOf(p)
 local okTok = not F.isCollecting(p) and p.Transparency <= 0.5
+if okTok and F.touchedAt[p] and os.clock() - F.touchedAt[p] < 1 then okTok = false end
 -- a reward still falling from the sky is picked up once it is near the ground
 if okTok and (k == "rare" or k == "other") then
 F.fyCache = F.fyCache or setmetatable({}, { __mode = "k" })
@@ -3931,9 +3977,10 @@ return out
 end
 local function countToken() cfg.session.tokens = (cfg.session.tokens or 0) + 1 end
 -- stick to the token for a moment (it keeps moving) and fire the touch directly if the executor supports it
-function F.touchToken(p, abort, maxd, walk)
+function F.touchToken(p, abort, maxd, walk, quick)
 local t0 = os.clock()
 local y0 = p.Position.Y
+local fired = 0
 F.moving = (F.moving or 0) + 1
 local ok = pcall(function()
 while p.Parent and os.clock() - t0 < 0.7 do
@@ -3956,12 +4003,22 @@ hrp.CFrame = CFrame.new(tp.X, ty, tp.Z) * (hrp.CFrame - hrp.CFrame.Position)
 hrp.AssemblyLinearVelocity = Vector3.zero
 end
 if firetouchinterest then pcall(function() firetouchinterest(hrp, p, 0) firetouchinterest(hrp, p, 1) end) end
+fired = fired + 1
+-- quick mode: after two touch frames move on at once instead of waiting for the token to disappear
+if quick and fired >= 2 then break end
 RunService.Heartbeat:Wait()
 end
 end)
 F.moving = math.max(0, (F.moving or 1) - 1)
 setNoclip(false)
-return not p.Parent
+return (not p.Parent) or (quick and fired >= 2) or false
+end
+-- touch the token once and move on at once. It is only looked at again 1s later, if it is still there (see tokensNear)
+F.touchedAt = setmetatable({}, { __mode = "k" })
+function F.touchOnce(p)
+local _, hrp = parts()
+if hrp and firetouchinterest then pcall(function() firetouchinterest(hrp, p, 0) firetouchinterest(hrp, p, 1) end) end
+F.touchedAt[p] = os.clock()
 end
 F.fails = setmetatable({}, { __mode = "k" })
 function F.failBlock(p, secs, lim)
@@ -4020,7 +4077,9 @@ return false
 end
 -- drop / reward / rare tween: no waiting here, the next target starts right away (goTo itself yields a frame,
 -- so the touch still registers). A token that is somehow still there is skipped for 2s and retried later.
-if F.touchToken(p, abort) or F.isCollecting(p) then countToken() block(p, 30) return true end
+F.touchOnce(p)
+countToken()
+return true
 F.failBlock(p, 2, 4)
 return false
 end
@@ -4312,13 +4371,17 @@ end
 local function lootAround(center, secs, skipHT, dropsOnly)
 local untilT = os.clock() + secs
 local hardEnd = os.clock() + math.max(secs * 3, 60)
+local quietSince = os.clock()
 F.lootCenter, F.lootUntil, F.lootSkip = center, untilT, skipHT
 while on() and os.clock() < F.lootUntil and os.clock() < hardEnd do
 if interrupt() then return end
 local _, hrp = parts()
 if not hrp then return end
-setAct("Collecting loot", string.format("%ds left", math.max(0, math.ceil(F.lootUntil - os.clock()))))
+setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
 local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly)
+-- reward tokens are still around: keep going. None seen for 1.5s: the loot is done, stop now (secs is only the maximum)
+if tried then quietSince = os.clock() end
+if os.clock() - quietSince > 1.5 then F.lootUntil = 0 end
 if got then
 F.lootUntil = math.max(F.lootUntil, os.clock() + 4)
 elseif not tried then
@@ -4817,12 +4880,12 @@ local function sproutPhase()
 local fn = genv.__FH_sproutPos
 if not (cfg.hopSprouts and fn) then return false end
 if F.sproutBlock and os.clock() < F.sproutBlock then return false end
-local pos, name = fn()
+local pos, name, mdl = fn()
 if not pos then F.sprinkledAt = nil return false end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Sprouts"
-setAct("Sprout", tostring(name) .. " @ " .. FHK.nearestField(pos))
+setAct("Sprout", mdl and FHK.sproutLabel(mdl) or "sprout")
 local function gone() local p2 = fn() return p2 == nil end
 F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + (cfg.lootWait or 20), false
 local zone = zoneAt(pos)
@@ -4870,7 +4933,9 @@ local function lootPhase()
 if not (cfg.farmTokens and F.lootCenter and os.clock() < F.lootUntil) then return false end
 local _, hrp = parts()
 if not hrp then return false end
+F.fastRewards = true
 lootAround(F.lootCenter, math.max(F.lootUntil - os.clock(), 1), false, true)
+F.fastRewards = false
 return true
 end
 
@@ -5902,6 +5967,8 @@ end
 local function step()
 local _, hrp = parts()
 if not hrp then return end
+-- no bosses, sprouts or farming while the hive is still being claimed (that trip was wasted time)
+if F.hiveBusy then task.wait(0.25) return end
 if F.babyGrab(nil, nil, nil) then return end
 if sproutPhase() then return end
 local t = findTargetCached()
@@ -7982,6 +8049,7 @@ return
 end
 local me = lp.Character
 if me and top == me then return end
+if want("fpsHideEffects", only) and isEffect(d) then pcall(claim, d, "Enabled", false, "fpsHideEffects") end
 local tn = top.Name
 if tn == "Decorations" then
 if want("fpsDestroyDecor", only) then pcall(F2_decor, d) end
@@ -8044,10 +8112,12 @@ jobs[k], only[k] = running[k], true
 end
 task.spawn(function()
 if only.fpsBoost then boostWorld() end
-for i, d in ipairs(workspace:GetDescendants()) do
+local t0 = os.clock()
+for _, d in ipairs(workspace:GetDescendants()) do
 dispatch(d, only)
-if i % 1500 == 0 then
+if os.clock() - t0 > 0.006 then
 task.wait()
+t0 = os.clock()
 if not alive then return end
 for k, j in pairs(jobs) do
 if not cfg[k] or running[k] ~= j then only[k], jobs[k] = nil, nil end
@@ -8137,7 +8207,7 @@ f:Destroy()
 end)
 end
 end
-local cFps = card(pSet, "FPS Booster")
+local cFps = card(pSet, "FPS booster")
 local list = {
 { "Hide bees", "fpsHideBees" },
 { "Destroy textures", "fpsDestroyTextures" },
@@ -8146,6 +8216,7 @@ local list = {
 { "Hide players", "fpsHidePlayers" },
 { "Hide tokens", "fpsHideTokens" },
 { "Hide marks", "fpsHideMarks" },
+{ "Anti lag", "fpsHideEffects" },
 }
 for _, item in ipairs(list) do
 local key = item[2]
