@@ -6287,12 +6287,38 @@ squarePink = 869965287799348, dropPill = 92607940302448, chevron = 1386329394112
 U.WHITE = Color3.fromRGB(255, 255, 255)
 U.IDLE = Color3.fromRGB(226, 232, 242)
 U.HOVER = Color3.fromRGB(214, 220, 232)
-function U.asset(key) return U.ASSET_URL .. tostring(U.ASSETS[key]) end
+U.resolved = {}
+function U.asset(key)
+return U.resolved[key] or (U.ASSET_URL .. tostring(U.ASSETS[key]))
+end
+-- If an ID is a Decal (not an Image), swap in the real image id it points to.
+function U.applyResolved()
+local root = U.root
+if not root then return end
+local map = {}
+for key, tex in pairs(U.resolved) do map[U.ASSET_URL .. tostring(U.ASSETS[key])] = tex end
+for _, d in ipairs(root:GetDescendants()) do
+if d:IsA("ImageLabel") or d:IsA("ImageButton") then
+local t = map[d.Image]
+if t then d.Image = t end
+end
+end
+end
+for key, id in pairs(U.ASSETS) do
 task.spawn(function()
-local list = {}
-for k in pairs(U.ASSETS) do list[#list + 1] = U.asset(k) end
-pcall(function() game:GetService("ContentProvider"):PreloadAsync(list) end)
+local ok, res = pcall(function() return game:GetObjects("rbxassetid://" .. tostring(id)) end)
+if not (ok and type(res) == "table") then return end
+local inst, tex = res[1], nil
+if inst then
+if inst:IsA("Decal") or inst:IsA("Texture") then tex = inst.Texture
+elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then tex = inst.Image end
+end
+if tex and tex ~= "" then
+U.resolved[key] = tex
+U.applyResolved()
+end
 end)
+end
 U.native = {}
 function U.nativeSize(key)
 if U.native[key] ~= nil then return U.native[key] or nil end
@@ -6306,6 +6332,7 @@ U.native[key] = (ok and res) or false
 return U.native[key] or nil
 end
 function U.autoSlice(img, key)
+if true then return end -- disabled: the editable-image probe made loading slow
 task.spawn(function()
 local sz = U.nativeSize(key)
 if not sz or not img.Parent then return end
@@ -6451,6 +6478,8 @@ local gui = new("ScreenGui", {
 Name = "LunarHop_UI_x7q", ResetOnSpawn = false, DisplayOrder = 1, IgnoreGuiInset = false,
 ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, guiParent)
+U.root = gui
+U.applyResolved()
 
 do
 local GuiSvc = game:GetService("GuiService")
