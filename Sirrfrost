@@ -2871,7 +2871,7 @@ local function startRun()
 runId = runId + 1
 local my = runId
 local function alive() return my == runId and cfg.enabled end
-F.hiveBusy = (cfg.autoClaimHive and not cfg.roleAlt) and true or false
+RLY.F.hiveBusy = (cfg.autoClaimHive and not cfg.roleAlt) and true or false
 task.spawn(function()
 setStatus("Loading server...")
 prefetch()
@@ -2936,7 +2936,7 @@ hop()
 return
 end
 if cfg.autoClaimHive and not cfg.roleAlt and RLY.F and RLY.F.ensureHive then pcall(RLY.F.ensureHive, alive) end
-F.hiveBusy = false
+RLY.F.hiveBusy = false
 if not alive() then return end
 local stayStart = os.clock()
 local saw = { vic = false, windy = false, spr = false, mondo = false, boss = false }
