@@ -110,12 +110,12 @@ maxPing = 0,
 maxStay = 900,
 hideKey = "RightShift",
 bgSnow = true,
-fpsHideBees = true,
+fpsHideBees = false,
 fpsDestroyTextures = false,
-fpsDestroyDecor = true,
-fpsBoost = true,
-fpsHidePlayers = true,
-fpsHideTokens = true,
+fpsDestroyDecor = false,
+fpsBoost = false,
+fpsHidePlayers = false,
+fpsHideTokens = false,
 fpsHideMarks = true,
 fpsHideEffects = true,
 farmOn = true,
@@ -4956,6 +4956,19 @@ end
 if F.excursion then belowAt = nil return end
 local _, hrp = parts()
 if not hrp then return end
+-- re-read the height setting every frame so changing "Studs above Coco head" mid-fight takes effect
+local gapNow = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
+local tgtY = crabTopY(m, heads) + gapNow - 0.5
+local dy = tgtY - plat.Position.Y
+if math.abs(dy) > 0.05 then
+local pp = plat.Position
+local onPlat = math.abs(hrp.Position.X - pp.X) <= SIZE / 2 + 2 and math.abs(hrp.Position.Z - pp.Z) <= SIZE / 2 + 2
+plat.CFrame = CFrame.new(pp.X, tgtY, pp.Z)
+if onPlat then
+hrp.CFrame = hrp.CFrame + Vector3.new(0, dy, 0)
+hrp.AssemblyLinearVelocity = Vector3.zero
+end
+end
 local c = plat.Position
 local rr = rootOf(m)
 
@@ -5498,6 +5511,21 @@ F.dbg.beeAttrs = table.concat(names, ", ")
 end
 return ready
 end
+function F.beesNearby()
+local _, hrp = parts()
+local folder = workspace:FindFirstChild("Bees")
+if not (hrp and folder) then F.dbg.beeOwned = 0 return false end
+local owned, near = 0, 0
+for _, b in ipairs(folder:GetChildren()) do
+if isMyBee(b) then
+owned = owned + 1
+local pos = b:IsA("BasePart") and b.Position or (b:IsA("Model") and b:GetPivot().Position)
+if pos and flat(pos, hrp.Position) <= 20 then near = near + 1 end
+end
+end
+F.dbg.beeOwned = owned
+return near > 0
+end
 F.cocoHaz, F.cocoMarks, F.cocoScanAt = {}, {}, 0
 F.dbg = F.dbg or {}
 F.gen = F.gen or 0
@@ -5509,8 +5537,7 @@ local hum = c and c:FindFirstChildOfClass("Humanoid")
 if hum then
 hum.Died:Wait()
 F.gen = F.gen + 1
-F.dodging, F.lock, F.dbg.recover = false, nil, "died, cancelling combat/dodge, waiting for bees"
-F.waitBees = true
+F.dodging, F.lock, F.dbg.recover = false, nil, "died, cancelling combat/dodge"
 end
 task.wait(0.5)
 end
@@ -5613,7 +5640,8 @@ task.wait(0.2)
 end
 -- tokens on the ground under the crab (or below its body) can't be reached safely: skip them
 local function underCrab(p, r)
-return flat(p, r.Position) < 12 or p.Y < r.Position.Y - 4
+-- only tokens at or below the crab's body count as under it; anything at platform height is reachable
+return flat(p, r.Position) < 8 and p.Y < r.Position.Y + 2
 end
 local function combat(t)
 local m = t.m
@@ -5766,6 +5794,7 @@ local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(r.Position, isCoco and 150 or 60, true, isCoco and 150 or 50)) do
 local okTk = true
 if isCoco and underCrab(tk.pos, r) then okTk = false end
+if isCoco and tk.kind == "ability" then F.dbg.abilityCands = (F.dbg.abilityCands or 0) + (okTk and 1 or 0) end
 if isCoco or isTunnel then
 if isCoco then
 local abilityOk = false
@@ -6395,9 +6424,6 @@ end
 local function tunnelPhase()
 if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
 if not cfg.killTunnel then return false end
-if F.waitBees then
-if F.beesReady() then F.waitBees = false else setAct("Waiting for bees", F.dbg.bees or "checking bees") task.wait(0.5) return true end
-end
 local b = tunnelDef()
 if F.tunnelDeathAt and b and not BOSS.alive(b) then F.tunnelDeathAt = nil end
 if not b or (BOSS.alive(b) and not F.tunnelDeathAt) then F.tb = nil F.attempt.tunnel = os.clock() return false end
@@ -6482,9 +6508,6 @@ end
 
 function F.coconutPhase()
 if not cfg.killCoco then return false end
-if F.waitBees then
-if F.beesReady() then F.waitBees = false else setAct("Waiting for bees", F.dbg.bees or "checking bees") task.wait(0.5) return true end
-end
 local b
 for _, x in ipairs(BOSS.LIST) do if x.key == "coco" then b = x end end
 if not b or BOSS.alive(b) then F.cc = nil F.attempt.coco = os.clock() return false end
@@ -6531,8 +6554,15 @@ cc.stage, cc.at = 1, os.clock()
 end
 elseif cc.stage == 1 then
 local left = math.max(0, (tonumber(cfg.gatherWait) or 8) - (os.clock() - cc.at))
-setAct("Coconut Crab", string.format("waiting for bees to gather (%ds)", math.ceil(left)))
-if left <= 0 then cc.stage, F.cocoDoneAt = 2, os.clock() else task.wait(0.25) end
+local near = F.beesNearby()
+if near then
+cc.stage, F.cocoDoneAt = 2, os.clock()
+elseif (F.dbg.beeOwned or 0) == 0 and left <= 0 then
+cc.stage, F.cocoDoneAt = 2, os.clock()
+else
+setAct("Coconut Crab", near and "bees here" or ((F.dbg.beeOwned or 0) > 0 and "waiting for my bees to get within 20 studs" or string.format("no bees detected, timer %ds", math.ceil(left))))
+task.wait(0.25)
+end
 elseif cc.stage == 2 then
 
 local cf = F.fieldPos("coconut")
@@ -9171,9 +9201,25 @@ end
 task.spawn(function()
 if only.fpsBoost then boostWorld() end
 local t0 = os.clock()
-for _, d in ipairs(workspace:GetDescendants()) do
+local scoped = { fpsHideMarks = "Particles", fpsHideBees = "Bees", fpsHideTokens = "Collectibles" }
+local roots, allScoped = {}, true
+for k in pairs(only) do
+if scoped[k] then
+local f = workspace:FindFirstChild(scoped[k])
+if f then roots[#roots + 1] = f end
+else
+allScoped = false
+end
+end
+if allScoped and #roots > 0 then else roots = { workspace } end
+local budget = 0.012
+local list = {}
+for _, root in ipairs(roots) do
+for _, d in ipairs(root:GetDescendants()) do list[#list + 1] = d end
+end
+for _, d in ipairs(list) do
 dispatch(d, only)
-if os.clock() - t0 > 0.006 then
+if os.clock() - t0 > budget then
 task.wait()
 t0 = os.clock()
 if not alive then return end
@@ -9265,6 +9311,7 @@ f:Destroy()
 end)
 end
 end
+saveCfg()
 local cFps = card(pSet, "FPS booster")
 local list = {
 { "Hide bees", "fpsHideBees" },
