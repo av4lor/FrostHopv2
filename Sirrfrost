@@ -3009,7 +3009,8 @@ if cfg.followJob ~= "" then cfg.followJob, cfg.followAt = "", 0 saveCfg() end
 local checkSecs = math.max(1, tonumber(cfg.checkTime) or 5)
 if followed then checkSecs = math.max(checkSecs, 5) setStatus("In the alt's server, looking for the find") end
 
-local deadline = followed and (os.clock() + checkSecs) or os.clock()
+local arriveAt = os.clock()
+local deadline = followed and (os.clock() + checkSecs) or (os.clock() + 1.2)
 local badSeen = 0
 while alive() and not (r.vic or r.windy or r.spr or r.mondo or r.boss) and os.clock() < deadline do
 if cfg.roleMain and not followed and RLY.hasFind() then
@@ -3030,8 +3031,9 @@ else
 badSeen = 0
 end
 setStatus("Checking server (" .. math.ceil(deadline - os.clock()) .. "s)")
-task.wait(cfg.roleMain and 0.2 or 0.5)
+task.wait(followed and (cfg.roleMain and 0.2 or 0.5) or 0.1)
 r = scan()
+if not followed and os.clock() - arriveAt >= 0.5 and game:IsLoaded() then break end
 end
 if not alive() then return end
 if not (r.vic or r.windy or r.spr or r.mondo or r.boss) then
@@ -3195,6 +3197,7 @@ if sprRewardAt then remain = sprRewardAt + 3 - now else remain = goneAt.spr + 5 
 if now - goneAt.spr > 60 then remain = 0 end
 elseif (saw.spr or saw.mondo or saw.boss) and not (saw.vic or saw.windy) then
 local quietAt = math.max(RLY.F.lastTokenAt or 0, lastGone + 2)
+if now - lastGone < 60 and RLY.F.rewardUp and RLY.F.rewardUp(RLY.F.lootCenter) then quietAt = now end
 remain = math.max(remain, quietAt + 2 - now, (RLY.F.lootUntil or 0) - now)
 end
 if RLY.F and lastGone > 0 then RLY.F.lockAbility(math.max(remain, 0) + 1) end
@@ -4226,7 +4229,7 @@ local protected = isRare or isOther or tok.kind == "babylove"
 if not protected and F.abilityLocked() then return false end
 
 
-local walkIt = not (isRare or tok.kind == "babylove" or F.fastRewards or (tok.kind == "damage" and F.platform ~= nil))
+local walkIt = not (isRare or isOther or tok.kind == "babylove" or F.fastRewards or (tok.kind == "damage" and F.platform ~= nil))
 local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -4267,13 +4270,29 @@ local function touchAt(kind)
 local _, h = parts()
 if h and firetouchinterest then pcall(firetouchinterest, h, p, kind) end
 end
+if tok.rare ~= nil and F.rankOf(tok) <= 20 then
+touchAt(0)
+local tw = os.clock()
+local got = false
+for step = 1, 8 do
+while os.clock() - tw < step * 0.02 do RunService.Heartbeat:Wait() end
+if not p.Parent or F.isCollecting(p) then got = true break end
+touchAt(0)
+end
+touchAt(1)
+if not got and p.Parent and not F.isCollecting(p) then
+block(p, 1.5)
+return false
+end
+else
 touchAt(0)
 task.wait()
 touchAt(0)
 task.wait()
 touchAt(1)
+end
 F.touchedAt[p] = os.clock()
-if F.sprFast then
+if F.sprFast and not (tok.rare ~= nil and F.rankOf(tok) <= 20) then
 task.wait(0.05)
 if p.Parent and not F.isCollecting(p) then
 pcall(F.touchToken, p, ab, 10, false, true)
@@ -4305,6 +4324,8 @@ local fs = F.firstSeen[tk.part] or os.clock()
 return rank * 1e8 + fs
 end
 F.TOKEN_LIFE = 3
+F.AGE_W = 100
+F.TOP_WAIT = 0.05
 F.NEW_AGE = 0.3
 F.LATE_MARGIN = 0.5
 function F.rankOf(tk)
@@ -4313,9 +4334,40 @@ if ri then return F.REWARD_RANK[ri[1]] or 99 end
 if tk.rare then return 99 end
 return 100
 end
-local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly, lootMode)
+function F.topRare()
+local _, hrp = parts()
+if not hrp then return nil end
+local best, bd = nil, 1e18
+for _, tk in ipairs(tokensNear(hrp.Position, 600, false, 200)) do
+if tk.rare then
+local rk = F.rankOf(tk)
+if rk <= 20 then
+local sc = rk * 1e6 + (tk.pos - hrp.Position).Magnitude
+if sc < bd then best, bd = tk, sc end
+end
+end
+end
+return best
+end
+function F.hasTopRare()
+local now = os.clock()
+if now - (F.topAt or 0) < 0.1 then return F.topHas end
+F.topAt = now
+F.topHas = F.topRare() ~= nil
+return F.topHas
+end
+local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly, lootMode, allowTop)
 local _, hrp = parts()
 if not hrp then return false, false end
+if allowTop then
+local top = F.topRare()
+if top then
+F.tok = top
+local got = collect(top, abort)
+F.tok = nil
+return true, got
+end
+end
 local best, bd = nil, 1e18
 local bestB, bdB = nil, 1e18
 local now = os.clock()
@@ -4327,8 +4379,9 @@ if rank <= 20 then
 local sc = rank * 1e8 + fs
 if sc < bd then best, bd = tk, sc end
 else
-local fsB = (fs > 0) and fs or os.clock()
-if fsB < bdB then bestB, bdB = tk, fsB end
+local ageB = (fs > 0) and (os.clock() - fs) or 0
+local scB = (tk.pos - hrp.Position).Magnitude - F.AGE_W * ageB
+if scB < bdB then bestB, bdB = tk, scB end
 end
 else
 local sc = F.rewardScore(tk)
@@ -4338,7 +4391,11 @@ end
 local t = best or bestB
 F.tok = t
 if not t then return false, false end
-local got = collect(t, abort)
+local abortT = abort
+if allowTop and t == bestB then
+abortT = function() return (abort and abort()) or F.hasTopRare() end
+end
+local got = collect(t, abortT)
 F.tok = nil
 task.wait(tonumber(cfg.tokenGap) or 0.022)
 return true, got
@@ -4600,14 +4657,16 @@ if interrupt() then return end
 local _, hrp = parts()
 if not hrp then return end
 setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
-local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly, true)
+local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly, true, true)
 
-if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true end
+if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true
+elseif F.rewardUp(center) then quietSince = os.clock() end
 local quietLimit = F.sprLooting and (gotAny and 3 or 5) or 2
 if os.clock() - quietSince > quietLimit then F.lootUntil = 0 end
 if not tried then
 if not F.abilityLocked() and flat(hrp.Position, center) > 40 then
 goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
+quietSince = os.clock()
 else
 task.wait(0.1)
 end
@@ -5171,7 +5230,7 @@ else task.wait(0.3) end
 return true
 end
 F.fastRewards, F.sprFast = true, true
-local okSw, swRes = pcall(sweep, pos, 60, true, gone, 30, false, true)
+local okSw, swRes = pcall(sweep, pos, 60, true, gone, 30, false, true, true)
 F.fastRewards, F.sprFast = false, false
 if not okSw then error(swRes, 0) end
 if swRes then return true end
@@ -5957,15 +6016,23 @@ local sc = rk * 1e6 + d
 if sc < bd then best, bd = tk, sc end
 else
 local fs = F.firstSeen[tk.part] or 0
-local fsB = (fs > 0) and fs or os.clock()
-if fsB < bdB then bestB, bdB = tk, fsB end
+local ageB = (fs > 0) and (os.clock() - fs) or 0
+local scB = (tk.pos - hrp.Position).Magnitude - F.AGE_W * ageB
+if scB < bdB then bestB, bdB = tk, scB end
 end
+elseif tk.other then
+local fs = F.firstSeen[tk.part] or 0
+local ageB = (fs > 0) and (os.clock() - fs) or 0
+local scB = (tk.pos - hrp.Position).Magnitude - F.AGE_W * ageB
+if scB < bdB then bestB, bdB = tk, scB end
 end
 end
 best = best or bestB
 if not best then break end
-setAct("Rare drop", tostring(best.rare))
-collect(best, interrupt)
+setAct("Rare drop", tostring(best.rare or "item"))
+local abR = interrupt
+if best == bestB then abR = function() return interrupt() or F.hasTopRare() end end
+collect(best, abR)
 did = true
 end
 return did
@@ -6298,7 +6365,7 @@ if lootPhase() then return end
 if F.mondoPhase() then return end
 setAct("Idle", "")
 if cfg.farmTokens then
-if sweep(hrp.Position, 90, false, nil) then return end
+if sweep(hrp.Position, 90, false, nil, nil, nil, nil, true) then return end
 end
 task.wait(0.25)
 end
