@@ -3424,7 +3424,7 @@ if hrp and ncChar == c then
 local ok, free = pcall(F.unstick, hrp)
 if ok and not free then
 ncFail = ncFail + 1
-if ncFail >= 8 and F.lastSafe then
+if ncFail >= 8 and F.lastSafe and not (F.platform and F.platform.Parent) then
 hrp.CFrame = CFrame.new(F.lastSafe + Vector3.new(0, 5, 0))
 hrp.AssemblyLinearVelocity = Vector3.zero
 ncFail = 0
@@ -4972,7 +4972,9 @@ end
 local c = plat.Position
 local rr = rootOf(m)
 
-if rr and os.clock() - lastMove > 2 and Vector3.new(rr.Position.X - c.X, 0, rr.Position.Z - c.Z).Magnitude > SIZE * 0.35 then
+local fieldC = F.fieldPos("coconut")
+local followOk = not fieldC or flat(rr and rr.Position or c, fieldC) <= 55
+if rr and followOk and os.clock() - lastMove > 2 and Vector3.new(rr.Position.X - c.X, 0, rr.Position.Z - c.Z).Magnitude > SIZE * 0.35 then
 lastMove = os.clock()
 local nc = Vector3.new(rr.Position.X, c.Y, rr.Position.Z)
 local rel = hrp.Position - c
@@ -5674,7 +5676,7 @@ if cfp and h0 and flat(h0.Position, cfp) > 8 then
 goTo(groundBelow(cfp + Vector3.new(0, 4, 0)), 3, function() return monsterDead(m) end, nil, "tween")
 end
 local t0 = spawnAt
-while on() and not monsterDead(m) and os.clock() - t0 < 1.5 do
+while on() and not monsterDead(m) and os.clock() - t0 < 2.5 do
 setAct("Coconut Crab", "crab spawned, waiting in the field middle")
 task.wait(0.25)
 end
@@ -5802,7 +5804,7 @@ local abilityOk = false
 if tk.kind == "ability" then
 -- only ability tokens within 2 studs of my height and a 15 stud box around me (left/right/forward/back)
 local rel = hrp.CFrame:PointToObjectSpace(tk.pos)
-abilityOk = math.abs(tk.pos.Y - hrp.Position.Y) <= 2 and math.abs(rel.X) <= 15 and math.abs(rel.Z) <= 15
+abilityOk = math.abs(tk.pos.Y - hrp.Position.Y) <= 4 and math.abs(rel.X) <= 25 and math.abs(rel.Z) <= 25
 and zoneAt(tk.pos) ~= nil and zoneAt(tk.pos) == zoneAt(r.Position)
 end
 okTk = tk.kind == "rare" or abilityOk
