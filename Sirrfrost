@@ -3476,7 +3476,7 @@ if not hrp0 then return "aborted" end
 local d0 = flat(hrp0.Position, pos)
 local speed = math.clamp(tonumber(cfg.tweenSpeed) or 12, 1, 40) * 5
 
-if fast then speed = type(fast) == "number" and fast or math.clamp(tonumber(cfg.lootTweenSpeed) or 200, 30, 200) end
+if fast then speed = type(fast) == "number" and fast or (fast == "scale" and F.TOP_SPEED) or math.clamp(tonumber(cfg.lootTweenSpeed) or 200, 30, 200) end
 local limit = os.clock() + math.max(6, d0 / speed * 1.8 + d0 / 12 + 4)
 local mark, markT, stuck = hrp0.Position, os.clock(), 0
 local targetZone = zoneAt(pos)
@@ -3496,6 +3496,7 @@ lowY = math.min(lowY or tp.Y, tp.Y)
 pos = Vector3.new(tp.X, lowY, tp.Z)
 end
 local d = flat(hrp.Position, pos)
+if fast == "scale" then speed = F.scaleSpeed(d) end
 if d <= stop and math.abs(hrp.Position.Y - pos.Y) < 14 then return "ok" end
 if os.clock() > limit then return "stuck" end
 
@@ -4142,7 +4143,6 @@ local pos = p.Position
 if flat(pos, center) <= radius and math.abs(pos.Y - center.Y) <= (maxDy or 30) and mine(p) then
 local k = kindOf(p)
 local unkReward = false
-if noAb and k == "ability" and not F.texBusy(p) then k, unkReward = "other", true end
 local ri = k == "rare" and F.rareItemOf(p)
 local okTok = not F.isCollecting(p) and p.Transparency <= 0.5
 if okTok and F.touchedAt[p] and os.clock() - F.touchedAt[p] < 1 then okTok = false end
@@ -4229,28 +4229,21 @@ end
 function F.centerTouch(p, abort)
 local _, hrp = parts()
 if not hrp or not p.Parent then return end
-local c = p.Position
-local d = Vector3.new(hrp.Position.X - c.X, 0, hrp.Position.Z - c.Z)
-d = d.Magnitude > 0.1 and d.Unit or Vector3.new(1, 0, 0)
 local rot = hrp.CFrame - hrp.CFrame.Position
 setNoclip(true)
 pcall(function()
-for _ = 1, 3 do
+-- one clean hit: land dead centre on the token, touch, and stay there (no stepping off and back)
+for _ = 1, 2 do
 if not p.Parent or F.isCollecting(p) or (abort and abort()) then break end
 local _, h = parts()
 if not h then break end
--- in: dead centre of the token
 h.CFrame = CFrame.new(p.Position) * rot
 h.AssemblyLinearVelocity = Vector3.zero
 if firetouchinterest then pcall(function() firetouchinterest(h, p, 0) end) end
 RunService.Heartbeat:Wait()
-if not p.Parent then break end
--- out: step off it so the touch ends and can start again
-h.CFrame = CFrame.new(p.Position + d * 6) * rot
-h.AssemblyLinearVelocity = Vector3.zero
-if firetouchinterest then pcall(function() firetouchinterest(h, p, 1) end) end
-RunService.Heartbeat:Wait()
 end
+local _, h = parts()
+if h and p.Parent and firetouchinterest then pcall(function() firetouchinterest(h, p, 1) end) end
 end)
 setNoclip(false)
 end
@@ -4267,8 +4260,14 @@ block(p, F.fails[p] >= lim and 600 or secs)
 end
 F.ROUTE_WIDTH = 30
 F.ROUTE_MAX = 10
-F.ROUTE_SPEED = 235
-F.TOP_SPEED = 325
+F.ROUTE_SPEED = 200
+F.TOP_SPEED = 200
+F.MIN_SPEED = 125
+-- rank 21+: every 5 studs closer = 5 slower (min 125), every 5 studs farther = 5 faster (max 200)
+function F.scaleSpeed(dist)
+return math.clamp(F.MIN_SPEED + math.floor(dist / 5) * 5, F.MIN_SPEED, F.TOP_SPEED)
+end
+F.RARE_SPEED = 300 -- rank 1-20: straight fast tween, no route
 F.ROUTE_DWELL = 4
 -- tokens that sit near the straight line between me and the target, nearest first
 function F.routeWaypoints(tok)
@@ -4280,8 +4279,9 @@ local len = ab.Magnitude
 if len < 6 then return {} end
 local dir = ab.Unit
 local out = {}
-for _, t in ipairs(tokensNear((a + b) / 2, len / 2 + F.ROUTE_WIDTH, false, 40)) do
-if t.part ~= tok.part then
+local looting = F.inLoot or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0)) or F.sprLooting or F.abilityLocked()
+for _, t in ipairs(tokensNear((a + b) / 2, len / 2 + F.ROUTE_WIDTH, false, 40, nil, looting)) do
+if t.part ~= tok.part and not (looting and (t.kind == "ability" or t.kind == "damage")) then
 local rel = Vector3.new(t.pos.X - a.X, 0, t.pos.Z - a.Z)
 local along = rel:Dot(dir)
 local side = (rel - dir * along).Magnitude
@@ -4299,7 +4299,7 @@ function F.routeFly(tok, abort)
 local pts = {}
 for _, e in ipairs(F.routeWaypoints(tok)) do pts[#pts + 1] = e.part end
 pts[#pts + 1] = tok.part
-local speed = F.ROUTE_SPEED
+local speed = F.TOP_SPEED
 local result = "ok"
 F.moving = (F.moving or 0) + 1
 setNoclip(true)
@@ -4328,6 +4328,7 @@ local cur = hrp.Position
 local delta = goal - cur
 local dist = delta.Magnitude
 local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+speed = F.scaleSpeed(dist)
 local step = speed * dt
 local rot = hrp.CFrame - hrp.CFrame.Position
 if dist <= math.max(step, 1.5) then
@@ -4377,7 +4378,7 @@ if not protected and F.abilityLocked() then return false end
 
 
 local walkIt = false
-local tweenSpd = F.TOP_SPEED
+local tweenSpd = (F.rankOf(tok) <= 20) and F.RARE_SPEED or "scale"
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
 local function halt()
