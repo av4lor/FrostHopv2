@@ -4077,7 +4077,7 @@ local _, r, hum = parts()
 if r and hum and not F.dodging then hum:MoveTo(r.Position) end
 end
 if walkIt then F.walkOverride = isOther and F.OTHER_WALK or nil end
-local okg, res = pcall(goTo, tok.pos, walkIt and 2 or 1.2, ab, fastArg, walkIt and "walk" or nil, p)
+local okg, res = pcall(goTo, walkIt and tok.pos or p.Position, walkIt and 2 or 1.2, ab, fastArg, walkIt and "walk" or nil, p)
 F.walkOverride = nil
 if not okg then error(res, 0) end
 if not p.Parent then countToken() return true end
@@ -4105,7 +4105,16 @@ return false
 end
 
 
-F.touchOnce(p)
+local function touchAt(kind)
+local _, h = parts()
+if h and firetouchinterest then pcall(firetouchinterest, h, p, kind) end
+end
+touchAt(0)
+task.wait()
+touchAt(0)
+task.wait()
+touchAt(1)
+F.touchedAt[p] = os.clock()
 countToken()
 return true
 end
