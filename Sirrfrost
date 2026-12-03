@@ -3864,6 +3864,18 @@ if c:IsA("Model") then return c.PrimaryPart or c:FindFirstChildWhichIsA("BasePar
 return nil
 end
 F.firstSeen = setmetatable({}, { __mode = "k" })
+F.texReg = {}
+function F.texBusy(p)
+local id = string.match(texOf(p), "%d%d%d%d%d+")
+if not id then return true end
+local reg = F.texReg[id]
+if not reg then return false end
+local now, n = os.clock(), 0
+for q, t in pairs(reg) do
+if q.Parent and now - t < 20 then n = n + 1 end
+end
+return n >= 5
+end
 
 
 F.lockUntil = 0
@@ -3908,6 +3920,14 @@ if not folder then return end
 for _, c in ipairs(folder:GetChildren()) do
 local p = tokenPart(c)
 if p then
+do
+local tid = string.match(texOf(p), "%d%d%d%d%d+")
+if tid then
+local reg = F.texReg[tid]
+if not reg then reg = setmetatable({}, { __mode = "k" }) F.texReg[tid] = reg end
+if not reg[p] then reg[p] = F.firstSeen[p] or now end
+end
+end
 if not F.firstSeen[p] then
 F.firstSeen[p] = now
 elseif now - F.firstSeen[p] > 0.2 and F.isBannedToken then
@@ -3923,6 +3943,20 @@ end
 end)
 end
 end
+end)
+
+task.spawn(function()
+local folder = workspace:WaitForChild("Collectibles", 30)
+if not folder or shuttingDown then return end
+local t0 = os.clock()
+for _, c in ipairs(folder:GetChildren()) do
+local p = tokenPart(c)
+if p and not F.firstSeen[p] then F.firstSeen[p] = t0 - 1.5 end
+end
+F.colConn = folder.ChildAdded:Connect(function(c)
+local p = tokenPart(c)
+if p and not F.firstSeen[p] then F.firstSeen[p] = os.clock() end
+end)
 end)
 
 
@@ -4081,6 +4115,8 @@ if p and p.Parent and not blockedNow(p) and not F.isBannedToken(p) then
 local pos = p.Position
 if flat(pos, center) <= radius and math.abs(pos.Y - center.Y) <= (maxDy or 30) and mine(p) then
 local k = kindOf(p)
+local unkReward = false
+if noAb and k == "ability" and not F.texBusy(p) then k, unkReward = "other", true end
 local ri = k == "rare" and F.rareItemOf(p)
 local okTok = not F.isCollecting(p) and p.Transparency <= 0.5
 if okTok and F.touchedAt[p] and os.clock() - F.touchedAt[p] < 1 then okTok = false end
@@ -4231,21 +4267,11 @@ local function touchAt(kind)
 local _, h = parts()
 if h and firetouchinterest then pcall(firetouchinterest, h, p, kind) end
 end
-if isDropTok or isOther then
-touchAt(0)
-touchAt(1)
-RunService.Heartbeat:Wait()
-if p.Parent and not F.isCollecting(p) then
-touchAt(0)
-touchAt(1)
-end
-else
 touchAt(0)
 task.wait()
 touchAt(0)
 task.wait()
 touchAt(1)
-end
 F.touchedAt[p] = os.clock()
 if F.sprFast then
 task.wait(0.05)
@@ -4278,7 +4304,7 @@ elseif tk.rare then rank = 99 end
 local fs = F.firstSeen[tk.part] or os.clock()
 return rank * 1e8 + fs
 end
-F.TOKEN_LIFE = nil
+F.TOKEN_LIFE = 3
 F.NEW_AGE = 0.3
 F.LATE_MARGIN = 0.5
 function F.rankOf(tk)
@@ -4301,8 +4327,8 @@ if rank <= 20 then
 local sc = rank * 1e8 + fs
 if sc < bd then best, bd = tk, sc end
 else
-local age = (fs > 0) and (now - fs) or math.huge
-if age >= F.NEW_AGE and (not F.TOKEN_LIFE or age <= F.TOKEN_LIFE - F.LATE_MARGIN) and fs < bdB then bestB, bdB = tk, fs end
+local fsB = (fs > 0) and fs or os.clock()
+if fsB < bdB then bestB, bdB = tk, fsB end
 end
 else
 local sc = F.rewardScore(tk)
@@ -4840,6 +4866,7 @@ end
 
 function F.babyGrab(center, abort, plat)
 if not cfg.babyLove or hopping then return false end
+if not center and not F.lock then return false end
 if F.tb and (F.tb.baby or (F.tb.stage or 0) >= 2) then return false end
 local _, hrp = parts()
 if not hrp then return false end
@@ -5122,7 +5149,8 @@ if mdl ~= lock then F.sprLock = mdl end
 local _, hrp = parts()
 if not hrp then return false end
 F.mode = "Sprouts"
-setAct("Sprout", mdl and FHK.sproutLabel(mdl) or "sprout")
+local okL, lbl = pcall(FHK.sproutLabel, mdl)
+setAct("Sprout", (mdl and okL and lbl) or "sprout")
 local function gone() return fn(mdl, true) == nil end
 F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + 60, false
 local zone = zoneAt(pos)
@@ -5565,6 +5593,7 @@ F.hiveNote = F.hiveNote == "no free hive yet, waiting" and "no free hive" or "co
 return false
 end
 function F.cleanup()
+if F.colConn then pcall(function() F.colConn:Disconnect() end) F.colConn = nil end
 if F.ncConn then pcall(function() F.ncConn:Disconnect() end) F.ncConn = nil end
 pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
 if F.walkConn then pcall(function() F.walkConn:Disconnect() end) F.walkConn = nil end
@@ -5916,15 +5945,24 @@ for _ = 1, 40 do
 if not on() or F.pause or interrupt() then break end
 local _, hrp = parts()
 if not hrp then break end
-local best, bd
+local best, bd = nil, 1e18
+local bestB, bdB = nil, 1e18
+local nowR = os.clock()
 for _, tk in ipairs(tokensNear(hrp.Position, 600, false, 200)) do
-local riK = F.rareItemOf(tk.part)
-local rkK = riK and F.REWARD_RANK[riK[1]]
-if tk.rare and rkK and rkK <= 20 then
+if tk.rare then
+local rk = F.rankOf(tk)
 local d = (tk.pos - hrp.Position).Magnitude
-if not best or d < bd then best, bd = tk, d end
+if rk <= 20 then
+local sc = rk * 1e6 + d
+if sc < bd then best, bd = tk, sc end
+else
+local fs = F.firstSeen[tk.part] or 0
+local fsB = (fs > 0) and fs or os.clock()
+if fsB < bdB then bestB, bdB = tk, fsB end
 end
 end
+end
+best = best or bestB
 if not best then break end
 setAct("Rare drop", tostring(best.rare))
 collect(best, interrupt)
