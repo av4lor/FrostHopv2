@@ -4103,8 +4103,8 @@ return "banned list cleared"
 end
 function F.floorY(pos)
 local now = os.clock()
-if not F.floorRP or now - (F.floorRPAt or 0) > 1 or F.floorRPPlat ~= F.platform then
-F.floorRP, F.floorRPAt, F.floorRPPlat = F.buildFloorRP(), now, F.platform
+if not F.floorRP or now - (F.floorRPAt or 0) > 1 or F.floorRPPlat ~= F.platform or F.floorRPFloat ~= F.cocoFloatPart then
+F.floorRP, F.floorRPAt, F.floorRPPlat, F.floorRPFloat = F.buildFloorRP(), now, F.platform, F.cocoFloatPart
 end
 local hit = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -400, 0), F.floorRP)
 return hit and hit.Position.Y or nil
@@ -4120,6 +4120,7 @@ local f = workspace:FindFirstChild(n)
 if f then ex[#ex + 1] = f end
 end
 if F.platform then ex[#ex + 1] = F.platform end
+if F.cocoFloatPart then ex[#ex + 1] = F.cocoFloatPart end
 rp.FilterDescendantsInstances = ex
 return rp
 end
@@ -4834,8 +4835,8 @@ if h.CanCollide then return false end
 end
 return true
 end
-F.COCO_HEIGHT = 15
--- fixed float: 15 studs above the height I had when the crab fight started; no ground checks at all
+F.COCO_HEIGHT = 32
+-- fixed float: COCO_HEIGHT studs above the height I had when the crab fight started; no ground checks
 function F.startCocoFloat()
 F.stopCocoFloat()
 local _, h0 = parts()
@@ -4848,14 +4849,24 @@ part.Transparency, part.Size = 1, Vector3.new(14, 1, 14)
 part.Parent = workspace
 F.cocoFloatPart = part
 local want = baseY + F.COCO_HEIGHT
-F.cocoFloatConn = RunService.Heartbeat:Connect(function()
+-- platform top is where my feet go; it eases under me so it never snaps or pushes me
+local top = want - F.standHeight()
+local belowT = nil
+F.cocoFloatConn = RunService.Heartbeat:Connect(function(dt)
 if not part.Parent then return end
 local _, h = parts()
 if not h then return end
-part.CFrame = CFrame.new(h.Position.X, want - 0.5, h.Position.Z)
-if math.abs(h.Position.Y - want) > 1.5 then
+local tgt = Vector3.new(h.Position.X, top - 0.5, h.Position.Z)
+part.CFrame = CFrame.new(part.Position:Lerp(tgt, math.clamp(dt * 8, 0, 1)))
+if h.Position.Y < top - 6 then
+belowT = belowT or os.clock()
+if os.clock() - belowT > 0.4 then
+belowT = nil
 h.CFrame = CFrame.new(h.Position.X, want, h.Position.Z) * (h.CFrame - h.CFrame.Position)
 h.AssemblyLinearVelocity = Vector3.zero
+end
+else
+belowT = nil
 end
 end)
 end
@@ -5452,7 +5463,7 @@ if isMyBee(b) then
 total = total + 1
 sample = sample or b
 local pos = b:IsA("BasePart") and b.Position or (b:IsA("Model") and b:GetPivot().Position)
-if pos and flat(pos, hrp.Position) <= 25 and isAwakeBee(b) then nearAwake = nearAwake + 1 end
+if pos and flat(pos, hrp.Position) <= 20 and isAwakeBee(b) then nearAwake = nearAwake + 1 end
 end
 end
 if total > F.beeMaxOwned then F.beeMaxOwned = total end
@@ -5582,7 +5593,7 @@ task.wait(0.2)
 return true
 end
 -- stay 40 studs in front of the crab (the way it faces) and strafe side to side across it; the field clamp keeps it on the field
-F.FRONT_DIST, F.STRAFE = 40, 12
+F.FRONT_DIST, F.STRAFE, F.DEPTH = 65, 8, 5
 function F.cocoFront(m)
 local r = rootOf(m)
 local _, h, hum = parts()
@@ -5591,7 +5602,8 @@ local look = Vector3.new(r.CFrame.LookVector.X, 0, r.CFrame.LookVector.Z)
 if look.Magnitude < 0.1 then look = Vector3.new(1, 0, 0) else look = look.Unit end
 local right = Vector3.new(-look.Z, 0, look.X)
 local lateral = math.sin(os.clock() * 0.9) * F.STRAFE
-local g = r.Position + look * F.FRONT_DIST + right * lateral
+local depth = math.sin(os.clock() * 0.5) * F.DEPTH
+local g = r.Position + look * (F.FRONT_DIST + depth) + right * lateral
 local goal = F.fieldClamp(r.Position, Vector3.new(g.X, h.Position.Y, g.Z))
 hum:MoveTo(goal)
 setAct("Attacking Coconut Crab", "in front of the crab, strafing side to side")
