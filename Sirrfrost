@@ -29,7 +29,7 @@ FHK.SEEN_FILE = FHK.FOLDER .. "/seen_" .. lp.UserId .. ".json"
 FHK.REW_FILE = FHK.FOLDER .. "/rewards_" .. lp.UserId .. ".json"
 FHK.AUTOLOAD_OFF = FHK.FOLDER .. "/autoload_off.txt"
 FHK.autoQueued = false
--- re-run this script after every teleport; the queued code checks the off-file first, so switching it off in Settings works at once
+
 FHK.queueAuto = function()
 if FHK.autoQueued or FHK.SCRIPT_URL == "" or not FHK.queueTp then return end
 FHK.autoQueued = true
@@ -64,7 +64,6 @@ onlyGifted = false,
 minLvl = 1,
 maxLvl = 12,
 skipOldVic = true,
-vicDelay = 3,
 hopSprouts = true,
 lootWait = 20,
 sproutPattern = "sprout",
@@ -177,7 +176,7 @@ plantV3 = false,
 session = { secs = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 },
 stats = { vics = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, altJoins = 0 },
 }
--- planter and field data (nectar bonuses from the wiki; "once" planters are one-time use and off by default)
+
 do
 local PLANTER_DATA = {
 { name = "Paper", hours = 1, once = true, all = 0.75 },
@@ -249,7 +248,7 @@ end
 end
 end
 FHK.loadCfg()
--- planters v3: harvest at percentage is the default again, the old "harvest ready planters" switch is gone
+
 if not cfg.plantV3 then
 cfg.harvestAfterTime = false
 cfg.harvestAtPct = true
@@ -258,10 +257,10 @@ cfg.plantV3 = true
 end
 if cfg.planterMethod ~= "Manual" and cfg.planterMethod ~= "Nectar" and cfg.planterMethod ~= "Cycles" then cfg.planterMethod = "Nectar" end
 cfg.checkTime = math.clamp(math.floor(tonumber(cfg.checkTime) or 5), 1, 60)
--- one-time: switch every token / drop option on and use the max tween speed (you can turn things off again afterwards)
+
 if not cfg.speedV2 then cfg.rareTweenSpeed = 400 cfg.speedV2 = true end
 cfg.rareTweenSpeed = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
--- fixed movement values (no longer in the UI): mob attack range 15, tween speed 40, loot tween 200, rare tween 400, walk radius 35
+
 cfg.mobDodgeRange, cfg.tweenSpeed, cfg.lootTweenSpeed, cfg.rareTweenSpeed, cfg.walkRadius = 15, 40, 200, 400, 35
 cfg.walkSpeed = math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
 if not cfg.allOnV1 then
@@ -273,9 +272,9 @@ cfg.allOnV1 = true
 end
 if tostring(cfg.babyLoveId or "") == "" then cfg.babyLoveId = "1472256444" end
 if not cfg.loadStuckV2 then cfg.loadStuck = 40 cfg.loadStuckV2 = true end
--- LEAN MODE: an account set to "Alt account (search only)" only joins servers, looks for Vicious Bee / Windy Bee / Sprouts and reports them.
--- When it is on, none of the farming code is loaded: no walking / tweening / token collecting, no boss or planter code, no hive claiming,
--- no mob dodge, no reward polling, no snow / shimmer animations. The role is read from the saved config, so it takes effect from the next server.
+
+
+
 local LEAN = cfg.roleAlt == true
 FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
@@ -283,8 +282,8 @@ local shuttingDown = false
 FHK.sessionTick = function()
 cfg.session.alive = os.time()
 end
--- session time: one second per real second while the session is on and you are inside Roblox. Loading screens count;
--- when you are not in Roblox (no server) it does not.
+
+
 task.spawn(function()
 while not shuttingDown do
 task.wait(1)
@@ -542,7 +541,7 @@ end
 return bad
 end
 local BOSS, PLT = {}, {}
-if not LEAN then -- boss module (not loaded in lean mode)
+if not LEAN then 
 function BOSS.minute() return os.date("!*t", os.time()).min end
 function BOSS.window() return BOSS.minute() < 15 end
 function BOSS.onlyMondo() return cfg.hopMondo and not (cfg.hopVic or cfg.hopWindy or cfg.hopSprouts or cfg.hopBosses) end
@@ -691,9 +690,9 @@ if hasWord(m.Name, b.words) and not genv.__FH_dead(m) then return m end
 end
 return nil
 end
--- Ownership: a boss counts as yours only if it appeared while your own spawn routine for that boss was running (armed),
--- and you were close to it. A boss somebody else spawned (or one already there when you joined) is never fought.
--- If the game itself says who owns the boss (an Owner-type attribute or value), that wins.
+
+
+
 BOSS.armed = {}
 BOSS.owner = setmetatable({}, { __mode = "k" })
 BOSS.OWNER_KEYS = { "Owner", "OwnerName", "OwnerId", "OwnerUserId", "SpawnedBy", "Summoner", "PlayerName", "Player", "UserId" }
@@ -734,11 +733,11 @@ local h = c2 and c2:FindFirstChild("HumanoidRootPart")
 if r and h and (r.Position - h.Position).Magnitude > 250 then res = false end
 end
 end
--- cache only a definite answer (the owner attribute, or armed and yours): a 'not armed / too far' result is checked again later
+
 if says ~= nil or res then BOSS.owner[m] = res end
 return res
 end
--- the boss that is alive AND yours (nil when it belongs to someone else)
+
 function BOSS.aliveMine(b)
 local m = BOSS.alive(b)
 if m and BOSS.mine(b, m) then return m end
@@ -785,14 +784,14 @@ end
 return table.concat(lines, "\n")
 end
 end
-if LEAN then -- the run loop still calls these four; an alt never hops for bosses
+if LEAN then 
 BOSS.window = function() return false end
 BOSS.onlyMondo = function() return false end
 BOSS.untilText = function() return "-" end
 BOSS.find = function() return nil end
 BOSS.findBoss = function() return nil end
 end
-if not LEAN then -- planter reader (not loaded in lean mode)
+if not LEAN then 
 local GROW_WORDS = { "growth", "percent", "progress", "grown" }
 local function hasWord(name)
 local n = string.lower(name)
@@ -911,8 +910,8 @@ print("[FrostHop] planter check:\n" .. report)
 return report
 end
 end
--- ===== Planters v3: reads the game's own planter data, knows planter / nectar / field facts, tracks nectar =====
-if not LEAN then -- planters v3 (not loaded in lean mode)
+
+if not LEAN then 
 local RS = game:GetService("ReplicatedStorage")
 local function sq(x) return (string.gsub(string.lower(tostring(x)), "[^%w]", "")) end
 PLT.sq = sq
@@ -933,7 +932,7 @@ function PLT.nectarOfField(name)
 local f = name and PLT.fieldInfo(name)
 return f and f.nectar or nil
 end
--- the planter table entry for a game planter type name ("BlueClay", "Blue Clay Planter", "The Planter Of Plenty"...)
+
 function PLT.byType(t)
 local s2 = sq(t)
 if s2 == "" then return nil end
@@ -950,7 +949,7 @@ function PLT.mult(P, nectar)
 if not P then return 1 end
 return P.all or (P.nectar and P.nectar[nectar]) or 1
 end
--- true when the planter grows faster in that field (red / blue / white flowers, or the starting zone)
+
 function PLT.favours(P, f)
 if not (P and P.fav and f) then return false end
 if P.fav == "Start" then return f.start == true end
@@ -974,7 +973,7 @@ saveCfg()
 end
 end
 
--- nectar level estimate in hours: the game does not expose it, so each harvest adds an estimate and it drains in real time
+
 function PLT.nectarHours(N)
 local hrs = tonumber(cfg["nectarHrs" .. N]) or 0
 local at = tonumber(cfg["nectarAt" .. N]) or 0
@@ -993,7 +992,7 @@ if N and e.P then PLT.addNectar(N, 0.4 * e.P.hours * PLT.mult(e.P, N) * math.cla
 cfg.planterTimes[tostring(e.id)] = nil
 end
 
--- ===== reading the game's planters =====
+
 local function ups(f)
 local g = (debug and debug.getupvalues) or getupvalues
 if type(g) ~= "function" or type(f) ~= "function" then return nil end
@@ -1017,7 +1016,7 @@ local ok, r = pcall(function() return m and require(m) end)
 PLT._mod = (ok and type(r) == "table") and r or false
 return PLT._mod or nil
 end
--- the table the game keeps its planters in (growth, owner flag, type, id). It is a live table, so it is found once and kept.
+
 function PLT.table()
 if PLT._tbl and PLT._tblAt and os.clock() - PLT._tblAt < 60 then return PLT._tbl end
 local mod = PLT.module()
@@ -1085,7 +1084,7 @@ e._m = byName
 return byName
 end
 PLT.posCache = {}
--- a planter always sits in or right next to a flower field; anything else is a bad reading and is never walked to
+
 function PLT.sane(p)
 if typeof(p) ~= "Vector3" or p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then return false end
 if math.abs(p.Y) > 1500 then return false end
@@ -1153,7 +1152,7 @@ return os.clock() - joinClock >= 12
 end
 return workspace:FindFirstChild("Planters") ~= nil and os.clock() - joinClock >= 8
 end
--- true while the planter data may still be loading after joining a server and a placement could follow
+
 function PLT.loading()
 local t = PLT.table()
 return t ~= nil and next(t) == nil and os.clock() - joinClock < 12
@@ -1166,7 +1165,7 @@ ent.field = ent.pos and PLT.fieldAt(ent.pos) or nil
 ent.nectar = ent.field and PLT.nectarOfField(ent.field) or nil
 return ent
 end
--- your planters only: { key, id, type, name, pct (0-100), pos, field, nectar, P, raw }
+
 function PLT.entries(force)
 local now = os.clock()
 if not force and PLT._ec and now - (PLT._ecAt or 0) < 0.5 then return PLT._ec end
@@ -1186,7 +1185,7 @@ end
 end
 end
 else
--- the game's planter data could not be read (executor without getupvalues): fall back to the planter models, yours only
+
 PLT.mode = "models"
 local root = workspace:FindFirstChild("Planters")
 if root and PLT.ownerOf and PLT.growthOf then
@@ -1206,7 +1205,7 @@ function PLT.has(id)
 for _, e in ipairs(PLT.entries(true)) do if e.id == id then return true end end
 return false
 end
--- first time each planter is seen (survives hops), so "harvest after X hours" has an age to go by
+
 function PLT.noteSeen(entries)
 local changed, present = false, {}
 for _, e in ipairs(entries) do
@@ -1226,8 +1225,8 @@ local t = tonumber(cfg.planterTimes[tostring(e.id)])
 if t then return math.max(0, os.time() - t) end
 return e.P and (e.pct / 100) * e.P.hours * 3600 or 0
 end
--- nectar level (hours) after the planters growing right now in that nectar's fields have been harvested:
--- it drains while they grow and each harvest adds its share. With none growing it is just the current level.
+
+
 function PLT.nectarAfterCycle(N, entries)
 local lvl = PLT.nectarHours(N)
 local grow = {}
@@ -1253,7 +1252,7 @@ end
 return lvl
 end
 
--- ===== names the game wants when placing a planter =====
+
 function PLT.gameKeys()
 if PLT._gk then return PLT._gk end
 local gk = {}
@@ -1265,7 +1264,7 @@ if type(t) == "table" then for k in pairs(t) do if type(k) == "string" then gk[s
 end
 local okT, types = pcall(function() return mod.GetTypes and mod.GetTypes() end)
 if okT then take(types) end
--- also read the tables the game keeps inside GetTypes (other scripts take the planter names from there), merged with the above
+
 if type(mod.GetTypes) == "function" then
 local u = ups(mod.GetTypes)
 if u then for _, v in pairs(u) do take(v) end end
@@ -1274,7 +1273,7 @@ end
 PLT._gk = gk
 return gk
 end
--- every name worth trying, best guess first
+
 function PLT.placeNames(P)
 local gk = PLT.gameKeys()
 local s2 = sq(P.name)
@@ -1301,7 +1300,7 @@ add((string.gsub(P.name, " of ", " Of ")) .. " Planter")
 return names
 end
 
--- ===== debug text for the Planters tab =====
+
 function PLT.debugReport()
 local lines = {}
 local hasUp = (debug and type(debug.getupvalues) == "function") or type(getupvalues) == "function"
@@ -1471,7 +1470,7 @@ if isSproutClass(c) and sproutValid(c) then return c.Name end
 end
 return nil
 end
--- sprout type from its colour (the documented visual colours). Common = "basic sprout". Anything that does not match is "sprout".
+
 FHK.sproutColorSeen = setmetatable({}, { __mode = "k" })
 FHK.sproutLabel = function(d)
 local ps = {}
@@ -1479,7 +1478,7 @@ if d:IsA("BasePart") then ps[1] = d end
 for _, x in ipairs(d:GetDescendants()) do if x:IsA("BasePart") then ps[#ps + 1] = x end end
 if #ps == 0 then return "sprout" end
 local h, s, v = ps[1].Color:ToHSV()
--- colour changing (rainbow): the first colour sampled is compared with a later one, within 3s
+
 local now = os.clock()
 local rec = FHK.sproutColorSeen[d]
 if not rec then rec = { h = h, t = now, moved = false } FHK.sproutColorSeen[d] = rec end
@@ -1489,7 +1488,7 @@ dh = math.min(dh, 1 - dh)
 if dh > 0.08 then rec.moved = true end
 end
 if rec.moved then return "sticker sprout" end
--- festive: red and white together (stripes)
+
 local red, white = false, false
 for _, x in ipairs(ps) do
 local hx, sx, vx = x.Color:ToHSV()
@@ -1636,17 +1635,25 @@ if fixedSets[i][norm(k)] then sum = sum + v end
 end
 return sum
 end
+function F.stingerCount()
+pollRewards()
+local sum = 0
+for k, v in pairs(rewards.last) do
+if type(v) == "number" and (norm(k) == "stinger" or norm(k) == "stingers") then sum = sum + v end
+end
+return sum
+end
 local hopping = false
 local tpFailed = false
 local tpBusy = false
 FHK.saveBlockUntil = 0
 FHK.saveStreak = 0
--- only the "file is still saving on a previous server, please wait a few minutes" error counts
+
 FHK.isSaveErr = function(m)
 local t = string.lower(tostring(m or ""))
 return string.find(t, "still saving", 1, true) ~= nil or (string.find(t, "previous server", 1, true) ~= nil and string.find(t, "saving", 1, true) ~= nil)
 end
--- every new failure after a wait makes the next wait 2 minutes longer (2, 4, 6, ...); a successful join loads a fresh script, which starts at 2 again
+
 FHK.noteSaveErr = function(m, fromTeleport)
 if not FHK.isSaveErr(m) then return false end
 if os.clock() < FHK.saveBlockUntil then return true end
@@ -1849,7 +1856,7 @@ local pool = collect(lim, false)
 if #pool == 0 then pool = collect(lim, true) end
 if #pool == 0 then pool = collect(99, true) end
 if #pool == 0 then return nil end
--- fewest players first (with a little jitter so every account does not pick the same server)
+
 for _, e in ipairs(pool) do e.k = e.s.p + e.r * 1.5 end
 table.sort(pool, function(a, b) return a.k < b.k end)
 local N, rank = 1, 0
@@ -1973,7 +1980,7 @@ return table.concat(out)
 end
 RLY.hashKey = hashKey
 do
--- automatic pairing: every account on the same PC gets the same machine id, so no key needs to be set
+
 local id
 if gethwid then local okH, v = pcall(gethwid) if okH and v then id = tostring(v) end end
 if not id then
@@ -2004,7 +2011,7 @@ if cfg.roleAlt then return RLY.mainOk() end
 return true
 end
 function RLY.mainSeen() return os.time() - RLY.mainTs <= ONLINE_FOR end
--- true when the other side (main for an alt, any alt for the main) has been seen recently
+
 function RLY.linkedLive()
 local sn = RLY.srvNow and RLY.srvNow()
 if not sn then return false end
@@ -2013,17 +2020,17 @@ if ((cfg.roleAlt and m.role == "main") or (cfg.roleMain and m.role == "alt")) an
 end
 return false
 end
--- the relay status only ever shows one of: Disconnected / Connected / Connected (live)
+
 function RLY.netText()
 if not (cfg.roleMain or cfg.roleAlt) then return "Disconnected" end
 if RLY.linkedLive() then return "Connected (live)" end
 if RLY.net.ok then return "Connected" end
--- the other account is clearly there: it was seen recently (this is remembered across hops) or its same-PC file is fresh
+
 if (RLY.dbg.lc or 0) > 0 then return "Connected" end
 if cfg.roleAlt and RLY.mainSeen() then return "Connected" end
 local last = math.max(RLY.net.lastOk or 0, RLY.net.reach or 0)
 if last > 0 and os.time() - last <= 180 then return "Connected" end
--- a fresh join or one or two failed requests is not a disconnect if the relay has worked before
+
 if last > 0 and (RLY.net.fails or 0) < 3 then return "Connected" end
 return "Disconnected"
 end
@@ -2065,7 +2072,7 @@ RLY.joined[job] = now
 for k, v in pairs(RLY.joined) do if now - v >= 600 then RLY.joined[k] = nil end end
 if FHK.canFile then pcall(writefile, RLY.JOINED_FILE, HttpService:JSONEncode(RLY.joined)) end
 end
--- a find stays in the list for the whole 90s and is retried until the main has joined that server (or it expires)
+
 function RLY.takeJob()
 local now, best = os.time(), nil
 for id, f in pairs(RLY.pending) do
@@ -2082,8 +2089,8 @@ end
 if not best then return nil end
 return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind, ts = best.ts }
 end
--- true when find f should replace the current hop target s: nothing chosen yet, a random server, or an older alt find.
--- Alt finds always win over random servers, and a newer find always wins over an older one.
+
+
 function RLY.better(f, s)
 if not f then return false end
 if not s or not s.fromAlt then return true end
@@ -2144,7 +2151,7 @@ if code ~= 0 and code ~= 405 then return code, body end
 end
 return httpGet(base .. "/" .. topic .. "/publish?message=" .. urlEncode(text))
 end
--- no machine id available: pair by public IP instead (accounts on the same network match)
+
 if not RLY.autoRoom then
 task.spawn(function()
 for _ = 1, 10 do
@@ -2174,7 +2181,7 @@ local ago = os.time() - RST.hb
 if ago >= 0 and ago < 86400 then S.lastHb = os.clock() - ago end
 local pago = os.time() - RST.poll
 if pago >= 0 and pago < 3600 and not cfg.roleMain then S.lastPoll = os.clock() - pago end
--- the last good relay contact survives a server hop, so a fresh join does not flash Disconnected
+
 RLY.net.lastOk = math.max(RST.hb or 0, RST.poll or 0)
 if cfg.roleAlt and RST.mainTs > 0 then RLY.mainTs, RLY.mainJob = RST.mainTs, RST.job ~= "" and RST.job or nil end
 end
@@ -2408,8 +2415,8 @@ if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "Set 
 local topic = "frosthop-" .. room
 local clk = os.clock()
 local hbEvery, capNow = RLY.tune()
--- role / room key / relay / main name changed since the last heartbeat: send one now and re-read right away.
--- (the saved "last heartbeat" time used to survive these changes, so the other account could not see us for ~14 min)
+
+
 local cfgSig = (cfg.roleMain and "main|" or "alt|") .. topic .. "|" .. base
 if RST.sig ~= cfgSig then
 if RST.sig ~= "" then RLY.mainJob, RLY.mainTs, RST.mainTs, RST.job = nil, 0, 0, "" end
@@ -2421,7 +2428,7 @@ S.t0 = clk
 saveR()
 end
 S.t0 = S.t0 or clk
--- connection check: until the other account is seen, check often (poll every 5s, heartbeat every 20s) for up to 2 minutes
+
 local linked = false
 local sn0 = srvNow()
 if sn0 then
@@ -2503,7 +2510,7 @@ local now = os.time()
 local okJ, json = pcall(function() return HttpService:JSONEncode({ ts = now, d = payload() }) end)
 if not okJ then return end
 shWrite(RLY.lcPath(me), json)
--- shared roster file: works even when the executor has no listfiles. Every account rewrites its own entry, so it self-heals.
+
 local r = shJson(RLY.rosterPath())
 if type(r) ~= "table" then r = {} end
 for k, v in pairs(r) do
@@ -2511,7 +2518,7 @@ if type(v) ~= "table" or type(v.ts) ~= "number" or now - v.ts > 120 then r[k] = 
 end
 r[me] = { ts = now, d = payload() }
 shWrite(RLY.rosterPath(), r)
--- an alt's finds stay on disk for a while, so a main that hops every 2s cannot miss one
+
 if cfg.roleAlt and RLY.myFind then
 local fp = RLY.findsPath(me)
 local fl = shJson(fp)
@@ -2526,7 +2533,7 @@ shWrite(fp, fl)
 end
 end
 end
--- every other account's latest local record: { low = { ts =, d = } }
+
 function RLY.lcEntries()
 local nowc = os.clock()
 if RLY.lcCache and nowc - (RLY.lcCacheAt or 0) < 0.6 then return RLY.lcCache end
@@ -2897,10 +2904,10 @@ end
 if cfg.followJob ~= "" then cfg.followJob, cfg.followAt = "", 0 saveCfg() end
 local checkSecs = math.max(1, tonumber(cfg.checkTime) or 5)
 if followed then checkSecs = math.max(checkSecs, 5) setStatus("In the alt's server, looking for the find") end
--- nothing found on the first scan: hop at once. Only a followed alt server keeps its check time.
+
 local deadline = followed and (os.clock() + checkSecs) or os.clock()
 local badSeen = 0
-while alive() and not (r.vic or r.windy or r.spr or r.mondo or r.boss) and (os.clock() < deadline or (cfg.roleMain and not followed and not RLY.polled and RLY.ready() and os.clock() < deadline + 3)) do
+while alive() and not (r.vic or r.windy or r.spr or r.mondo or r.boss) and os.clock() < deadline do
 if cfg.roleMain and not followed and RLY.hasFind() then
 setStatus("Alt found something, going there")
 hop()
@@ -2935,6 +2942,7 @@ local stayStart = os.clock()
 local saw = { vic = false, windy = false, spr = false, mondo = false, boss = false }
 local was = { vic = false, windy = false, spr = false, mondo = false, boss = false }
 local goneAt = {}
+local stingBase, vicStingAt = nil, nil
 local lastWindyLvl = 0
 local reported, reportedAt = false, 0
 while alive() do
@@ -3015,6 +3023,7 @@ cfg.stats.mondo = cfg.stats.mondo + 1
 saveCfg()
 FHK.sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
 end
+if r.vic and stingBase == nil then stingBase = F.stingerCount() end
 for _, key in ipairs({ "vic", "windy", "spr", "mondo", "boss" }) do
 if r[key] then
 goneAt[key] = nil
@@ -3022,8 +3031,12 @@ elseif was[key] then
 goneAt[key] = now
 end
 was[key] = r[key] ~= nil and r[key] ~= false
+if goneAt[key] == now and key == "spr" then
+cfg.stats.sproutKills = (cfg.stats.sproutKills or 0) + 1
+saveCfg()
+end
 if goneAt[key] == now and RLY.F then
-local secs = ({ vic = math.max(cfg.vicDelay or 0, 8), windy = cfg.windyWait, spr = cfg.lootWait, mondo = cfg.mondoWait, boss = cfg.bossWait })[key]
+local secs = ({ vic = 8, windy = cfg.windyWait, spr = cfg.lootWait, mondo = cfg.mondoWait, boss = cfg.bossWait })[key]
 RLY.F.lockAbility(secs)
 end
 end
@@ -3045,16 +3058,25 @@ end
 elseif cfg.dontHop then
 setStatus("Targets gone (hop disabled)")
 else
+if saw.vic and stingBase ~= nil and not (saw.windy or saw.spr or saw.mondo or saw.boss) then
+if not vicStingAt and F.stingerCount() > stingBase then vicStingAt = os.clock() end
+if vicStingAt and now - vicStingAt >= 1 then
+setStatus("Stingers collected, hopping")
+hop()
+return
+end
+if not vicStingAt and goneAt.vic and now - goneAt.vic > 8 then
+setStatus("No stingers after kill, hopping")
+hop()
+return
+end
+end
 local lastGone = math.max(goneAt.vic or 0, goneAt.windy or 0, goneAt.spr or 0, goneAt.mondo or 0, goneAt.boss or 0)
 local wait = 0
-if saw.vic then wait = math.max(wait, cfg.vicDelay, cfg.farmOn and 8 or 0) end
 local windyBelowMax = saw.windy and lastWindyLvl < cfg.windyMax
 if saw.windy then
 wait = math.max(wait, windyBelowMax and cfg.windyRespawn or cfg.windyWait)
 end
-if saw.spr then wait = math.max(wait, cfg.lootWait) end
-if saw.mondo then wait = math.max(wait, cfg.mondoWait) end
-if saw.boss then wait = math.max(wait, cfg.bossWait) end
 local remain = (lastGone + wait) - now
 if RLY.F and lastGone > 0 then RLY.F.lockAbility(math.max(remain, 0) + 1) end
 if remain <= 0 then
@@ -3095,7 +3117,7 @@ end
 end
 local C
 do
-if not LEAN then -- farming module (not loaded in lean mode)
+if not LEAN then 
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}, { __mode = "k" }), lootUntil = 0, lootCenter = nil, lootSkip = false,
@@ -3108,7 +3130,7 @@ local hum = c and c:FindFirstChildOfClass("Humanoid")
 if hrp and hum and hum.Health > 0 then return c, hrp, hum end
 return nil
 end
--- alt accounts are search-only: no farming, tweening, walking, hive claiming or killing
+
 local function on() return not shuttingDown and cfg.enabled and cfg.farmOn and not cfg.roleAlt end
 local function flat(a, b) return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude end
 local function setAct(a, d) F.act, F.detail = a, d or "" end
@@ -3125,7 +3147,7 @@ applyWalk = function(hum)
 if hum ~= F.walkHum then
 if F.walkSigConn then pcall(function() F.walkSigConn:Disconnect() end) F.walkSigConn = nil end
 F.walkHum, F.lastWS, F.baseWS = hum, nil, nil
--- re-apply the instant the game changes WalkSpeed (haste, sprint, respawn) instead of waiting for the next frame
+
 F.walkSigConn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
 if shuttingDown or not on() or F.walkHum ~= hum or (cfg.walkSpeedOn == false and not F.walkOverride) then return end
 if F.lastWS and math.abs(hum.WalkSpeed - F.lastWS) <= 0.01 then return end
@@ -3135,7 +3157,7 @@ end
 local cur = hum.WalkSpeed
 if F.lastWS == nil or math.abs(cur - F.lastWS) > 0.01 then F.baseWS = cur end
 local want = F.walkOverride or math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
--- set lastWS BEFORE writing so our own write is never mistaken for the game's value (that caused compounding)
+
 F.lastWS = want
 if math.abs(cur - want) > 0.01 then hum.WalkSpeed = want end
 end
@@ -3158,7 +3180,7 @@ elseif F.lastWS then
 restoreWalk()
 end
 end)
--- safety: your own character always stays visible (the camera fades it when it gets pushed inside you while tweening through things)
+
 do
 local list, forChar, at = {}, nil, 0
 local seen = setmetatable({}, { __mode = "k" })
@@ -3189,7 +3211,7 @@ end
 end)
 end
 local ncParts, ncChar, ncFail = nil, nil, 0
--- everything that must not count as "solid" when checking whether the character is stuck inside the map
+
 local function ncExcludeList()
 local ex = {}
 for _, pl in ipairs(Players:GetPlayers()) do if pl.Character then ex[#ex + 1] = pl.Character end end
@@ -3200,7 +3222,7 @@ end
 if F.platform then ex[#ex + 1] = F.platform end
 return ex
 end
--- true when a body-sized box at pos overlaps a collidable part (a wall, the floor, a roof)
+
 function F.inSolid(pos)
 local op = OverlapParams.new()
 op.FilterType = Enum.RaycastFilterType.Exclude
@@ -3210,7 +3232,7 @@ local hits = workspace:GetPartBoundsInBox(CFrame.new(pos), Vector3.new(2.2, 3.6,
 for _, h in ipairs(hits) do if h.CanCollide then return true end end
 return false
 end
--- if the character is inside geometry, move it to the nearest free spot (sideways first, then up). Returns false if none was found.
+
 function F.unstick(hrp)
 local p = hrp.Position
 if not F.inSolid(p) then return true end
@@ -3248,7 +3270,7 @@ end
 end
 for _, d in ipairs(ncParts) do d.CanCollide = false end
 elseif ncParts then
--- never switch collision back on while the body is inside a wall or the floor: that is what trapped / flung the character
+
 local c = lp.Character
 local hrp = c and c:FindFirstChild("HumanoidRootPart")
 if hrp and ncChar == c then
@@ -3294,7 +3316,7 @@ end
 end
 return nil
 end
--- flat distance from a point to the edge of a field (0 when inside it)
+
 function F.zoneGap(z, pos)
 local rel = z.CFrame:PointToObjectSpace(pos)
 local dx = math.max(math.abs(rel.X) - z.Size.X / 2, 0)
@@ -3308,7 +3330,7 @@ local _, hrp0 = parts()
 if not hrp0 then return "aborted" end
 local d0 = flat(hrp0.Position, pos)
 local speed = math.clamp(tonumber(cfg.tweenSpeed) or 12, 1, 40) * 5
--- fast loot tween uses its own capped speed (studs/s) so it stays well under what gets flagged
+
 if fast then speed = type(fast) == "number" and fast or math.clamp(tonumber(cfg.lootTweenSpeed) or 200, 30, 200) end
 local limit = os.clock() + math.max(6, d0 / speed * 1.8 + d0 / 12 + 4)
 local mark, markT, stuck = hrp0.Position, os.clock(), 0
@@ -3322,7 +3344,7 @@ if not on() or (abort and abort()) then return "aborted" end
 if F.dodging then task.wait(0.1) return "aborted" end
 local _, hrp, hum = parts()
 if not hrp then return "aborted" end
--- follow the token live: dropped tokens fall and bob, so the spot seen when it was scanned goes stale
+
 if track and track.Parent then
 local tp = track.Position
 lowY = math.min(lowY or tp.Y, tp.Y)
@@ -3331,8 +3353,8 @@ end
 local d = flat(hrp.Position, pos)
 if d <= stop and math.abs(hrp.Position.Y - pos.Y) < 14 then return "ok" end
 if os.clock() > limit then return "stuck" end
--- walk radius: only while standing in the field (or at most 3 studs outside its edge) with the target in / at most 3 studs
--- from that same field. The up / down limit of 10 studs from the field stays the same.
+
+
 local refZone = targetZone or zoneAt(hrp.Position)
 local nearField = refZone ~= nil and F.zoneGap(refZone, hrp.Position) <= 3 and F.zoneGap(refZone, pos) <= 3
 local useTween
@@ -3342,7 +3364,7 @@ elseif mode == "walk" then useTween = false
 else useTween = not nearField end
 if useTween then
 setNoclip(true)
--- aim at standing height above the floor: never into the ground and never up into the air
+
 if not floorAt or (floorAt - pos).Magnitude > 1 then floorAt, floorVal = pos, F.floorY(pos) end
 local goalY = pos.Y + (fast and 0.5 or 3)
 if floorVal and math.abs(pos.Y - floorVal) <= 14 then goalY = floorVal + F.standHeight() end
@@ -3351,8 +3373,8 @@ local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
 local cur = hrp.Position
 local delta = goal - cur
 local dist = delta.Magnitude
--- smooth motion: accelerate into the move, brake into the target, and low-pass the velocity so a bobbing / falling
--- target never makes the character snap or jitter
+
+
 local want = delta.Unit * math.min(speed, math.max(math.sqrt(2 * speed * 10 * dist), 25))
 if dist < 0.05 then want = Vector3.zero end
 tvel = tvel or Vector3.zero
@@ -3384,7 +3406,7 @@ end
 end
 end
 end
--- the playable map is the area around the flower fields; targets far outside it are bad readings, never travel there
+
 F.mapBox, F.mapBoxAt = nil, 0
 function F.sanePos(p)
 if typeof(p) ~= "Vector3" or p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then return false end
@@ -3456,7 +3478,7 @@ F.RARE_ITEMS = {
 { "Ticket", "rareTicket" }, { "Tropical Drink", "rareTropicalDrink" }, { "Smooth Dice", "rareSmoothDice" }, { "Loaded Dice", "rareLoadedDice" },
 { "Moon Charm", "rareMoonCharm" }, { "Blueberry", "rareBlueberry" }, { "Strawberry", "rareStrawberry" }, { "Pineapple", "rarePineapple" }, { "Sunflower Seed", "rareSunflowerSeed" },
 }
--- always-on reward items: walked to (never tweened), no settings. Add more names here if you want more.
+
 F.OTHER_ITEMS = {}
 F.OTHER_WALK = 75
 F.otherCache = setmetatable({}, { __mode = "k" })
@@ -3496,8 +3518,8 @@ local k = table.concat(t, " ")
 if k ~= "" then F.texCache[p] = k end
 return k
 end
--- Tokens in the game are usually all named the same, so the picture (asset id) on them is what identifies the item.
--- Sources: a few known ids, the game's own item list (EggTypes) and tokens you mark with the button in Settings.
+
+
 F.idItem = {}
 F.gameIds = 0
 function F.resetTokenCaches()
@@ -3522,7 +3544,7 @@ local known = {
 known["1674871631"], known["2028453802"], known["1952796032"] = "Ticket", "Blueberry", "Pineapple"
 known["1952740625"], known["1952682401"] = "Strawberry", "Sunflower Seed"
 for id, n in pairs(known) do F.idItem[id] = byName[key(n)] end
--- ids a public farming script lists as rare tokens (it gives no item names for them)
+
 for id in string.gmatch("6077173317 8277901755 2863468407 8055428094 8054996680 5144657109 4935580111 3030569073 2319943273 2028603146 1471848094 1471849394 1471850677 4520739302 8277778300 8277780065 8277781666 8277783113 1987253833 1987257040 1987255318 6134473023 2863122826 8310376128 2306224708 2529092020 2676715441", "%d+") do
 F.idItem[id] = F.idItem[id] or F.LISTED
 end
@@ -3576,8 +3598,8 @@ end
 return nil
 end
 F.rareCache = setmetatable({}, { __mode = "k" })
--- names from the part itself, its string attributes and its descendants; the longest item name that matches wins
--- ("Gifted Silver Egg" beats "Silver Egg"); short names (Oil, Glue) must match the whole name
+
+
 function F.rareItemOf(p)
 local c = F.rareCache[p]
 if c ~= nil then return c or nil end
@@ -3606,9 +3628,9 @@ local it = F.rareItemOf(p)
 if it and cfg[it[2]] == true then return it[1] end
 return nil
 end
--- attack (damage) tokens collected during Vicious Bee / Windy Bee / boss fights. Each item lists alternate names because some
--- tokens are not named exactly like the item; once one token of a kind is found by name, its texture id is remembered so tokens
--- with a different name but the same texture are recognised too.
+
+
+
 F.DAMAGE_ITEMS = {
 { "Rage", { "rage" } }, { "Focus", { "focus" } }, { "Melody", { "melody" } }, { "Stinger", { "stinger", "sting" } }, { "Precision", { "precision" } },
 { "Flame", { "flame", "flamefuel", "fire" } }, { "Inferno", { "inferno" } }, { "Target Practice", { "targetpractice", "target" } },
@@ -3654,7 +3676,7 @@ end
 return nil
 end
 F.loadTokenIds()
--- a token is rare only if it is one of the whitelisted rare reward items in F.RARE_ITEMS
+
 local function isRareToken(p)
 return F.rareItemOf(p) ~= nil
 end
@@ -3693,12 +3715,12 @@ end
 if tex ~= "" then F.kindCache[p] = k end
 return k
 end
--- a drop is a rare token. Ability, attack, honey, treat and baby love tokens are never drops.
+
 local function isDrop(p, k)
 return k == "rare"
 end
--- a token that was just picked up plays a collect animation (floats up, shrinks / fades). Never follow it: track the lowest
--- height, biggest size and lowest transparency each token had and flag it once it rises, shrinks or fades.
+
+
 F.trk = setmetatable({}, { __mode = "k" })
 function F.isCollecting(p, checkRise)
 local ok, res = pcall(function()
@@ -3709,7 +3731,7 @@ if t.flag then return true end
 if y < t.y then t.y = y end
 if sz > t.sz then t.sz = sz end
 if tr < t.tr then t.tr = tr end
--- a collected token tips over; live tokens stay upright
+
 if math.abs(p.Orientation.Z) > 1 then return true end
 if sz < t.sz * 0.6 or tr - t.tr > 0.3 then t.flag = true return true end
 return y - t.y > 3
@@ -3722,10 +3744,10 @@ if c:IsA("Model") then return c.PrimaryPart or c:FindFirstChildWhichIsA("BasePar
 return nil
 end
 F.firstSeen = setmetatable({}, { __mode = "k" })
--- Ability lock: from the moment a sprout is destroyed or a boss dies until the loot-before-hop timer ends (and then all the way
--- through the server hop) nothing except rare drops and reward items may be collected.
+
+
 F.lockUntil = 0
--- every different token picture ever seen is written to FrostHop/token_log.txt with how it was classified
+
 F.logged, F.logLines = {}, {}
 F.noTouch = setmetatable({}, { __mode = "k" })
 function F.logToken(p)
@@ -3739,7 +3761,7 @@ end
 function F.lockAbility(secs) F.lockUntil = math.max(F.lockUntil, os.clock() + (tonumber(secs) or 0)) end
 function F.abilityLocked()
 if hopping then return true end
-if F.lock then return false end -- actively fighting another live target, the hop timer is not running
+if F.lock then return false end 
 return os.clock() < F.lockUntil
 end
 task.spawn(function()
@@ -3782,8 +3804,8 @@ end)
 end
 end
 end)
--- tokens the script must NEVER tween or walk to, whatever the settings: honey, treat, royal jelly and haste tokens.
--- (Atomic Treat is an explicit rare item and is matched as a rare first, so it is not caught by the "treat" word.)
+
+
 F.banCache = setmetatable({}, { __mode = "k" })
 F.banTex = {}
 for id in string.gmatch(tostring(cfg.bannedTex or ""), "%d%d%d%d%d+") do F.banTex[id] = true end
@@ -3830,7 +3852,7 @@ end
 if tex ~= "" then F.banCache[p] = banned end
 return banned
 end
--- stand next to a token you never want (honey, treat, royal jelly...) and press the button: its texture is banned for good
+
 function F.banNearest()
 local _, hrp = parts()
 if not hrp then return "no character" end
@@ -3920,7 +3942,7 @@ if F.platform then ex[#ex + 1] = F.platform end
 rp.FilterDescendantsInstances = ex
 return rp
 end
--- height of the character's centre above the floor
+
 function F.standHeight()
 local _, hrp, hum = parts()
 if hrp and hum and hum.HipHeight > 0 then return hum.HipHeight + hrp.Size.Y / 2 end
@@ -3942,7 +3964,7 @@ local k = kindOf(p)
 local ri = k == "rare" and F.rareItemOf(p)
 local okTok = not F.isCollecting(p) and p.Transparency <= 0.5
 if okTok and F.touchedAt[p] and os.clock() - F.touchedAt[p] < 1 then okTok = false end
--- a reward still falling from the sky is picked up once it is near the ground
+
 if okTok and (k == "rare" or k == "other") then
 F.fyCache = F.fyCache or setmetatable({}, { __mode = "k" })
 local fc, nowF = F.fyCache[p], os.clock()
@@ -3956,14 +3978,14 @@ end
 if fy and pos.Y - fy > 12 then okTok = false end
 end
 okTok = okTok and not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat"))
--- berries, pineapples and seeds are never travelled to: only taken when they lie in the field you are standing in
+
 if okTok and k == "babylove" and not F.babyOK then okTok = false end
 if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and zoneAt(pos) == myZone end
--- drop / reward phases: only rare drops, always-on reward items and unknown burst drops. Ability, attack and baby love tokens are ignored.
+
 do
 local now2 = os.clock()
 local fs = F.firstSeen[p]
--- ability tokens wait until seen for a moment (texture loaded) so honey / treat / jelly cannot slip through unclassified
+
 if okTok and k == "ability" and (not fs or (texOf(p) == "" and now2 - fs < 4)) then okTok = false end
 end
 if okTok and (dropsOnly or F.abilityLocked()) then okTok = (k == "rare") or (k == "other") or (k == "babylove" and F.babyOK == true and not hopping) end
@@ -3976,7 +3998,7 @@ end
 return out
 end
 local function countToken() cfg.session.tokens = (cfg.session.tokens or 0) + 1 end
--- stick to the token for a moment (it keeps moving) and fire the touch directly if the executor supports it
+
 function F.touchToken(p, abort, maxd, walk, quick)
 local t0 = os.clock()
 local y0 = p.Position.Y
@@ -3994,7 +4016,7 @@ if walk then
 local _, _, hum = parts()
 if hum then hum:MoveTo(tp) end
 else
--- noclip + sit slightly above the token so the legs are never pushed into the floor (that glitches / flings the character)
+
 setNoclip(true)
 local ty = math.min(tp.Y, y0) + 1
 local fy = F.floorY(tp)
@@ -4004,7 +4026,7 @@ hrp.AssemblyLinearVelocity = Vector3.zero
 end
 if firetouchinterest then pcall(function() firetouchinterest(hrp, p, 0) firetouchinterest(hrp, p, 1) end) end
 fired = fired + 1
--- quick mode: after two touch frames move on at once instead of waiting for the token to disappear
+
 if quick and fired >= 2 then break end
 RunService.Heartbeat:Wait()
 end
@@ -4013,7 +4035,7 @@ F.moving = math.max(0, (F.moving or 1) - 1)
 setNoclip(false)
 return (not p.Parent) or (quick and fired >= 2) or false
 end
--- touch the token once and move on at once. It is only looked at again 1s later, if it is still there (see tokensNear)
+
 F.touchedAt = setmetatable({}, { __mode = "k" })
 function F.touchOnce(p)
 local _, hrp = parts()
@@ -4033,13 +4055,13 @@ if F.isBannedToken(p) then block(p, 600) return false end
 local isOther = tok.kind == "other"
 local isRare = tok.kind == "rare" or tok.rare ~= nil
 local isDropTok = isRare or tok.kind == "babylove"
--- drops fall from high up; only skip tokens that are absurdly far above (rewards are followed live while we travel)
+
 if tok.pos.Y - hrp.Position.Y > (isDropTok and 250 or 80) then block(p, isDropTok and 4 or 60) return false end
--- during the loot-before-hop timer only rare drops and reward items may be touched
+
 local protected = isRare or isOther or tok.kind == "babylove"
 if not protected and F.abilityLocked() then return false end
--- ONLY rare drops (and baby love) are tweened to. Ability tokens and reward items are always walked to.
--- (attack tokens are tweened only while standing on a boss platform, walking would drop you under the boss)
+
+
 local walkIt = not (isRare or tok.kind == "babylove" or F.fastRewards or (tok.kind == "damage" and F.platform ~= nil))
 local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 local fastArg = (not walkIt) and tweenSpd or false
@@ -4059,7 +4081,7 @@ if F.isCollecting(p) then countToken() block(p, 30) return true end
 return false
 end
 if isOther and res == "stuck" then
--- walking got blocked (wall / ledge): finish with a short tween so the item is still collected
+
 local ok2, r2 = pcall(goTo, tok.pos, 1.2, ab, 150, "tween", p)
 if not ok2 then error(r2, 0) end
 if not p.Parent then countToken() return true end
@@ -4075,17 +4097,17 @@ if got or F.isCollecting(p) then countToken() block(p, 30) return true end
 F.failBlock(p, isOther and 5 or 10, isOther and 4 or 2)
 return false
 end
--- drop / reward / rare tween: no waiting here, the next target starts right away (goTo itself yields a frame,
--- so the touch still registers). A token that is somehow still there is skipped for 2s and retried later.
+
+
 F.touchOnce(p)
 countToken()
 return true
 F.failBlock(p, 2, 4)
 return false
 end
--- reward priority: 1 is picked first. Red Extract and Blue Extract share one rank. Items that are not in the list (the four eggs
--- Silver, Gold, Diamond, Gifted Silver) go last. Within one rank the token that has been on the ground longest (closest to
--- despawning) is picked first. Distance is not used for this choice.
+
+
+
 F.REWARD_GROUPS = {
 { "Gifted Mythic Egg" }, { "Mythic Egg" }, { "Choose-A-Mythic Egg" }, { "Gifted Gold Egg" }, { "Gifted Diamond Egg" },
 { "Star Egg" }, { "Super Smoothie" }, { "Purple Potion" }, { "Atomic Treat" }, { "Star Jelly" }, { "Magic Bean" },
@@ -4098,7 +4120,7 @@ for i, g in ipairs(F.REWARD_GROUPS) do
 for _, n in ipairs(g) do F.REWARD_RANK[n] = i end
 end
 function F.rewardScore(tk)
-local rank = 100 -- other (always-on) reward items come after every rare item
+local rank = 100 
 if tk.rare then
 local ri = F.rareItemOf(tk.part)
 rank = (ri and F.REWARD_RANK[ri[1]]) or 99
@@ -4159,7 +4181,7 @@ if string.find(string.lower(m.Name), "mondo", 1, true) and rootOf(m) and not mon
 end
 end
 if below then return nil end
--- bosses tab priority: Tunnel Bear, then King Beetle, then Coconut Crab
+
 for _, key in ipairs({ "tunnel", "king", "coco" }) do
 for _, b in ipairs(BOSS.LIST) do
 if b.key == key then
@@ -4244,7 +4266,7 @@ local r = rootOf(m)
 if r then y = math.max(y, r.Position.Y + r.Size.Y / 2) end
 return y
 end
--- put the character on top of the platform with one instant move (no tween, nothing keeps pulling it afterwards)
+
 function F.snapToPlat(plat)
 if not (plat and plat.Parent) then return end
 local _, hrp = parts()
@@ -4253,9 +4275,9 @@ local c = plat.Position
 hrp.CFrame = CFrame.new(c.X, c.Y + plat.Size.Y / 2 + F.standHeight() + 0.2, c.Z) * (hrp.CFrame - hrp.CFrame.Position)
 hrp.AssemblyLinearVelocity = Vector3.zero
 end
--- Coconut Crab: a large invisible platform above the crab. It only exists on your own client, so nobody else can touch or stand on
--- it (your bees fly, they do not need it). You are placed on it once and then walk freely; it never drags you.
--- The moment the crab dies or leaves, its collision is switched off and it is deleted.
+
+
+
 local function makeCocoPlatform(m)
 local r = rootOf(m)
 if not r then return nil end
@@ -4287,7 +4309,7 @@ local _, hrp = parts()
 if not hrp then return end
 local c = plat.Position
 local rr = rootOf(m)
--- the crab wandered far from the middle of the platform: slide the platform over to it (and carry you along if you stand on it)
+
 if rr and os.clock() - lastMove > 2 and Vector3.new(rr.Position.X - c.X, 0, rr.Position.Z - c.Z).Magnitude > SIZE * 0.35 then
 lastMove = os.clock()
 local nc = Vector3.new(rr.Position.X, c.Y, rr.Position.Z)
@@ -4296,7 +4318,7 @@ local onTop = math.abs(rel.X) <= SIZE / 2 + 2 and math.abs(rel.Z) <= SIZE / 2 + 
 plat.CFrame = CFrame.new(nc)
 if onTop then hrp.CFrame = hrp.CFrame + (nc - c) end
 end
--- only if you fell well below it (off the edge): put you back on top once
+
 if hrp.Position.Y < plat.Position.Y - 10 then
 belowAt = belowAt or os.clock()
 if os.clock() - belowAt > 1.5 then belowAt = nil F.snapToPlat(plat) end
@@ -4356,7 +4378,7 @@ end)
 return plat
 end
 local function lootWaitFor(kind)
-if kind == "vic" then return math.max(cfg.vicDelay or 3, 6) end
+if kind == "vic" then return 6 end
 if kind == "windy" then return cfg.windyWait or 20 end
 return math.max(cfg.bossWait or 15, cfg.mondoWait or 15)
 end
@@ -4379,12 +4401,10 @@ local _, hrp = parts()
 if not hrp then return end
 setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
 local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly)
--- reward tokens are still around: keep going. None seen for 1.5s: the loot is done, stop now (secs is only the maximum)
+
 if tried then quietSince = os.clock() end
 if os.clock() - quietSince > 1.5 then F.lootUntil = 0 end
-if got then
-F.lootUntil = math.max(F.lootUntil, os.clock() + 4)
-elseif not tried then
+if not tried then
 if not F.abilityLocked() and flat(hrp.Position, center) > 40 then
 goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
 else
@@ -4394,7 +4414,7 @@ end
 end
 F.lootUntil = 0
 end
--- landmark names come from the names you sent; they are searched for in the live workspace, nothing is hardcoded
+
 F.LM = {
 lair = { "kingbeetleslairentrance", "kingbeetleslair" },
 tunnelEntrance = { "tunnelbearentrance" },
@@ -4511,8 +4531,8 @@ local pos = F.pivotOf(c)
 if not pos then return nil end
 return Vector3.new(pos.X, (F.topOf(c) or pos.Y) + 2, pos.Z)
 end
--- Tunnel Bear: a spot on a CORNER of the green roof of the Instant Converter (never the middle), so a Baby Love token
--- cannot end up inside the floor. Picks the highest roof part (green preferred), then the corner closest to `toward`.
+
+
 function F.converterCorner(toward)
 local c = F.conv
 if not (c and c.Parent) then return nil end
@@ -4569,7 +4589,7 @@ end
 end
 return nil
 end
--- health as a fraction (0..1) of the boss, from its Humanoid or its "x / y" health label
+
 local function monsterHPFrac(m)
 local h = m:FindFirstChildOfClass("Humanoid")
 if h and h.MaxHealth > 0 then return h.Health / h.MaxHealth end
@@ -4586,7 +4606,7 @@ return nil
 end
 local function babyThresholds(label)
 if label == "Coconut Crab" then return { (tonumber(cfg.cocoHp) or 150) * 100 } end
-if label == "Tunnel Bear" then return nil end -- Tunnel Bear: Baby Love is collected at the Instant Converter instead
+if label == "Tunnel Bear" then return nil end 
 return nil
 end
 local BABY_WINDOW = 6
@@ -4624,7 +4644,7 @@ local ok, err = pcall(babyLoveRunInner, m, plat)
 F.babyOK = false
 if not ok then error(err, 0) end
 end
--- Tunnel Bear: collect the Baby Love token at the Instant Converter. Returns found, got.
+
 function F.babyAtConverter(cp, abort)
 F.babyOK = true
 local ok, a, b = pcall(function()
@@ -4640,7 +4660,7 @@ F.babyOK = false
 if not ok then error(a, 0) end
 return a, b
 end
--- Baby Love: whenever one is on the field it is fast-tweened to and collected (any fight, sprout, idle), by texture id 1472256444
+
 function F.babyGrab(center, abort, plat)
 if not cfg.babyLove or hopping then return false end
 if F.tb and (F.tb.baby or (F.tb.stage or 0) >= 2) then return false end
@@ -4685,7 +4705,7 @@ end
 local function combat(t)
 local m = t.m
 local isCoco, isTunnel = t.label == "Coconut Crab", t.label == "Tunnel Bear"
--- Vicious Bee: no ability / attack tokens unless it is a Gifted one. Windy Bee: only Rage, Focus and Vicious Bee Impale, and only from level 7 up.
+
 local isVic, isWindy = t.kind == "vic", t.kind == "windy"
 local giftedVic = isVic and string.find(m.Name, "Gifted", 1, true) ~= nil
 local windyHigh = isWindy and (FHK.levelInfo(m)) >= 7
@@ -4700,8 +4720,8 @@ local lastHpAt, lastHpShow = 0, 0
 local lastFrac, lastFracAt = nil, 0
 local lastPos = root.Position
 setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
--- Tunnel Bear: the converter wait, the Baby Love and the walk down all happen in tunnelPhase before the bear spawns.
--- Coconut Crab: the bees were already gathered at the Pepper Patch / Spirit Bear. Stand in the middle of the Coconut Field for 1s so the crab walks to the middle.
+
+
 if isCoco and not F.staged[m] then
 F.staged[m] = true
 local cfp = F.fieldPos("coconut")
@@ -4722,7 +4742,7 @@ local ground = groundBelow(root.Position)
 local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
 local _, hrpT = parts()
--- Tunnel Bear: no walk to the ground under it. Its branch below rises to the set height first, then moves forward to it.
+
 if not isTunnel then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
@@ -4730,7 +4750,7 @@ if monsterDead(m) then F.lock = nil return end
 local plat
 if isCoco then plat = makeCocoPlatform(m)
 elseif isTunnel then
--- Tunnel Bear: noclip tween to the spawn spot (noclip stays on until it arrives), then wait 3s after it spawned before attacking.
+
 if not F.tunnelMove(F.TB_SPOT) then F.lock = nil return end
 if monsterDead(m) then F.lock = nil return end
 local tw = os.clock()
@@ -4746,7 +4766,7 @@ if not plat and not isTunnel then setAct("Attacking " .. t.label, "no clearance 
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
--- priority: sprouts (1) > Vicious Bee (2) > Windy Bee (3) > bosses (4): a higher one showing up ends this fight
+
 if os.clock() - (F.preAt or 0) > 0.5 then
 F.preAt = os.clock()
 if F.sproutUp() or (t.kind ~= "vic" and findTarget(t.kind == "windy" and 3 or 4)) then break end
@@ -4786,7 +4806,7 @@ babyLoveRun(m, plat)
 did = true
 end
 end
--- Tunnel Bear: no attack tokens at all. Coconut Crab: only Rage and Vicious Bee Impale, and only close to the crab.
+
 if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(r.Position, isCoco and 70 or 45, true, isCoco and 90 or 50)) do
@@ -4804,11 +4824,11 @@ F.excursion = false
 if isCoco and plat then F.snapToPlat(plat) end
 end
 end
--- Tunnel Bear: no tokens at all while it is alive; the reward tokens are collected after it dies
+
 if cfg.farmTokens and r and not isTunnel then
 local best, bd = nil, 1e9
--- Coconut Crab / Tunnel Bear: ability tokens are ignored; rare drops (fast tween section) are taken from anywhere nearby,
--- other reward items only when they are close to the boss
+
+
 for _, tk in ipairs(tokensNear(r.Position, isCoco and 150 or 60, true, isCoco and 150 or 50)) do
 local okTk = true
 if isCoco or isTunnel then
@@ -4841,7 +4861,7 @@ if isTunnel and on() then F.tunnelMove(F.TB_SPOT) end
 if isTunnel then setNoclip(false) end
 removePlatform()
 F.lock = nil
--- gone while still healthy = it despawned, it was not killed: no "killed" message, no loot wait, go straight back to the next attempt
+
 local hh = m:FindFirstChildOfClass("Humanoid")
 local wasKilled = lastFrac == nil or lastFrac <= 0.2 or (hh ~= nil and hh.Health <= 0)
 if monsterDead(m) and on() and not wasKilled then
@@ -4853,6 +4873,7 @@ F.lockAbility(lootWaitFor(t.kind))
 if os.clock() - started > 2 then
 cfg.session.kills = (cfg.session.kills or 0) + 1
 cfg.stats.kills = (cfg.stats.kills or 0) + 1
+if t.kind == "vic" then cfg.stats.vicKills = (cfg.stats.vicKills or 0) + 1 end
 if t.kind == "windy" then
 cfg.session.windyKills = (cfg.session.windyKills or 0) + 1
 cfg.stats.windyKills = (cfg.stats.windyKills or 0) + 1
@@ -4889,7 +4910,7 @@ setAct("Sprout", mdl and FHK.sproutLabel(mdl) or "sprout")
 local function gone() local p2 = fn() return p2 == nil end
 F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + (cfg.lootWait or 20), false
 local zone = zoneAt(pos)
--- inside the sprout's field (up to 10 studs above it still counts). The sprout itself is solid, so aim beside it, never at its centre.
+
 local inField = zone == nil or (zoneAt(hrp.Position) == zone and (hrp.Position.Y - zone.Position.Y) <= 40)
 if not inField or flat(hrp.Position, pos) > 45 then
 local dir = Vector3.new(hrp.Position.X - pos.X, 0, hrp.Position.Z - pos.Z)
@@ -4909,7 +4930,7 @@ end
 return true
 end
 if sweep(pos, 60, true, gone, 30, false) then return true end
--- nothing to pick up: walk circles around the sprout, inside the field
+
 F.wander = (F.wander or 0) + 0.8
 local radius = (math.floor(F.wander / 6.3) % 2 == 0) and 16 or 24
 local spot = F.inZone(zone, pos + Vector3.new(math.cos(F.wander) * radius, 0, math.sin(F.wander) * radius), hrp.Position.Y)
@@ -4939,7 +4960,7 @@ F.fastRewards = false
 return true
 end
 
--- ===== planters: auto collect (harvest) and auto place =====
+
 local function interact(model)
 local fired = false
 for _, d in ipairs(model:GetDescendants()) do
@@ -4953,7 +4974,7 @@ end
 end
 return fired
 end
--- harvest rules from the settings: at a growth percentage and / or after a number of hours
+
 function F.planterTp(pos)
 if not F.sanePos(pos) then return false end
 local _, hrp = parts()
@@ -4971,7 +4992,7 @@ if cfg.harvestAtPct and e.pct >= math.clamp(tonumber(cfg.harvestAt) or 100, 1, 1
 if cfg.harvestAfterTime and PLT.ageOf(e) >= (tonumber(cfg.harvestHours) or 1) * 3600 then return true end
 return false
 end
--- true / false when your inventory lists that planter, nil when it cannot be told
+
 function F.ownedPlanter(P)
 if not F._inv or os.clock() - (F._invAt or 0) > 5 then
 F._inv, F._invAt = readInventory() or false, os.clock()
@@ -5007,7 +5028,7 @@ if cfg[PLT.fldKey(f.name)] and not occ[PLT.sq(f.name)] and fz:FindFirstChild(f.n
 end
 return out
 end
--- what to place next: { P = planter, field = field name }
+
 function F.planCandidates(entries)
 local free = 3 - #entries
 if free <= 0 then return {} end
@@ -5033,12 +5054,12 @@ out[#out + 1] = { P = planters[((pi + i - 2) % #planters) + 1], field = fields[(
 end
 return out
 end
--- Nectar: nectars that are below their minimum, most important first
+
 local need = {}
 for _, N in ipairs(PLT.NECTARS) do
 if cfg["nectar" .. N] then
 local min = math.min(24, tonumber(cfg["nectar" .. N .. "Min"]) or 12)
--- one planter per nectar: nothing new while one is already growing for it, and nothing for a nectar that is at its minimum
+
 local covered = false
 for _, e in ipairs(entries) do if e.nectar == N then covered = true end end
 local after = PLT.nectarAfterCycle(N, entries)
@@ -5058,7 +5079,7 @@ for _, nd in ipairs(need) do
 if #out >= free then break end
 local ranked = {}
 for _, P in ipairs(planters) do ranked[#ranked + 1] = P end
--- a planter type that is not already growing / chosen comes first (you may own only one of it); best nectar bonus after that
+
 table.sort(ranked, function(a, b)
 local ua, ub = usedP[a.name] and 1 or 0, usedP[b.name] and 1 or 0
 if ua ~= ub then return ua < ub end
@@ -5172,7 +5193,7 @@ F.planterNote = "placed " .. c.P.name .. " in " .. c.field
 saveCfg()
 return true
 end
--- not placed: skip it briefly; only after 3 misses in a row is it treated as not owned for half an hour
+
 F.plFail = F.plFail or {}
 F.plFail[c.P.name] = (F.plFail[c.P.name] or 0) + 1
 cfg.planterNA[c.P.name] = os.time() + (F.plFail[c.P.name] >= 3 and 1800 or 300)
@@ -5181,7 +5202,7 @@ F.planterNote = c.P.name .. " not placed, tried: " .. table.concat(names, " / ")
 saveCfg()
 return false
 end
--- one planter action per call (harvest or place); returns true while there is more to do
+
 function F.planterRound(aliveFn)
 if not cfg.autoPlanters then return false end
 if not PLT.ready() then
@@ -5368,21 +5389,21 @@ print("[FrostHop] token textures nearby:\n" .. dump)
 if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/tokens_seen.txt", dump) end
 return string.format("Within 60 studs: %d ability, %d honey, %d treat, %d rare, %d baby love, %d attack | %d count as drops | %d item pictures read from the game (%d parts in Collectibles) | texture IDs printed and saved to FrostHop/tokens_seen.txt", n.ability, n.honey, n.treat, n.rare, n.babylove, n.damage, drops, F.gameIds, #folder:GetChildren())
 end
--- Tunnel Bear: fast tween to a corner of the green roof of the Instant Converter, wait for the bees to gather (a Baby Love token that
--- shows up is fast-tweened to and collected, but nothing waits for it), then fast tween into the Tunnel Bear Entrance and on down the
--- White Tunnel so the bear spawns, and wait there. If it does not spawn the trip is repeated (twice). The fight itself is in combat().
+
+
+
 F.attempt = F.attempt or {}
--- Tunnel waypoints: a model pivot can sit under the map, and a floor ray that starts underground finds nothing (the walk then
--- keeps that underground height). So the floor is looked for from ABOVE the point, and the waypoint is moved onto it.
+
+
 function F.tunnelFloorY(p)
 local hit = workspace:Raycast(Vector3.new(p.X, p.Y + 40, p.Z), Vector3.new(0, -120, 0), F.buildFloorRP())
 if hit and math.abs(hit.Position.Y - p.Y) <= 40 then return hit.Position.Y end
 return nil
 end
--- Tunnel Bear spawn spot (the only point the tunnel walk goes to)
+
 F.TB_SPOT = Vector3.new(507.3, 5.7, -45.7)
--- Noclip tween (smooth straight line) to a point. Noclip stays on for the whole move and is only switched off once it has
--- arrived (or the script is stopped). Returns true on arrival.
+
+
 function F.tunnelMove(target, keep)
 setNoclip(true)
 local spd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
@@ -5402,24 +5423,24 @@ end
 setNoclip(false)
 return false
 end
--- Tunnel Bear: noclip tween to a spot above its head ("Studs above Coco / Tunnel head"), directly over it
+
 function F.tunnelOver(m)
 local r = rootOf(m)
 if not r then return end
 local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
 local up = okB and (bcf.Position.Y + bsize.Y / 2 - r.Position.Y) or 8
 local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local alt = r.Position.Y + up + gap + F.standHeight() + 5 -- +5 studs extra clearance over its head
+local alt = r.Position.Y + up + gap + F.standHeight() + 5 
 local _, h = parts()
 if not h then return end
--- leg 1: straight up (same X and Z) to the set height, noclip kept on
+
 F.tunnelMove(Vector3.new(h.Position.X, alt, h.Position.Z), true)
--- leg 2: forward at that height until it is directly over the bear, then noclip is switched off
+
 local r2 = rootOf(m)
 if r2 then F.tunnelMove(Vector3.new(r2.Position.X, alt, r2.Position.Z)) end
 end
--- Tunnel Bear: noclip tween (one frame per call) to the exact spot directly above its head: top of the bear plus the
--- "Studs above Coco / Tunnel head" value plus standing height. Follows the bear while it moves.
+
+
 function F.tunnelHold(m)
 local _, h = parts()
 local r = rootOf(m)
@@ -5480,7 +5501,7 @@ end
 elseif tb.stage == 1 then
 local gw = tonumber(cfg.gatherWait) or 8
 local left = math.max(0, gw - (os.clock() - tb.at))
--- Baby Love: fast tween to it, collect it, come back to the corner. Never waited for.
+
 if cfg.babyLove and not tb.baby and tb.babyTries < 8 then
 local found, got = F.babyAtConverter(cp, appeared)
 if found then
@@ -5491,8 +5512,8 @@ if h2 and flat(h2.Position, cp) > 3 then goTo(cp, 2, appeared, spd, "tween") end
 return true
 end
 end
--- Baby Love comes first: the trip down the tunnel only starts once it is collected (and the bees have gathered).
--- If none ever shows up it gives up after 30s extra so the bear still gets spawned.
+
+
 local waitedB = os.clock() - tb.at
 local ready
 if cfg.babyLove then ready = tb.baby == true or waitedB >= 60 else ready = left <= 0 end
@@ -5511,7 +5532,7 @@ F.tunnelDeathAt = nil
 end
 else
 local waited = os.clock() - tb.at
--- the bear did not spawn: go back out and down the tunnel again (twice at most)
+
 if waited > 14 and tb.retries < 2 and tb.wps and #tb.wps > 0 then
 tb.retries = tb.retries + 1
 tb.stage, tb.wi, tb.wat = 2, 1, os.clock()
@@ -5522,8 +5543,8 @@ task.wait(0.3)
 end
 return true
 end
--- Coconut Crab: tween to the Pepper Patch (next to Spirit Bear when he is found), wait for the bees, tween to the Coconut Field
--- and wait there for the crab to exist. No spawn trigger is fired because none is known.
+
+
 function F.coconutPhase()
 if not cfg.killCoco then return false end
 local b
@@ -5566,7 +5587,7 @@ local left = math.max(0, (tonumber(cfg.gatherWait) or 8) - (os.clock() - cc.at))
 setAct("Coconut Crab", string.format("waiting for bees to gather (%ds)", math.ceil(left)))
 if left <= 0 then cc.stage, F.cocoDoneAt = 2, os.clock() else task.wait(0.25) end
 elseif cc.stage == 2 then
--- bees are with you now: go to the Coconut Field, which is what makes the crab spawn
+
 local cf = F.fieldPos("coconut")
 if not cf then
 F.coconutNote = "Coconut Field not found"
@@ -5580,7 +5601,7 @@ else
 cc.stage, cc.at = 3, os.clock()
 end
 else
--- hold in the middle of the Coconut Field until the crab spawns
+
 local cf2 = F.fieldPos("coconut")
 setAct("Coconut Crab", "waiting in field center")
 if cf2 and flat(hrp.Position, cf2) > 6 then
@@ -5591,7 +5612,7 @@ end
 end
 return true
 end
--- King Beetle: tween to the object named "King Beetle's Lair Entrance" and wait there for the boss to exist.
+
 function F.kingPhase()
 if not cfg.killKing then return false end
 local b
@@ -5605,7 +5626,7 @@ if not hrp then return false end
 local ent = F.landmark("lair", F.fieldPos("clover") or hrp.Position)
 local epos = ent and F.pivotOf(ent)
 if not epos then
--- no object named King Beetle's Lair Entrance: use the King Beetle spawner, then the Clover Field, instead of skipping the boss
+
 local sp = BOSS.spawner(b)
 epos = sp and F.pivotOf(sp)
 if epos then
@@ -5634,7 +5655,7 @@ task.wait(0.3)
 end
 return true
 end
--- Mondo Chick: during the spawn window, stand in Mountain Top Field and wait for it to exist (combat takes over once it does)
+
 function F.mondoPhase()
 if not (cfg.hopMondo and BOSS.window()) then return false end
 local _, hrp = parts()
@@ -5652,8 +5673,8 @@ task.wait(0.3)
 end
 return true
 end
--- selected rare drops are tweened to first, nearest first; collect() stops as soon as the token is gone and
--- blocks a token it failed to pick up so it is not targeted twice
+
+
 function F.rarePhase()
 if not cfg.rareOn then return false end
 local did = false
@@ -5675,7 +5696,7 @@ did = true
 end
 return did
 end
--- always-on reward items (tickets, berries, seeds, pineapples): walk to the nearest one at 75 st/s, ability tokens are ignored meanwhile
+
 function F.othersPhase()
 local did = false
 for _ = 1, 60 do
@@ -5697,10 +5718,10 @@ did = true
 end
 return did
 end
--- sprinkler tiers: 1 Basic (1 at once), 2 Silver Soakers (2), 3 Golden Gushers (3), 4 Diamond Drenchers (4), 5 Supreme Saturator (1)
+
 F.SPR_MAX = { 1, 2, 3, 4, 1 }
 F.SPR_NAMES = { { "supremesaturator", 5 }, { "diamonddrencher", 4 }, { "goldengusher", 3 }, { "silversoaker", 2 }, { "basicsprinkler", 1 } }
--- best effort: ask the game for the player's stats and look for a sprinkler name; cached for 10 minutes. Returns tier 1-5 or false.
+
 function F.detectSprinkler()
 if F.sprTier ~= nil and os.clock() - (F.sprTierAt or 0) < 600 then return F.sprTier end
 F.sprTier, F.sprTierAt = false, os.clock()
@@ -5739,9 +5760,9 @@ local t0 = os.clock()
 while not done and os.clock() - t0 < 3 do task.wait(0.1) end
 return F.sprTier
 end
--- stand perfectly still, jump, and fire the placement 80 ms before the top of the jump (right before falling back down).
--- The apex time is worked out from the humanoid's real jump height / power and the world gravity before jumping, then the
--- live vertical speed is used to fire at exactly the right moment. No walking happens until the sprinkler is placed.
+
+
+
 F.SPR_LEAD = 0.08
 function F.jumpPlace(cmd, name, abort)
 local _, hrp, hum = parts()
@@ -5783,7 +5804,7 @@ if e >= fireAt + (started and 0.05 or 0.1) then break end
 end
 pcall(function() cmd:FireServer({ Name = name }) end)
 if F.bigJump then hum.JumpPower, hum.JumpHeight = oldPower, oldHeight end
--- wait to land before anything else moves the character
+
 local t1 = os.clock()
 task.wait(0.15)
 while os.clock() - t1 < 1.5 and hum.FloorMaterial == Enum.Material.Air do task.wait(0.05) end
@@ -5801,7 +5822,7 @@ end
 local tier = math.floor(tonumber(cfg.sprinklerTier) or 0)
 if tier < 1 or tier > 5 then tier = F.detectSprinkler() or 1 end
 local n = F.SPR_MAX[tier] or 1
--- layout is built around the sprout (the sprout is solid, so nothing is placed at its centre)
+
 local zone = zoneAt(pos)
 local R = 14
 local OFF
@@ -5826,7 +5847,7 @@ F.sprinkNote = "fired '" .. name .. "' x" .. i .. " of " .. n .. " (tier " .. to
 end
 return true
 end
--- auto swing: whenever a sprout is up and you are next to it, fire the game's collect remote and activate the held tool
+
 task.spawn(function()
 while not shuttingDown do
 task.wait(0.15)
@@ -5849,8 +5870,8 @@ end)
 end
 end
 end)
--- mob dodge: when a normal (non-boss) mob gets inside its attack range, walk out of it and jump once every 2s
--- until the bees kill it. Bosses are left to their own logic.
+
+
 F.dodging = false
 F.dodgeIgnore = setmetatable({}, { __mode = "k" })
 F.DODGE_SKIP = { "stump", "snail", "vicious", "windy", "mondo", "coconut", "coco crab", "tunnel bear", "king beetle" }
@@ -5894,10 +5915,10 @@ local near = F.mobThreats(hrp, range + 30)
 if #near == 0 then F.dodging, holdSince = false, nil return end
 local nearest = near[1]
 for _, t in ipairs(near) do if t.d < nearest.d then nearest = t end end
-if not F.dodging and nearest.d > range then return end -- nothing is in its attack range yet, keep farming
+if not F.dodging and nearest.d > range then return end 
 F.dodging = true
 holdSince = holdSince or os.clock()
--- the bees cannot kill it (too far, stuck...): stop dodging it for a while instead of freezing the farm
+
 if os.clock() - holdSince > 25 then
 for _, t in ipairs(near) do F.dodgeIgnore[t.m] = os.clock() + 40 end
 F.dodging, holdSince = false, nil
@@ -5927,7 +5948,7 @@ end
 end)
 end
 end)
--- safety net: never stay in noclip while nothing is moving the character, and pull it back up if it falls through the map
+
 task.spawn(function()
 local safe
 while not shuttingDown do
@@ -5967,7 +5988,7 @@ end
 local function step()
 local _, hrp = parts()
 if not hrp then return end
--- no bosses, sprouts or farming while the hive is still being claimed (that trip was wasted time)
+
 if F.hiveBusy then task.wait(0.25) return end
 if F.babyGrab(nil, nil, nil) then return end
 if sproutPhase() then return end
@@ -6214,7 +6235,7 @@ local gui = new("ScreenGui", {
 Name = "FrostHop_UI_x7q", ResetOnSpawn = false, DisplayOrder = 1, IgnoreGuiInset = false,
 ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, guiParent)
--- low layer order so executor UIs (Delta etc.) draw over FrostHop, and hidden while the Roblox menu (logo button / Esc) is open
+
 do
 local GuiSvc = game:GetService("GuiService")
 local hiddenByMenu = false
@@ -7195,7 +7216,7 @@ end
 end
 local cMain = card(pMain)
 addToggle(cMain, "Don't hop", "dontHop")
-addSlider(cMain, "Check time", "checkTime", 1, 60, nil, nil, "s")
+addSlider(cMain, "Alt follow check time", "checkTime", 1, 60, nil, nil, "s")
 addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
 local cFarm = card(pMain, "Farming")
 addToggle(cFarm, "Auto farm (walk / tween)", "farmOn")
@@ -7400,7 +7421,7 @@ end
 local altGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(cAlt) }, cAlt)
 U.listLayout(altGroup, 4)
 applyRole = function()
-mainGroup.Visible = false -- usernames are discovered from the room key now
+mainGroup.Visible = false 
 altGroup.Visible = false
 keepRow.Visible = cfg.roleAlt
 genRow.Visible = cfg.roleMain
@@ -7560,6 +7581,7 @@ addStat(cVicStats, "Session vics seen", function() return fmt(cfg.session.vics) 
 addStat(cVicStats, "Session kills (all targets)", function() return fmt(cfg.session.kills or 0) end)
 addStat(cVicStats, "Gifted vics (session)", function() return fmt(cfg.session.gifted) end)
 addStat(cVicStats, "All time vics", function() return fmt(cfg.stats.vics) end)
+addStat(cVicStats, "All time Vicious kills", function() return fmt(cfg.stats.vicKills or 0) end)
 addStat(cVicStats, "Session time", function() return U.fmtTime(cfg.session.secs) end)
 local rb = addButton(cVicStats, "Reset session", function() resetSession() end)
 rb.Size = UDim2.new(1, 0, 0, 32)
@@ -7568,7 +7590,6 @@ addToggle(cVicSet, "Hop for Vicious Bee", "hopVic")
 addToggle(cVicSet, "Only gifted", "onlyGifted")
 addSlider(cVicSet, "Min level", "minLvl", 1, 12, "maxLvl", true)
 addSlider(cVicSet, "Max level", "maxLvl", 1, 12, "minLvl", false)
-addStepper(cVicSet, "Hop delay (s)", "vicDelay", 0, 60, 1)
 addToggle(cVicSet, "Skip vic about to despawn", "skipOldVic")
 local vicResult = addNote(cVicSet, "Press the button while a vic is alive to see if it is detected.", 110)
 local vtb = addButton(cVicSet, "Test vic detection", function()
@@ -7586,6 +7607,7 @@ addStatusCard(pSpr)
 local cSprStats = card(pSpr)
 addStat(cSprStats, "Session sprouts", function() return fmt(cfg.session.sprouts) end)
 addStat(cSprStats, "All time sprouts", function() return fmt(cfg.stats.sprouts) end)
+addStat(cSprStats, "All time sprout kills", function() return fmt(cfg.stats.sproutKills or 0) end)
 local cSprSet = card(pSpr)
 addToggle(cSprSet, "Hop for sprouts", "hopSprouts")
 addStepper(cSprSet, "Loot wait (s)", "lootWait", 0, 120, 1)
@@ -7644,7 +7666,7 @@ end)
 wtb.Size = UDim2.new(1, 0, 0, 32)
 footer(pWin)
 end
-if not LEAN then -- Bosses tab
+if not LEAN then 
 addStatusCard(pBoss)
 local cBossStats = card(pBoss)
 addStat(cBossStats, "Mondo Chick window", function()
@@ -7689,9 +7711,9 @@ end)
 b2tb.Size = UDim2.new(1, 0, 0, 32)
 footer(pBoss)
 end
-if not LEAN then -- Planters tab
+if not LEAN then 
 addStatusCard(pPlant)
--- card with a clickable header (down arrow = open, left arrow = closed), same look as the other cards
+
 local function collapsible(page, title, startOpen)
 local f = new("Frame", {
 Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
@@ -7715,7 +7737,7 @@ arrow.Text = body.Visible and "▼" or "◀"
 end)
 return body
 end
--- dropdown button; onPick(option) is called when one is chosen
+
 local function dropdown(c, getLabel, options, onPick)
 local box = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(c) }, c)
 U.listLayout(box, 4)
@@ -7755,7 +7777,7 @@ end)
 return refresh, list
 end
 
--- Planters: Auto Planters + Method
+
 local cMain = collapsible(pPlant, "Planters", true)
 addToggle(cMain, "Auto Planters", "autoPlanters")
 dropdown(cMain, function() return "Method: " .. tostring(cfg.planterMethod) end, PLT.METHODS, function(m)
@@ -7763,7 +7785,7 @@ cfg.planterMethod = m
 saveCfg()
 end)
 
--- Planter Timers (live)
+
 local cTim = collapsible(pPlant, "Planter Timers", true)
 for i = 1, 3 do
 local r = row(cTim, 26)
@@ -7782,7 +7804,7 @@ end
 end
 end
 
--- Nectar: presets, allowed planters / fields, harvest rules and the five nectars
+
 local cNec = collapsible(pPlant, "Nectar", false)
 local allowRefresh = {}
 local presetRefresh
@@ -7955,7 +7977,7 @@ p, n = p.Parent, n + 1
 end
 return false
 end
--- keep only parts you can walk on inside a field (flowers have no hitbox, so these stop you falling through)
+
 local function keepDecor(x)
 if not (x:IsA("BasePart") and x.CanCollide) then return false end
 local pos, sz = x.Position, x.Size
@@ -8300,7 +8322,7 @@ end
 end
 end
 end
--- never leave my own character hidden or changed by a hide option
+
 local me = lp.Character
 if me then
 for _, d in ipairs(me:GetDescendants()) do
@@ -8315,7 +8337,7 @@ if next(props) == nil then claims[d] = nil forced[d] = nil end
 end
 end
 end
--- the game re-applies flower textures when fields regrow: keep stripping them
+
 if cfg.fpsDestroyTextures then
 local fl = workspace:FindFirstChild("Flowers")
 if fl then
