@@ -4295,33 +4295,55 @@ while #out > F.ROUTE_MAX do table.remove(out) end
 return out
 end
 -- tween to the far token in one continuous run, flying through every token on the way
+F.ROUTE_REPLAN = 0.1
+-- tween to the far token, re-checking the route every F.ROUTE_REPLAN seconds so tokens that spawn
+-- on the way (or right next to me, during sprouts) are picked up instead of missed
 function F.routeFly(tok, abort)
-local pts = {}
-for _, e in ipairs(F.routeWaypoints(tok)) do pts[#pts + 1] = e.part end
-pts[#pts + 1] = tok.part
 local speed = F.TOP_SPEED
 local result = "ok"
 F.moving = (F.moving or 0) + 1
 setNoclip(true)
 pcall(function()
-local deadline = os.clock() + 6 + #pts
-for i, part in ipairs(pts) do
-local last = i == #pts
-local gy, gyAt, gyX, gyZ
+local deadline = os.clock() + 8
+local done = setmetatable({}, { __mode = "k" })
+local part, last, planAt = nil, true, 0
+local gy, gyAt, gyX, gyZ, gyPart
 while true do
+local now = os.clock()
 if not on() or (abort and abort()) then result = "aborted" return end
-if os.clock() > deadline then result = "stuck" return end
-if not part.Parent then break end
-if not last and F.isCollecting(part) then countToken() break end
+if now > deadline then result = "stuck" return end
+if not tok.part.Parent then return end
 local _, hrp = parts()
 if not hrp then result = "aborted" return end
+
+if not part or not part.Parent or done[part] or now - planAt >= F.ROUTE_REPLAN then
+planAt = now
+part, last = tok.part, true
+local best, bd = nil, 1e18
+if F.sprFast then
+local looting = true
+for _, t in ipairs(tokensNear(hrp.Position, 14, false, 40, nil, looting)) do
+if t.part ~= tok.part and not done[t.part] and not F.isCollecting(t.part) then
+local d = (t.pos - hrp.Position).Magnitude
+if d < bd then best, bd = t.part, d end
+end
+end
+end
+if best then
+part, last = best, false
+else
+for _, e in ipairs(F.routeWaypoints(tok)) do
+if not done[e.part] and e.part.Parent and not F.isCollecting(e.part) then part, last = e.part, false break end
+end
+end
+end
+
 local tp = part.Position
-local now = os.clock()
-if not gyAt or now - gyAt > 0.3 or math.abs(tp.X - gyX) > 1 or math.abs(tp.Z - gyZ) > 1 then
+if gyPart ~= part or not gyAt or now - gyAt > 0.3 or math.abs(tp.X - gyX) > 1 or math.abs(tp.Z - gyZ) > 1 then
 gy = tp.Y + 0.5
 local fy = F.floorY(tp)
 if fy and tp.Y - fy <= 14 then gy = fy + F.standHeight() end
-gyAt, gyX, gyZ = now, tp.X, tp.Z
+gyPart, gyAt, gyX, gyZ = part, now, tp.X, tp.Z
 end
 local goal = Vector3.new(tp.X, gy, tp.Z)
 local cur = hrp.Position
@@ -4334,7 +4356,7 @@ local rot = hrp.CFrame - hrp.CFrame.Position
 if dist <= math.max(step, 1.5) then
 hrp.CFrame = CFrame.new(goal) * rot
 hrp.AssemblyLinearVelocity = Vector3.zero
-if not last then
+if last then return end
 -- sit on the token for a few frames so the server registers the touch
 for _ = 1, F.ROUTE_DWELL do
 if not part.Parent or F.isCollecting(part) then break end
@@ -4349,9 +4371,10 @@ local _, h2 = parts()
 if h2 and firetouchinterest and part.Parent then pcall(function() firetouchinterest(h2, part, 1) end) end
 F.touchedAt[part] = os.clock()
 countToken()
-end
-break
-end
+done[part] = true
+deadline = math.max(deadline, os.clock() + 2)
+planAt = 0
+else
 hrp.CFrame = CFrame.new(cur + delta.Unit * step) * rot
 hrp.AssemblyLinearVelocity = Vector3.zero
 hrp.AssemblyAngularVelocity = Vector3.zero
@@ -4511,6 +4534,172 @@ F.topAt = now
 F.topHas = F.topRare() ~= nil
 return F.topHas
 end
+-- ===== persistent sprout route =====
+-- Builds ONE route through the tokens (best value per second) and keeps it. New tokens are only
+-- inserted where they cost the least extra time, and only if they don't drag the rewards/sec down.
+-- The route is never thrown away and rebuilt, so you don't zig-zag when something new spawns.
+F.RT_SPEED = 160 -- studs/sec, only used to estimate the route (real speed is F.scaleSpeed)
+F.RT_DWELL = 0.07 -- estimated seconds spent touching each token
+F.RT_SCAN = 0.1 -- how often new tokens are looked for and inserted
+F.RT_KEEP = 0.9 -- a new token must keep at least this fraction of the route's current value/sec
+F.RT_LIFE = 4 -- ordinary tokens are skipped if they would despawn before the route reaches them
+F.RT_HEAD_MAX = 2.5 -- give up on a single token after this many seconds
+function F.rtValue(tk)
+local rk = F.rankOf(tk)
+if rk <= 20 then return 10 end
+if rk < 100 then return 5 end
+if tk.other then return 3 end
+return 1
+end
+function F.rtInsert(rt, inRt, tk, from, now)
+local part = tk.part
+local v = F.rtValue(tk)
+local spd = F.RT_SPEED
+local p = tk.pos
+local n = #rt
+local arr, prevp, T, V = {}, from, 0, 0
+for i, e in ipairs(rt) do
+local ep = e.part.Position
+T = T + (ep - prevp).Magnitude / spd + F.RT_DWELL
+arr[i] = T
+V = V + e.v
+prevp = ep
+end
+local bestI, bestAdd, bestPrev, bestPrevT = nil, 1e18, from, 0
+prevp = from
+for i = 1, n + 1 do
+local nxt = rt[i] and rt[i].part.Position
+local add = (p - prevp).Magnitude / spd + F.RT_DWELL
+if nxt then add = add + (nxt - p).Magnitude / spd - (nxt - prevp).Magnitude / spd end
+if add < bestAdd then bestI, bestAdd, bestPrev, bestPrevT = i, add, prevp, (i > 1 and arr[i - 1] or 0) end
+prevp = nxt
+end
+if not bestI then return false end
+if v <= 1 then
+local fs = F.firstSeen[part]
+local age = fs and (now - fs) or 0
+if age + bestPrevT + (p - bestPrev).Magnitude / spd > F.RT_LIFE then return false end
+end
+if n > 0 and T > 0 and bestAdd > 0.12 then
+if (V + v) / (T + bestAdd) < (V / T) * F.RT_KEEP then return false end
+end
+table.insert(rt, bestI, { part = part, v = v })
+inRt[part] = true
+return true
+end
+function F.routeRun(center, abort)
+local top = F.topRare()
+if top then
+F.tok = top
+collect(top, abort)
+F.tok = nil
+return true
+end
+local rt = {}
+local inRt = setmetatable({}, { __mode = "k" })
+local tries = setmetatable({}, { __mode = "k" })
+local ran = false
+local scanAt, t0 = 0, os.clock()
+local headPart, headSince
+local gy, gyAt, gyX, gyZ, gyPart
+F.moving = (F.moving or 0) + 1
+setNoclip(true)
+local okR, errR = pcall(function()
+while true do
+local now = os.clock()
+if not on() or (abort and abort()) then return end
+if F.dodging then task.wait(0.1) return end
+if now - t0 > 30 then return end
+local _, hrp = parts()
+if not hrp then return end
+
+if now >= scanAt or #rt == 0 then
+scanAt = now + F.RT_SCAN
+for i = #rt, 1, -1 do
+local e = rt[i]
+if not e.part.Parent or F.isCollecting(e.part) or blockedNow(e.part) then
+inRt[e.part] = nil
+table.remove(rt, i)
+end
+end
+if F.hasTopRare() then
+local tp0 = F.topRare()
+if tp0 then return end
+end
+local cands = {}
+for _, tk in ipairs(tokensNear(center, 60, true, 30, false, true)) do
+if not inRt[tk.part] then
+tk.rtScore = F.rtValue(tk) / ((tk.pos - hrp.Position).Magnitude + 10)
+cands[#cands + 1] = tk
+end
+end
+table.sort(cands, function(a, b) return a.rtScore > b.rtScore end)
+for _, tk in ipairs(cands) do F.rtInsert(rt, inRt, tk, hrp.Position, now) end
+end
+if #rt == 0 then return end
+
+local e = rt[1]
+local part = e.part
+if headPart ~= part then headPart, headSince = part, now end
+if now - headSince > F.RT_HEAD_MAX then
+block(part, 4)
+inRt[part] = nil
+table.remove(rt, 1)
+headPart = nil
+else
+local tp = part.Position
+if gyPart ~= part or not gyAt or now - gyAt > 0.3 or math.abs(tp.X - gyX) > 1 or math.abs(tp.Z - gyZ) > 1 then
+gy = tp.Y + 0.5
+local fy = F.floorY(tp)
+if fy and tp.Y - fy <= 14 then gy = fy + F.standHeight() end
+gyPart, gyAt, gyX, gyZ = part, now, tp.X, tp.Z
+end
+local goal = Vector3.new(tp.X, gy, tp.Z)
+local cur = hrp.Position
+local delta = goal - cur
+local dist = delta.Magnitude
+local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+local step = F.scaleSpeed(dist) * dt
+local rot = hrp.CFrame - hrp.CFrame.Position
+if dist <= math.max(step, 1.5) then
+hrp.CFrame = CFrame.new(goal) * rot
+hrp.AssemblyLinearVelocity = Vector3.zero
+for _ = 1, F.ROUTE_DWELL do
+if not part.Parent or F.isCollecting(part) then break end
+local _, h = parts()
+if not h then break end
+h.CFrame = CFrame.new(part.Position.X, goal.Y, part.Position.Z) * rot
+h.AssemblyLinearVelocity = Vector3.zero
+if firetouchinterest then pcall(function() firetouchinterest(h, part, 0) end) end
+RunService.Heartbeat:Wait()
+end
+local _, h2 = parts()
+if h2 and firetouchinterest and part.Parent then pcall(function() firetouchinterest(h2, part, 1) end) end
+F.touchedAt[part] = os.clock()
+ran = true
+if not part.Parent or F.isCollecting(part) then
+countToken()
+else
+tries[part] = (tries[part] or 0) + 1
+if tries[part] >= 2 then block(part, 5) end
+end
+inRt[part] = nil
+table.remove(rt, 1)
+headPart = nil
+else
+hrp.CFrame = CFrame.new(cur + delta.Unit * step) * rot
+hrp.AssemblyLinearVelocity = Vector3.zero
+hrp.AssemblyAngularVelocity = Vector3.zero
+end
+end
+end
+end)
+F.moving = math.max(0, (F.moving or 1) - 1)
+setNoclip(false)
+if not okR then error(errR, 0) end
+return ran
+end
+
 local function sweep(center, radius, skipHT, abort, maxDy, dropsOnly, lootMode, allowTop)
 local _, hrp = parts()
 if not hrp then return false, false end
@@ -5385,7 +5574,15 @@ else task.wait(0.3) end
 return true
 end
 F.fastRewards, F.sprFast = true, true
-local okSw, swRes = pcall(sweep, pos, 60, true, gone, 30, false, true, true)
+local okSw, swRes
+if F.sprRoute ~= false then
+okSw, swRes = pcall(F.routeRun, pos, gone)
+if not okSw then
+F.sprRoute, F.rtErr = false, tostring(swRes)
+pcall(warn, "[FrostHop] sprout route error, using old sweep: " .. F.rtErr)
+end
+end
+if F.sprRoute == false then okSw, swRes = pcall(sweep, pos, 60, true, gone, 30, false, true, true) end
 F.fastRewards, F.sprFast = false, false
 if not okSw then error(swRes, 0) end
 if swRes then return true end
@@ -5396,12 +5593,10 @@ local spot = F.inZone(zone, pos + Vector3.new(math.cos(F.wander) * radius, 0, ma
 local checkAt, found = 0, false
 local res = goTo(spot, 4, function()
 if os.clock() >= checkAt then
-checkAt = os.clock() + 0.3
+checkAt = os.clock() + 0.1
 found = interrupt()
 if not found then
-for _, tk in ipairs(tokensNear(pos, 48, true, 30, true)) do
-if tk.rare or tk.other then found = true break end
-end
+found = #tokensNear(pos, 60, true, 30, false, true) > 0
 end
 end
 return found or gone()
@@ -6260,6 +6455,7 @@ end
 
 
 F.SPR_LEAD = 0.08
+F.SPR_DELAY = 1.0 -- seconds to wait after each sprinkler is placed, before tweening to the next spot
 function F.jumpPlace(cmd, name, abort)
 local _, hrp, hum = parts()
 if not (hrp and hum) then return false end
@@ -6300,11 +6496,6 @@ if e >= fireAt + (started and 0.05 or 0.1) then break end
 end
 pcall(function() cmd:FireServer({ Name = name }) end)
 if F.bigJump then hum.JumpPower, hum.JumpHeight = oldPower, oldHeight end
-
-local t1 = os.clock()
-task.wait(0.15)
-while os.clock() - t1 < 1.5 and hum.FloorMaterial == Enum.Material.Air do task.wait(0.05) end
-task.wait(0.2)
 return true
 end
 function F.placeSprinklers(pos, abort)
@@ -6341,7 +6532,11 @@ if res == "aborted" then return false end
 task.wait(0.15)
 F.bigJump = n > 1
 if not F.jumpPlace(cmd, name, abort) then return false end
-task.wait(0.8)
+local tw = os.clock()
+while os.clock() - tw < F.SPR_DELAY do
+if not on() or abort() then return false end
+task.wait(0.05)
+end
 F.sprDoneSet[i] = true
 F.sprinkNote = "fired '" .. name .. "' x" .. i .. " of " .. n .. " (tier " .. tostring(tier) .. ")"
 end
