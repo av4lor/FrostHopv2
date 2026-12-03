@@ -4267,6 +4267,9 @@ block(p, F.fails[p] >= lim and 600 or secs)
 end
 F.ROUTE_WIDTH = 30
 F.ROUTE_MAX = 10
+F.ROUTE_SPEED = 235
+F.TOP_SPEED = 325
+F.ROUTE_DWELL = 4
 -- tokens that sit near the straight line between me and the target, nearest first
 function F.routeWaypoints(tok)
 local _, hrp = parts()
@@ -4296,7 +4299,7 @@ function F.routeFly(tok, abort)
 local pts = {}
 for _, e in ipairs(F.routeWaypoints(tok)) do pts[#pts + 1] = e.part end
 pts[#pts + 1] = tok.part
-local speed = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
+local speed = F.ROUTE_SPEED
 local result = "ok"
 F.moving = (F.moving or 0) + 1
 setNoclip(true)
@@ -4331,7 +4334,18 @@ if dist <= math.max(step, 1.5) then
 hrp.CFrame = CFrame.new(goal) * rot
 hrp.AssemblyLinearVelocity = Vector3.zero
 if not last then
-if firetouchinterest then pcall(function() firetouchinterest(hrp, part, 0) firetouchinterest(hrp, part, 1) end) end
+-- sit on the token for a few frames so the server registers the touch
+for _ = 1, F.ROUTE_DWELL do
+if not part.Parent or F.isCollecting(part) then break end
+local _, h = parts()
+if not h then break end
+h.CFrame = CFrame.new(part.Position.X, goal.Y, part.Position.Z) * rot
+h.AssemblyLinearVelocity = Vector3.zero
+if firetouchinterest then pcall(function() firetouchinterest(h, part, 0) end) end
+RunService.Heartbeat:Wait()
+end
+local _, h2 = parts()
+if h2 and firetouchinterest and part.Parent then pcall(function() firetouchinterest(h2, part, 1) end) end
 F.touchedAt[part] = os.clock()
 countToken()
 end
@@ -4363,7 +4377,7 @@ if not protected and F.abilityLocked() then return false end
 
 
 local walkIt = false
-local tweenSpd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
+local tweenSpd = F.TOP_SPEED
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
 local function halt()
