@@ -1635,7 +1635,7 @@ if fixedSets[i][norm(k)] then sum = sum + v end
 end
 return sum
 end
-function F.stingerCount()
+function FHK.stingerCount()
 pollRewards()
 local sum = 0
 for k, v in pairs(rewards.last) do
@@ -3023,7 +3023,7 @@ cfg.stats.mondo = cfg.stats.mondo + 1
 saveCfg()
 FHK.sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
 end
-if r.vic and stingBase == nil then stingBase = F.stingerCount() end
+if r.vic and stingBase == nil then stingBase = FHK.stingerCount() end
 for _, key in ipairs({ "vic", "windy", "spr", "mondo", "boss" }) do
 if r[key] then
 goneAt[key] = nil
@@ -3059,7 +3059,7 @@ elseif cfg.dontHop then
 setStatus("Targets gone (hop disabled)")
 else
 if saw.vic and stingBase ~= nil and not (saw.windy or saw.spr or saw.mondo or saw.boss) then
-if not vicStingAt and F.stingerCount() > stingBase then vicStingAt = os.clock() end
+if not vicStingAt and FHK.stingerCount() > stingBase then vicStingAt = os.clock() end
 if vicStingAt and now - vicStingAt >= 1 then
 setStatus("Stingers collected, hopping")
 hop()
