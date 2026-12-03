@@ -5667,13 +5667,14 @@ setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
 
 if isCoco and not F.staged[m] then
 F.staged[m] = true
+local spawnAt = os.clock()
 local cfp = F.fieldPos("coconut")
 local _, h0 = parts()
 if cfp and h0 and flat(h0.Position, cfp) > 8 then
 goTo(groundBelow(cfp + Vector3.new(0, 4, 0)), 3, function() return monsterDead(m) end, nil, "tween")
 end
-local t0 = os.clock()
-while on() and not monsterDead(m) and os.clock() - t0 < 1 do
+local t0 = spawnAt
+while on() and not monsterDead(m) and os.clock() - t0 < 1.5 do
 setAct("Coconut Crab", "crab spawned, waiting in the field middle")
 task.wait(0.25)
 end
@@ -6555,9 +6556,7 @@ end
 elseif cc.stage == 1 then
 local left = math.max(0, (tonumber(cfg.gatherWait) or 8) - (os.clock() - cc.at))
 local near = F.beesNearby()
-if near then
-cc.stage, F.cocoDoneAt = 2, os.clock()
-elseif (F.dbg.beeOwned or 0) == 0 and left <= 0 then
+if left <= 0 and (near or (F.dbg.beeOwned or 0) == 0) then
 cc.stage, F.cocoDoneAt = 2, os.clock()
 else
 setAct("Coconut Crab", near and "bees here" or ((F.dbg.beeOwned or 0) > 0 and "waiting for my bees to get within 20 studs" or string.format("no bees detected, timer %ds", math.ceil(left))))
@@ -7025,7 +7024,7 @@ if (F.moving or 0) <= 0 then setNoclip(false) end
 if hum.Health > 0 and hum.FloorMaterial ~= Enum.Material.Air and F.sanePos(hrp.Position) then
 safe = hrp.Position
 F.lastSafe = safe
-elseif safe and on() and (hrp.Position.Y < safe.Y - 80 or not F.sanePos(hrp.Position)) then
+elseif safe and on() and not (F.platform and F.platform.Parent) and (hrp.Position.Y < safe.Y - 80 or not F.sanePos(hrp.Position)) then
 setNoclip(false)
 hrp.AssemblyLinearVelocity = Vector3.zero
 hrp.CFrame = CFrame.new(safe + Vector3.new(0, 5, 0))
