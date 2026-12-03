@@ -77,7 +77,6 @@ spGummy = true,
 spMoon = true,
 spSupreme = true,
 hopBosses = false,
-hopCoco = true,
 hopTunnel = true,
 hopKing = true,
 bossWait = 15,
@@ -153,12 +152,7 @@ sprinklerName = "Sprinkler Builder",
 gatherWait = 8,
 killKing = false,
 killTunnel = false,
-killCoco = false,
-useStinger = false,
-stingerName = "Stinger",
 babyLove = true,
-cocoHp = 150,
-cocoAbove = 5,
 babyLoveId = "1472256444",
 autoPlanters = false,
 planterMethod = "Nectar",
@@ -579,7 +573,6 @@ end
 return nil
 end
 BOSS.LIST = {
-{ key = "coco", cfgKey = "hopCoco", label = "Coconut Crab", words = { "coconut crab", "coco crab" }, spawnWords = { "coconut", "coco crab" } },
 { key = "tunnel", cfgKey = "hopTunnel", label = "Tunnel Bear", words = { "tunnel bear" }, spawnWords = { "tunnel bear" }, looseWords = { "tunnel" } },
 { key = "king", cfgKey = "hopKing", label = "King Beetle", words = { "king beetle" }, spawnWords = { "king beetle" } },
 }
@@ -1633,6 +1626,8 @@ end
 local conns = {}
 conns[#conns + 1] = workspace.DescendantAdded:Connect(considerSprout)
 local rewards = { init = false, last = {}, earned = {} }
+-- planters are placed/collected items, not rewards: never count them
+local function isPlanterKey(k) return string.find(string.lower(tostring(k)), "planter", 1, true) ~= nil end
 local function saveRewards(force)
 if not FHK.canFile or (LEAN and not force) then return end
 pcall(writefile, FHK.REW_FILE, HttpService:JSONEncode({ init = rewards.init, last = rewards.last, earned = rewards.earned }))
@@ -1646,7 +1641,7 @@ rewards.init = data.init == true
 if type(data.last) == "table" then rewards.last = data.last end
 if type(data.earned) == "table" then
 rewards.earned = data.earned
-for k, v in pairs(data.earned) do rewards.srv[k] = v end
+for k, v in pairs(data.earned) do if isPlanterKey(k) then data.earned[k] = nil else rewards.srv[k] = v end end
 end
 end
 end
@@ -1667,7 +1662,7 @@ local eggs = readInventory()
 if not eggs then return end
 local changed = false
 for k, v in pairs(eggs) do
-if type(k) == "string" and type(v) == "number" then
+if type(k) == "string" and type(v) == "number" and not isPlanterKey(k) then
 local before = rewards.last[k]
 if before == nil and rewards.init then before = 0 end
 if before ~= nil and v > before and cfg.enabled then
@@ -3268,7 +3263,7 @@ if not LEAN then
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}, { __mode = "k" }), lootUntil = 0, lootCenter = nil, lootSkip = false,
-planters = 0, platform = nil, excursion = false, lock = nil, tok = nil, planterNote = "", killed = setmetatable({}, { __mode = "k" }), staged = setmetatable({}, { __mode = "k" }), texCache = setmetatable({}, { __mode = "k" }) }
+planters = 0, platform = nil, excursion = false, lock = nil, tok = nil, planterNote = "", killed = setmetatable({}, { __mode = "k" }), texCache = setmetatable({}, { __mode = "k" }) }
 RLY.F = F
 local function parts()
 local c = lp.Character
@@ -3336,9 +3331,7 @@ pcall(function() RunService:UnbindFromRenderStep("FrostHopShowSelf") end)
 RunService:BindToRenderStep("FrostHopShowSelf", Enum.RenderPriority.Last.Value, function()
 local c = lp.Character
 if not c or shuttingDown then return end
-if (F.moving or 0) <= 0 and not F.platform then
-if os.clock() - lastRun < 0.25 then return end
-end
+if os.clock() - lastRun < 0.066 then return end
 lastRun = os.clock()
 if c ~= forChar or os.clock() - at > 1 then
 list, forChar, at = {}, c, os.clock()
@@ -3439,7 +3432,7 @@ end
 end
 F.ncConn = RunService.Stepped:Connect(function()
 if ncParts then
-for _, d in ipairs(ncParts) do d.CanCollide = false end
+for _, d in ipairs(ncParts) do if d.CanCollide then d.CanCollide = false end end
 end
 end)
 local zoneList, zoneListAt = nil, 0
@@ -4008,7 +4001,8 @@ for id in string.gmatch(tex, "%d%d%d%d%d+") do
 if id == F.JELLY_ID or F.gameBan[id] then banned = true break end
 end
 end
-if not banned and not isReward and tex ~= "" then
+if not banned and tex ~= "" then
+-- explicit bans (banNearest / your banned list) apply to every token, rewards included
 for id in string.gmatch(tex, "%d%d%d%d%d+") do
 if F.banTex[id] then banned = true break end
 end
@@ -4105,8 +4099,8 @@ return "banned list cleared"
 end
 function F.floorY(pos)
 local now = os.clock()
-if not F.floorRP or now - (F.floorRPAt or 0) > 1 or F.floorRPPlat ~= F.platform or F.floorRPFloat ~= F.cocoFloatPart then
-F.floorRP, F.floorRPAt, F.floorRPPlat, F.floorRPFloat = F.buildFloorRP(), now, F.platform, F.cocoFloatPart
+if not F.floorRP or now - (F.floorRPAt or 0) > 1 or F.floorRPPlat ~= F.platform then
+F.floorRP, F.floorRPAt, F.floorRPPlat = F.buildFloorRP(), now, F.platform
 end
 local hit = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -400, 0), F.floorRP)
 return hit and hit.Position.Y or nil
@@ -4122,7 +4116,6 @@ local f = workspace:FindFirstChild(n)
 if f then ex[#ex + 1] = f end
 end
 if F.platform then ex[#ex + 1] = F.platform end
-if F.cocoFloatPart then ex[#ex + 1] = F.cocoFloatPart end
 rp.FilterDescendantsInstances = ex
 return rp
 end
@@ -4141,9 +4134,9 @@ local folder = workspace:FindFirstChild("Collectibles")
 if not folder then return out end
 for _, c in ipairs(folder:GetChildren()) do
 local p = tokenPart(c)
-if p and p.Parent and not blockedNow(p) and not F.isBannedToken(p) then
+if p and p.Parent then
 local pos = p.Position
-if flat(pos, center) <= radius and math.abs(pos.Y - center.Y) <= (maxDy or 30) and mine(p) then
+if flat(pos, center) <= radius and math.abs(pos.Y - center.Y) <= (maxDy or 30) and mine(p) and not blockedNow(p) and not F.isBannedToken(p) then
 local k = kindOf(p)
 local unkReward = false
 local ri = k == "rare" and F.rareItemOf(p)
@@ -4792,10 +4785,10 @@ end
 end
 if below then return nil end
 
-for _, key in ipairs({ "tunnel", "king", "coco" }) do
+for _, key in ipairs({ "tunnel", "king" }) do
 for _, b in ipairs(BOSS.LIST) do
 if b.key == key then
-local want = (key == "coco" and cfg.killCoco) or (key == "tunnel" and cfg.killTunnel) or (key == "king" and cfg.killKing)
+local want = (key == "tunnel" and cfg.killTunnel) or (key == "king" and cfg.killKing)
 if want then
 local m = BOSS.alive(b)
 if m and rootOf(m) and not monsterDead(m) and BOSS.mine(b, m) then return { m = m, kind = "boss", label = b.label } end
@@ -4837,45 +4830,6 @@ if h.CanCollide then return false end
 end
 return true
 end
-F.COCO_HEIGHT = 32
--- fixed float: COCO_HEIGHT studs above the height I had when the crab fight started; no ground checks
-function F.startCocoFloat()
-F.stopCocoFloat()
-local _, h0 = parts()
-if not h0 then return end
-local baseY = h0.Position.Y
-local part = Instance.new("Part")
-part.Name = "FH_CocoFloat"
-part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, true, false, false, false
-part.Transparency, part.Size = 1, Vector3.new(14, 1, 14)
-part.Parent = workspace
-F.cocoFloatPart = part
-local want = baseY + F.COCO_HEIGHT
--- platform top is where my feet go; it eases under me so it never snaps or pushes me
-local top = want - F.standHeight()
-local belowT = nil
-F.cocoFloatConn = RunService.Heartbeat:Connect(function(dt)
-if not part.Parent then return end
-local _, h = parts()
-if not h then return end
-local tgt = Vector3.new(h.Position.X, top - 0.5, h.Position.Z)
-part.CFrame = CFrame.new(part.Position:Lerp(tgt, math.clamp(dt * 8, 0, 1)))
-if h.Position.Y < top - 6 then
-belowT = belowT or os.clock()
-if os.clock() - belowT > 0.4 then
-belowT = nil
-h.CFrame = CFrame.new(h.Position.X, want, h.Position.Z) * (h.CFrame - h.CFrame.Position)
-h.AssemblyLinearVelocity = Vector3.zero
-end
-else
-belowT = nil
-end
-end)
-end
-function F.stopCocoFloat()
-if F.cocoFloatConn then F.cocoFloatConn:Disconnect() F.cocoFloatConn = nil end
-if F.cocoFloatPart then F.cocoFloatPart:Destroy() F.cocoFloatPart = nil end
-end
 local function removePlatform()
 if F.conn then pcall(function() F.conn:Disconnect() end) F.conn = nil end
 if F.platform then
@@ -4883,162 +4837,14 @@ pcall(function() F.platform.CanCollide = false end)
 pcall(function() F.platform:Destroy() end)
 F.platform = nil
 end
-F.cocoPlatform = nil
 F.excursion = false
 end
-local function headParts(m)
-local list = {}
-for _, d in ipairs(m:GetDescendants()) do
-if d:IsA("BasePart") and string.find(string.lower(d.Name), "head", 1, true) then list[#list + 1] = d end
-end
-return list
-end
-local function headTopY(m, list)
-local best
-for _, d in ipairs(list) do
-if d.Parent then
-local y = d.Position.Y + d.Size.Y / 2
-if not best or y > best then best = y end
-end
-end
-if best then return best end
-local ok, cf, size = pcall(function() return m:GetBoundingBox() end)
-if ok and cf then return cf.Position.Y + size.Y / 2 end
-local r = rootOf(m)
-return r and r.Position.Y or 0
-end
-local function crabTopY(m, heads)
-local y = headTopY(m, heads)
-local ok, cf, size = pcall(function() return m:GetBoundingBox() end)
-if ok and cf then y = math.max(y, cf.Position.Y + size.Y / 2) end
-local r = rootOf(m)
-if r then y = math.max(y, r.Position.Y + r.Size.Y / 2) end
-return y
-end
-
-function F.snapToPlat(plat)
-if not (plat and plat.Parent) then return end
-local _, hrp = parts()
-if not hrp then return end
-local c = plat.Position
-hrp.CFrame = CFrame.new(c.X, c.Y + plat.Size.Y / 2 + F.standHeight() + 0.2, c.Z) * (hrp.CFrame - hrp.CFrame.Position)
-hrp.AssemblyLinearVelocity = Vector3.zero
-end
-
-
-
-local function makeCocoPlatform(m)
-local r = rootOf(m)
-if not r then return nil end
-local heads = headParts(m)
-local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local SIZE = 60
-local plat = Instance.new("Part")
-plat.Name = "FH_Platform"
-plat.Anchored = true
-plat.CanCollide = true
-plat.CanTouch = false
-plat.CanQuery = false
-plat.CastShadow = false
-plat.Transparency = 1
-plat.Size = Vector3.new(SIZE, 1, SIZE)
-plat.CFrame = CFrame.new(r.Position.X, crabTopY(m, heads) + gap - 0.5, r.Position.Z)
-plat.Parent = workspace
-F.platform, F.cocoPlatform = plat, plat
-F.snapToPlat(plat)
-local lastMove, belowAt = 0, nil
-F.conn = RunService.Heartbeat:Connect(function()
-if not plat.Parent then return end
-if monsterDead(m) or not m.Parent then
-plat.CanCollide = false
-return
-end
-if F.excursion then belowAt = nil return end
-local _, hrp = parts()
-if not hrp then return end
--- re-read the height setting every frame so changing "Studs above Coco head" mid-fight takes effect
-local gapNow = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local tgtY = crabTopY(m, heads) + gapNow - 0.5
-local dy = tgtY - plat.Position.Y
-if math.abs(dy) > 0.05 then
-local pp = plat.Position
-local onPlat = math.abs(hrp.Position.X - pp.X) <= SIZE / 2 + 2 and math.abs(hrp.Position.Z - pp.Z) <= SIZE / 2 + 2
-plat.CFrame = CFrame.new(pp.X, tgtY, pp.Z)
-if onPlat then
-hrp.CFrame = hrp.CFrame + Vector3.new(0, dy, 0)
-hrp.AssemblyLinearVelocity = Vector3.zero
-end
-end
-local c = plat.Position
-local rr = rootOf(m)
-
-local fieldC = F.fieldPos("coconut")
-local followOk = not fieldC or flat(rr and rr.Position or c, fieldC) <= 55
-if rr and followOk and os.clock() - lastMove > 2 and Vector3.new(rr.Position.X - c.X, 0, rr.Position.Z - c.Z).Magnitude > SIZE * 0.35 then
-lastMove = os.clock()
-local nc = Vector3.new(rr.Position.X, c.Y, rr.Position.Z)
-local rel = hrp.Position - c
-local onTop = math.abs(rel.X) <= SIZE / 2 + 2 and math.abs(rel.Z) <= SIZE / 2 + 2 and rel.Y > 0 and rel.Y < 12
-plat.CFrame = CFrame.new(nc)
-if onTop then hrp.CFrame = hrp.CFrame + (nc - c) end
-end
-
-if hrp.Position.Y < plat.Position.Y - 10 then
-belowAt = belowAt or os.clock()
-if os.clock() - belowAt > 1.5 then belowAt = nil F.snapToPlat(plat) end
-else
-belowAt = nil
-end
-end)
-return plat
-end
-local function cocoRise(m)
-local heads = headParts(m)
-local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-setNoclip(true)
-local stageUp = true
-local t0 = os.clock()
-while on() and not monsterDead(m) and os.clock() - t0 < 25 do
-local rr = rootOf(m)
-local _, hh = parts()
-if not rr or not hh then break end
-local topY = crabTopY(m, heads) + gap
-local cur = hh.Position
-local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
-local np
-if stageUp then
-local dy = topY - cur.Y
-if math.abs(dy) < 0.6 then
-stageUp = false
-else
-np = Vector3.new(cur.X, cur.Y + math.sign(dy) * math.min(math.abs(dy), 120 * dt), cur.Z)
-end
-else
-local fd = Vector3.new(rr.Position.X - cur.X, 0, rr.Position.Z - cur.Z)
-if fd.Magnitude <= 4 then break end
-local stepV = fd.Unit * math.min(fd.Magnitude, 120 * dt)
-np = Vector3.new(cur.X + stepV.X, topY, cur.Z + stepV.Z)
-end
-if np then
-hh.CFrame = CFrame.new(np) * (hh.CFrame - hh.CFrame.Position)
-hh.AssemblyLinearVelocity = Vector3.zero
-hh.AssemblyAngularVelocity = Vector3.zero
-end
-end
-end
-local function makePlatform(m, extra, aboveHead, skipClear)
+local function makePlatform(m, extra, skipClear)
 extra = extra or 0
 local r = rootOf(m)
 if not r then return nil end
-local heads = aboveHead and headParts(m) or nil
-local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local top
-if aboveHead then
-top = Vector3.new(r.Position.X, crabTopY(m, heads) + gap, r.Position.Z)
-else
-top = r.Position + Vector3.new(0, 5 + extra, 0)
-end
-if not aboveHead and not skipClear and not hasClearance(top) then return nil end
+local top = r.Position + Vector3.new(0, 5 + extra, 0)
+if not skipClear and not hasClearance(top) then return nil end
 local plat = Instance.new("Part")
 plat.Name = "FH_Platform"
 plat.Anchored = true
@@ -5055,13 +4861,7 @@ F.conn = RunService.Heartbeat:Connect(function(dt)
 if not plat.Parent then return end
 local rr = rootOf(m)
 if not rr or monsterDead(m) then return end
-local goal
-if aboveHead then
-local g = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-goal = CFrame.new(rr.Position.X, crabTopY(m, heads) + g - 0.5, rr.Position.Z)
-else
-goal = CFrame.new(rr.Position + Vector3.new(0, 4.5 + extra, 0))
-end
+local goal = CFrame.new(rr.Position + Vector3.new(0, 4.5 + extra, 0))
 plat.CFrame = plat.CFrame:Lerp(goal, math.clamp(dt * 6, 0, 1))
 if not F.excursion then
 local _, hrp = parts()
@@ -5208,7 +5008,7 @@ local d = F.lm[key]
 local pos = d and F.pivotOf(d)
 lines[#lines + 1] = names[key] .. ": " .. (pos and (d.Name .. " @ " .. fmt(pos)) or "NOT FOUND")
 end
-for _, w in ipairs({ "pineapple", "pepper", "coconut", "mountaintop" }) do
+for _, w in ipairs({ "pineapple", "pepper", "mountaintop" }) do
 local p = F.fieldPos(w)
 lines[#lines + 1] = "field '" .. w .. "': " .. (p and fmt(p) or "NOT FOUND")
 end
@@ -5310,47 +5110,6 @@ end
 end
 return nil
 end
-local function babyThresholds(label)
-if label == "Coconut Crab" then return { (tonumber(cfg.cocoHp) or 150) * 100 } end
-if label == "Tunnel Bear" then return nil end 
-return nil
-end
-local BABY_WINDOW = 6
-local babyFired = setmetatable({}, { __mode = "k" })
-local function babyLoveRunInner(m, plat)
-local endAt = os.clock() + BABY_WINDOW
-local hardEnd = os.clock() + 15
-while on() and not monsterDead(m) and os.clock() < endAt and os.clock() < hardEnd do
-local _, hrp = parts()
-if not hrp then return end
-local r = rootOf(m)
-local center = r and r.Position or hrp.Position
-setAct("Baby Love", string.format("%ds window", math.max(0, math.ceil(endAt - os.clock()))))
-local best, bd
-for _, tk in ipairs(tokensNear(center, 70, false, 80)) do
-if tk.kind == "babylove" then
-local d = (tk.pos - hrp.Position).Magnitude
-if not best or d < bd then best, bd = tk, d end
-end
-end
-if best then
-F.excursion = plat ~= nil
-local got = collect(best, function() return monsterDead(m) end)
-F.excursion = false
-if plat and F.cocoPlatform == plat then F.snapToPlat(plat) end
-if got then endAt = math.max(endAt, os.clock() + 2) end
-else
-task.wait(0.15)
-end
-end
-end
-local function babyLoveRun(m, plat)
-F.babyOK = true
-local ok, err = pcall(babyLoveRunInner, m, plat)
-F.babyOK = false
-if not ok then error(err, 0) end
-end
-
 function F.babyAtConverter(cp, abort)
 F.babyOK = true
 local ok, a, b = pcall(function()
@@ -5388,7 +5147,6 @@ F.excursion = plat ~= nil
 local gotIt = collect(best, abort)
 if gotIt and F.tb then F.tb.baby = true end
 F.excursion = false
-if plat and F.cocoPlatform == plat then F.snapToPlat(plat) end
 return true
 end)
 F.babyOK = false
@@ -5405,12 +5163,8 @@ function F.windyDamageOk(p)
 local it = F.damageItemOf(p)
 return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Vicious Bee Impale")
 end
-function F.cocoDamageOk(p)
-local it = F.damageItemOf(p)
-return it ~= nil and (it[1] == "Rage" or it[1] == "Melody" or it[1] == "Vicious Bee Impale")
-end
 F.KITE_DIST = 30
--- keeps a point inside the field the crab is standing in (no clamp if the crab isn't in a field)
+-- keeps a point inside the field the boss is standing in (no clamp if it is not in a field)
 function F.fieldClamp(c, p)
 local z = zoneAt(c)
 if z then return F.inZone(z, p, p.Y, 6) end
@@ -5528,7 +5282,6 @@ end
 F.dbg.beeOwned = owned
 return near > 0
 end
-F.cocoHaz, F.cocoMarks, F.cocoScanAt = {}, {}, 0
 F.dbg = F.dbg or {}
 F.gen = F.gen or 0
 -- death/respawn: bump the generation so every running combat/dodge loop exits and re-reads the character
@@ -5544,110 +5297,9 @@ end
 task.wait(0.5)
 end
 end)
--- red circles the crab shows where a coconut will land: flat, see-through, red, not collidable
-local function isLandingMarker(d)
-if not d:IsA("BasePart") or d.CanCollide then return false end
-local c = d.Color
-if not (c.R > 0.6 and c.G < 0.35 and c.B < 0.35) then return false end
-if d.Transparency < 0.1 or d.Transparency > 0.9 then return false end
-return d.Size.Y <= 1.5 and math.max(d.Size.X, d.Size.Z) >= 3
-end
-function F.cocoScan(m)
-local now = os.clock()
-if now - F.cocoScanAt < 0.2 then return end
-F.cocoScanAt = now
-F.cocoHaz, F.cocoMarks = {}, {}
-local r = rootOf(m)
-local center = r and r.Position or Vector3.zero
-for _, d in ipairs(workspace:GetDescendants()) do
-if d:IsA("BasePart") and not d:IsDescendantOf(m) and not (lp.Character and d:IsDescendantOf(lp.Character)) then
-if isLandingMarker(d) and (d.Position - center).Magnitude < 120 then
-F.cocoMarks[#F.cocoMarks + 1] = d.Position
-elseif not d.Anchored and string.find(squashName(d.Name), "coconut", 1, true) then
-F.cocoHaz[#F.cocoHaz + 1] = d
-end
-end
-end
-end
--- nearest spot (around me) farthest from every marker, falling coconut and crab part; kept inside the field
-function F.safeSpot(m, h, r)
-local threats = {}
-for _, p in ipairs(F.cocoMarks) do threats[#threats + 1] = p end
-for _, d in ipairs(F.cocoHaz) do if d.Parent then threats[#threats + 1] = d.Position end end
-for _, d in ipairs(m:GetDescendants()) do
-if d:IsA("BasePart") and d ~= r and d ~= h then threats[#threats + 1] = d.Position end
-end
-local best, bestScore = nil, -1
-for i = 0, 11 do
-local ang = i * math.pi / 6
-local cand = F.fieldClamp(r.Position, h.Position + Vector3.new(math.cos(ang) * 14, 0, math.sin(ang) * 14))
-local score = 1e9
-for _, t in ipairs(threats) do score = math.min(score, flat(cand, t)) end
-if score > bestScore then best, bestScore = cand, score end
-end
-return best, bestScore
-end
-function F.cocoDodge(m)
-local _, h, hum = parts()
-local r = rootOf(m)
-if not (h and r and hum) then return false end
-F.cocoScan(m)
-local danger, why = false, nil
-for _, p in ipairs(F.cocoMarks) do
-if flat(p, h.Position) < 7 then danger, why = true, "landing circle" break end
-end
-if not danger then
-for _, d in ipairs(F.cocoHaz) do
-if d.Parent and flat(d.Position, h.Position) < 10 and d.Position.Y > h.Position.Y and d.AssemblyLinearVelocity.Y < -5 then
-danger, why = true, "falling coconut" break
-end
-end
-end
-if not danger then
-for _, d in ipairs(m:GetDescendants()) do
-if d:IsA("BasePart") and d ~= r and d ~= h then
-local dist = (d.Position - h.Position).Magnitude
-if dist < 10 or (d.AssemblyLinearVelocity.Magnitude > 35 and dist < 20) then
-danger, why = true, "crab attack" break
-end
-end
-end
-end
-F.dbg.attack = { markers = #F.cocoMarks, coconuts = #F.cocoHaz, danger = why or "none" }
-if not danger then return false end
-local dest, score = F.safeSpot(m, h, r)
-if not dest then return false end
-F.dbg.dodgeTo = string.format("%.0f,%.0f,%.0f (clearance %.0f)", dest.X, dest.Y, dest.Z, score)
-hum:MoveTo(dest)
-setAct("Dodging Coconut Crab", "dodging " .. why)
-task.wait(0.2)
-return true
-end
--- stay 40 studs in front of the crab (the way it faces) and strafe side to side across it; the field clamp keeps it on the field
-F.FRONT_DIST, F.STRAFE, F.DEPTH = 65, 8, 5
-function F.cocoFront(m)
-local r = rootOf(m)
-local _, h, hum = parts()
-if not (r and h and hum) then return end
-local look = Vector3.new(r.CFrame.LookVector.X, 0, r.CFrame.LookVector.Z)
-if look.Magnitude < 0.1 then look = Vector3.new(1, 0, 0) else look = look.Unit end
-local right = Vector3.new(-look.Z, 0, look.X)
-local lateral = math.sin(os.clock() * 0.9) * F.STRAFE
-local depth = math.sin(os.clock() * 0.5) * F.DEPTH
-local g = r.Position + look * (F.FRONT_DIST + depth) + right * lateral
-local goal = F.fieldClamp(r.Position, Vector3.new(g.X, h.Position.Y, g.Z))
-hum:MoveTo(goal)
-setAct("Attacking Coconut Crab", "in front of the crab, strafing side to side")
-task.wait(0.2)
-end
--- tokens on the ground under the crab (or below its body) can't be reached safely: skip them
-local function underCrab(p, r)
--- only tokens at or below the crab's body count as under it; anything at platform height is reachable
-return flat(p, r.Position) < 8 and p.Y < r.Position.Y + 2
-end
 local function combat(t)
 local m = t.m
-local isCoco, isTunnel = t.label == "Coconut Crab", t.label == "Tunnel Bear"
+local isTunnel = t.label == "Tunnel Bear"
 
 local isVic, isWindy = t.kind == "vic", t.kind == "windy"
 local giftedVic = isVic and string.find(m.Name, "Gifted", 1, true) ~= nil
@@ -5657,33 +5309,14 @@ local dmgAllowed = not isTunnel and not isVic and not isWindy
 local root = rootOf(m)
 if not root then F.lock = nil return end
 F.lock = t
-if not (t.label == "Coconut Crab") then F.stopCocoFloat() end
 F.mode = t.kind == "vic" and "Vichop" or (t.kind == "windy" and "Windy" or "Bosses")
 local started = os.clock()
-local genAtStart = F.gen
 local lastHpAt, lastHpShow = 0, 0
 local lastFrac, lastFracAt = nil, 0
 local lastPos = root.Position
 setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
 
 
-if isCoco and not F.staged[m] then
-F.staged[m] = true
-local spawnAt = os.clock()
-local cfp = F.fieldPos("coconut")
-local _, h0 = parts()
-if cfp and h0 and flat(h0.Position, cfp) > 8 then
-goTo(groundBelow(cfp + Vector3.new(0, 4, 0)), 3, function() return monsterDead(m) end, nil, "tween")
-end
-local t0 = spawnAt
-while on() and not monsterDead(m) and os.clock() - t0 < 2.5 do
-setAct("Coconut Crab", "crab spawned, waiting in the field middle")
-task.wait(0.25)
-end
-root = rootOf(m)
-if not root or monsterDead(m) then F.lock = nil return end
-lastPos = root.Position
-end
 local ground = groundBelow(root.Position)
 local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
@@ -5694,13 +5327,12 @@ kingKite(m)
 if not monsterDead(m) then F.lock = nil return end
 end
 
-if not isTunnel and not isKing and not isCoco then
+if not isTunnel and not isKing then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
 local plat
-if isCoco then plat = makeCocoPlatform(m)
-elseif isTunnel then
+if isTunnel then
 
 if not F.tunnelMove(F.TB_SPOT) then F.lock = nil return end
 if monsterDead(m) then F.lock = nil return end
@@ -5710,9 +5342,9 @@ setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
 elseif not isKing then
-plat = makePlatform(m, 0, false, false)
+plat = makePlatform(m, 0, false)
 end
-if not plat and not isTunnel and not isCoco then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
+if not plat and not isTunnel then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
@@ -5726,21 +5358,6 @@ if r then lastPos = r.Position end
 local did = false
 if isTunnel and r then
 F.tunnelKite(m)
-did = true
-end
-if isCoco and r then
-if F.gen ~= genAtStart then break end
--- inventory item: same PlayerActivesCommand call the Kocmoc script uses for Coconut/Snowflake
-if cfg.useStinger and os.clock() - (F.stingerAt or 0) >= 30 and (FHK.stingerCount() or 0) > 0 then
-F.stingerAt = os.clock()
-local okS = pcall(function()
-local ev = ReplicatedStorage:FindFirstChild("Events")
-local cmd = ev and ev:FindFirstChild("PlayerActivesCommand")
-if cmd then cmd:FireServer({ ["Name"] = tostring(cfg.stingerName or "Stinger") }) end
-end)
-F.dbg.stinger = "used a Stinger"
-end
-if not F.cocoDodge(m) then task.wait(0.1) end
 did = true
 end
 local hp
@@ -5758,24 +5375,10 @@ local fr = monsterHPFrac(m)
 if fr then lastFrac = fr end
 end
 if not isTunnel and r and not monsterDead(m) and F.babyGrab(r.Position, function() return monsterDead(m) end, plat) then did = true end
-local rules = babyThresholds(t.label)
-if hp and cfg.babyLove and rules and not monsterDead(m) then
-local fired = babyFired[m]
-if not fired then fired = {} babyFired[m] = fired end
-local crossed = false
-for _, th in ipairs(rules) do
-if not fired[th] and hp <= th then fired[th] = true crossed = true end
-end
-if crossed then
-babyLoveRun(m, plat)
-did = true
-end
-end
-
 if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
-for _, tk in ipairs(tokensNear(r.Position, isCoco and 70 or 45, true, isCoco and 90 or 50)) do
-if tk.kind == "damage" and not (isCoco and underCrab(tk.pos, r)) and (not isCoco or (F.cocoDamageOk(tk.part) and math.abs(tk.pos.Y - hrp.Position.Y) <= 3 and flat(tk.pos, hrp.Position) <= 15)) and (not isWindy or F.windyDamageOk(tk.part)) then
+for _, tk in ipairs(tokensNear(r.Position, 45, true, 50)) do
+if tk.kind == "damage" and (not isWindy or F.windyDamageOk(tk.part)) then
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
 end
@@ -5786,7 +5389,6 @@ setAct("Attacking " .. t.label, "attack token: " .. tostring(F.damageItemOf(best
 F.excursion = plat ~= nil
 collect(best, function() return monsterDead(m) end)
 F.excursion = false
-if isCoco and plat then F.snapToPlat(plat) end
 end
 end
 
@@ -5794,16 +5396,9 @@ if cfg.farmTokens and r and not isTunnel then
 local best, bd = nil, 1e9
 
 
-for _, tk in ipairs(tokensNear(r.Position, isCoco and 150 or 60, true, isCoco and 150 or 50)) do
+for _, tk in ipairs(tokensNear(r.Position, 60, true, 50)) do
 local okTk = true
-if isCoco and underCrab(tk.pos, r) then okTk = false end
-if isCoco and tk.kind == "ability" then F.dbg.abilityCands = (F.dbg.abilityCands or 0) + (okTk and 1 or 0) end
-if isCoco or isTunnel then
-if isCoco then
--- ability tokens are no longer collected during the crab fight (they pulled me into danger)
-okTk = tk.kind == "rare"
-else okTk = tk.kind == "rare" or tk.kind == "other" end
-elseif noAbility then
+if noAbility then
 okTk = tk.kind == "rare" or tk.kind == "other"
 end
 if okTk then
@@ -5816,10 +5411,9 @@ did = true
 F.excursion = plat ~= nil
 collect(best, function() return monsterDead(m) end)
 F.excursion = false
-if isCoco and plat then F.snapToPlat(plat) end
 end
 end
-if not plat and not isTunnel and not isCoco and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
+if not plat and not isTunnel and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
 goTo(groundBelow(r.Position), 10, function() return monsterDead(m) end, nil, travel)
 did = true
 end
@@ -5830,7 +5424,6 @@ if isTunnel and not monsterDead(m) and not hrpNow then F.tunnelDeathAt = os.cloc
 if isTunnel and on() then F.tunnelMove(F.TB_SPOT) end
 if isTunnel then setNoclip(false) end
 removePlatform()
-if isCoco then F.stopCocoFloat() end
 F.lock = nil
 
 local hh = m:FindFirstChildOfClass("Humanoid")
@@ -6503,90 +6096,6 @@ return true
 end
 
 
-function F.coconutPhase()
-if not cfg.killCoco then return false end
-local b
-for _, x in ipairs(BOSS.LIST) do if x.key == "coco" then b = x end end
-if not b or BOSS.alive(b) then F.cc = nil F.attempt.coco = os.clock() return false end
-if F.cocoQuiet and os.clock() < F.cocoQuiet then return false end
-local _, state = BOSS.timer(b)
-if state == "cooldown" then F.cocoStart, F.cc = nil, nil return false end
-local _, hrp = parts()
-if not hrp then return false end
-F.mode = "Bosses"
-F.cocoStart = F.cocoStart or os.clock()
-if os.clock() - F.cocoStart > 100 + (tonumber(cfg.gatherWait) or 8) then
-F.cocoStart, F.cocoQuiet, F.cc = nil, os.clock() + 120, nil
-F.attempt.coco = os.clock()
-return false
-end
-BOSS.arm(b)
-local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
-local cc = F.cc
-if not cc then cc = { stage = 0, at = os.clock() } F.cc = cc end
-local function cocoGo(pos, stop, abort)
-F.keepNoclip = true
-local res = goTo(pos, stop, abort, nil, "tween")
-F.keepNoclip = false
-if res == "ok" or not on() or BOSS.alive(b) then setNoclip(false) end
-return res
-end
-if cc.stage == 0 then
-local pepper = F.fieldPos("pepper")
-local sb = F.landmark("spirit", pepper)
-local sbPos = sb and F.pivotOf(sb)
-local dest = pepper
-if not dest then
-F.coconutNote = "Pepper Patch and Spirit Bear not found, skipping the gather step"
-cc.stage = 2
-return true
-end
-setAct("Coconut Crab", "going to the Pepper Patch")
-if flat(hrp.Position, dest) > 12 then
-if cocoGo(groundBelow(dest + Vector3.new(0, 4, 0)), 6, appeared) == "ok" then
-cc.stage, cc.at = 1, os.clock()
-end
-else
-cc.stage, cc.at = 1, os.clock()
-end
-elseif cc.stage == 1 then
-local left = math.max(0, (tonumber(cfg.gatherWait) or 8) - (os.clock() - cc.at))
-local near = F.beesNearby()
-if left <= 0 and (near or (F.dbg.beeOwned or 0) == 0) then
-cc.stage, F.cocoDoneAt = 2, os.clock()
-else
-setAct("Coconut Crab", near and "bees here" or ((F.dbg.beeOwned or 0) > 0 and "waiting for my bees to get within 20 studs" or string.format("no bees detected, timer %ds", math.ceil(left))))
-task.wait(0.25)
-end
-elseif cc.stage == 2 then
-
-local cf = F.fieldPos("coconut")
-if not cf then
-F.coconutNote = "Coconut Field not found"
-cc.stage, cc.at = 3, os.clock()
-return true
-end
-setAct("Coconut Crab", "going to Coco field")
-if flat(hrp.Position, cf) > 6 then
-if cocoGo(groundBelow(cf + Vector3.new(0, 4, 0)), 3, appeared) == "ok" then
-cc.stage, cc.at = 3, os.clock()
-end
-else
-cc.stage, cc.at = 3, os.clock()
-end
-else
-
-local cf2 = F.fieldPos("coconut")
-setAct("Coconut Crab", "waiting in field center")
-if cf2 and flat(hrp.Position, cf2) > 6 then
-cocoGo(groundBelow(cf2 + Vector3.new(0, 4, 0)), 3, appeared)
-else
-task.wait(0.3)
-end
-end
-return true
-end
-
 function F.kingPhase()
 if not cfg.killKing then return false end
 local b
@@ -6856,6 +6365,23 @@ end
 local function swingClick(tool)
 	return tool:FindFirstChild("ClickEvent", true)
 end
+-- fallback used only when nothing else swung this pass (no ToolCollect, ClickEvent or collectStart):
+-- a virtual left click at the screen centre (same idea as BeeMasterX's Auto Dig), throttled
+local lastVimClick = 0
+local function vimClick()
+	if os.clock() - lastVimClick < 0.2 then return false end
+	lastVimClick = os.clock()
+	local cam = workspace.CurrentCamera
+	if not cam then return false end
+	local vim = game:GetService("VirtualInputManager")
+	local x, y = cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2
+	local ok = pcall(function()
+		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+		task.wait(0.03)
+		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end)
+	return ok
+end
 
 task.spawn(function()
 	while not shuttingDown do
@@ -6900,11 +6426,13 @@ task.spawn(function()
 				local ev = ReplicatedStorage:FindFirstChild("Events")
 				local remote = ev and ev:FindFirstChild("ToolCollect")
 				if remote then remote:FireServer() end
+				local swung = remote ~= nil
 
 				for _, tool in ipairs(tools) do
 					local click = swingClick(tool)
 					if click and click:IsA("RemoteEvent") then
 						click:FireServer()
+						swung = true
 					else
 						local names = {}
 						for _, d in ipairs(tool:GetDescendants()) do
@@ -6920,10 +6448,14 @@ task.spawn(function()
 						if okE and env and env.collectStart then
 							pcall(env.collectStart, lp:GetMouse())
 							F.dbg.swing = "collectStart"
+							swung = true
 						end
 					end
 					tool:Activate()
 					if firesignal then pcall(firesignal, tool.Activated) end
+				end
+				if not swung and vimClick() then
+					F.dbg.swing = "virtual click fallback"
 				end
 			end)
 			if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
@@ -6934,7 +6466,7 @@ end)
 
 F.dodging = false
 F.dodgeIgnore = setmetatable({}, { __mode = "k" })
-F.DODGE_SKIP = { "stump", "snail", "vicious", "windy", "mondo", "coconut", "coco crab", "tunnel bear", "king beetle" }
+F.DODGE_SKIP = { "stump", "snail", "vicious", "windy", "mondo", "tunnel bear", "king beetle" }
 function F.isBossMob(m)
 local n = string.lower(m.Name)
 for _, w in ipairs(F.DODGE_SKIP) do
@@ -7062,7 +6594,6 @@ do
 local ph = {
 { "tunnel", tunnelPhase, F.tunnelStart, 1 },
 { "king", F.kingPhase, F.kingStart, 2 },
-{ "coco", F.coconutPhase, F.cocoStart, 3 },
 }
 table.sort(ph, function(a, b2)
 local ai, bi = a[3] ~= nil, b2[3] ~= nil
@@ -7476,8 +7007,8 @@ sub = statusText
 end
 do
 local short = tostring(sub)
-short = short:gsub("Attacking ", "Hit "):gsub("Coconut Crab", "Coco"):gsub("Tunnel Bear", "Tunnel"):gsub("King Beetle", "King"):gsub("Mondo Chick", "Mondo")
-short = short:gsub("waiting for it to appear", "waiting for it"):gsub("going to the Coconut Field", "to Coco field")
+short = short:gsub("Attacking ", "Hit "):gsub("Tunnel Bear", "Tunnel"):gsub("King Beetle", "King"):gsub("Mondo Chick", "Mondo")
+short = short:gsub("waiting for it to appear", "waiting for it")
 sqSub.Text = short
 end
 local tix, sting = 0, 0
@@ -8096,7 +7627,7 @@ local v = U.lbl(r, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 160, 1, 0),
 Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
 })
-live[#live + 1] = function() v.Text = getter() end
+live[#live + 1] = function() local s = getter() if v.Text ~= s then v.Text = s end end
 return v
 end
 local function addTextBox(c, text, key, placeholder, onChange)
@@ -8208,7 +7739,7 @@ U.round(t, 14)
 U.stroke(t, C.line, 1, 0.35)
 local v = U.lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
 U.lbl(t, { Position = UDim2.new(0, 10, 0, 36), Size = UDim2.new(1, -12, 0, 16), Text = d[1], TextSize = 11, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
-live[#live + 1] = function() v.Text = d[2]() end
+live[#live + 1] = function() local s = d[2]() if v.Text ~= s then v.Text = s end end
 end
 end
 local function stingersEarned() return earnedFor(11) end
@@ -8742,13 +8273,8 @@ local cBossSet = card(pBoss)
 addToggle(cBossSet, "Enable Mondo hop", "hopMondo")
 addToggle(cBossSet, "Auto kill King Beetle", "killKing")
 addToggle(cBossSet, "Auto kill Tunnel Bear", "killTunnel")
-addToggle(cBossSet, "Auto kill Coconut Crab", "killCoco")
-addToggle(cBossSet, "Use 1 Stinger every 30s (Coco)", "useStinger")
-addTextBox(cBossSet, "Stinger active name", "stingerName", "Stinger")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
-addSlider(cBossSet, "Coconut Crab HP", "cocoHp", 20, 500, nil, nil, " HP", 100)
 addToggle(cBossSet, "Baby Love token", "babyLove")
-addStepper(cBossSet, "Studs above Coco head", "cocoAbove", 1, 20, 1)
 addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
 local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is alive to see if it is detected.", 80)
 local btb = addButton(cBossSet, "Test Mondo detection", function()
@@ -8760,8 +8286,7 @@ end)
 end)
 btb.Size = UDim2.new(1, 0, 0, 32)
 local cBoss2 = card(pBoss)
-addToggle(cBoss2, "Hop for Coco / Tunnel / King", "hopBosses")
-addToggle(cBoss2, "Coconut Crab", "hopCoco")
+addToggle(cBoss2, "Hop for Tunnel / King", "hopBosses")
 addToggle(cBoss2, "Tunnel Bear", "hopTunnel")
 addToggle(cBoss2, "King Beetle", "hopKing")
 local boss2Result = addNote(cBoss2, "Press the button to see what timer each boss shows.", 80)
@@ -9123,6 +8648,11 @@ local function want(k, only) return cfg[k] and (not only or only[k]) end
 local function boostEffectOnly(d)
 if isEffect(d) or d:IsA("Light") or d:IsA("Highlight") then claim(d, "Enabled", false, "fpsBoost") end
 end
+local fxSet = setmetatable({}, { __mode = "k" })
+local function hideFx(d)
+claim(d, "Enabled", false, "fpsHideEffects")
+fxSet[d] = true
+end
 local function dispatch(d, only)
 if not alive or not d.Parent then return end
 local top = topOf(d)
@@ -9132,7 +8662,7 @@ return
 end
 local me = lp.Character
 if me and top == me then return end
-if want("fpsHideEffects", only) and isEffect(d) then pcall(claim, d, "Enabled", false, "fpsHideEffects") end
+if want("fpsHideEffects", only) and isEffect(d) then pcall(hideFx, d) end
 local tn = top.Name
 if tn == "Decorations" then
 if want("fpsDestroyDecor", only) then pcall(F2_decor, d) end
@@ -9316,7 +8846,7 @@ local list = {
 { "Hide players", "fpsHidePlayers" },
 { "Hide tokens", "fpsHideTokens" },
 { "Hide marks", "fpsHideMarks" },
-{ "Anti lag", "fpsHideEffects" },
+{ "Anti lag (hides in-game particles)", "fpsHideEffects" },
 }
 for _, item in ipairs(list) do
 local key = item[2]
@@ -9353,6 +8883,20 @@ end
 end
 conns[#conns + 1] = workspace.DescendantAdded:Connect(onAdded)
 conns[#conns + 1] = Lighting.DescendantAdded:Connect(function(d) handle(d, "fpsBoost") end)
+task.spawn(function()
+while alive and not shuttingDown do
+task.wait(0.5)
+if cfg.fpsHideEffects then
+for fx in pairs(fxSet) do
+if fx.Parent == nil then
+fxSet[fx] = nil
+elseif fx.Enabled then
+pcall(function() fx.Enabled = false end)
+end
+end
+end
+end
+end)
 conns[#conns + 1] = { Disconnect = function()
 alive = false
 for key in pairs(handlers) do release(key) end
@@ -9369,9 +8913,12 @@ end
 task.spawn(function()
 local function isGone(o) return o.Parent == nil end
 local function force(o, prop, val) if o[prop] ~= val then o[prop] = val end end
+local lastPlayerSweep, lastMeSweep, lastFlowerSweep = 0, 0, 0
 while alive and not shuttingDown do
 task.wait(2)
-if cfg.fpsHidePlayers then
+local nowH = os.clock()
+if cfg.fpsHidePlayers and nowH - lastPlayerSweep > 6 then
+lastPlayerSweep = nowH
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp and p.Character then
 for _, d in ipairs(p.Character:GetDescendants()) do
@@ -9401,7 +8948,8 @@ end
 end
 
 local me = lp.Character
-if me then
+if me and nowH - lastMeSweep > 10 then
+lastMeSweep = nowH
 for _, d in ipairs(me:GetDescendants()) do
 local props = claims[d]
 if props then
@@ -9415,7 +8963,8 @@ end
 end
 end
 
-if cfg.fpsDestroyTextures then
+if cfg.fpsDestroyTextures and nowH - lastFlowerSweep > 20 then
+lastFlowerSweep = nowH
 local fl = workspace:FindFirstChild("Flowers")
 if fl then
 for i, d in ipairs(fl:GetDescendants()) do
