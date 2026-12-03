@@ -4933,6 +4933,40 @@ end
 end)
 return plat
 end
+local function cocoRise(m)
+local heads = headParts(m)
+local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
+setNoclip(true)
+local stageUp = true
+local t0 = os.clock()
+while on() and not monsterDead(m) and os.clock() - t0 < 25 do
+local rr = rootOf(m)
+local _, hh = parts()
+if not rr or not hh then break end
+local topY = crabTopY(m, heads) + gap
+local cur = hh.Position
+local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+local np
+if stageUp then
+local dy = topY - cur.Y
+if math.abs(dy) < 0.6 then
+stageUp = false
+else
+np = Vector3.new(cur.X, cur.Y + math.sign(dy) * math.min(math.abs(dy), 120 * dt), cur.Z)
+end
+else
+local fd = Vector3.new(rr.Position.X - cur.X, 0, rr.Position.Z - cur.Z)
+if fd.Magnitude <= 4 then break end
+local stepV = fd.Unit * math.min(fd.Magnitude, 120 * dt)
+np = Vector3.new(cur.X + stepV.X, topY, cur.Z + stepV.Z)
+end
+if np then
+hh.CFrame = CFrame.new(np) * (hh.CFrame - hh.CFrame.Position)
+hh.AssemblyLinearVelocity = Vector3.zero
+hh.AssemblyAngularVelocity = Vector3.zero
+end
+end
+end
 local function makePlatform(m, extra, aboveHead, skipClear)
 extra = extra or 0
 local r = rootOf(m)
@@ -5316,29 +5350,35 @@ function F.cocoDamageOk(p)
 local it = F.damageItemOf(p)
 return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Melody" or it[1] == "Vicious Bee Impale")
 end
-local function kingKite(m)
-local ang = 0
-while on() and not monsterDead(m) do
+F.KITE_DIST = 30
+function F.kiteAway(m, label)
 local _, h, hum = parts()
 local r = rootOf(m)
-if not h or not r then break end
+if not h or not r then return end
+local c = r.Position
+local away = Vector3.new(h.Position.X - c.X, 0, h.Position.Z - c.Z)
+local dist = away.Magnitude
+if dist > 40 then
+if hum then hum:MoveTo(h.Position) end
+setAct("Attacking " .. label, "waiting, it is " .. math.floor(dist) .. " studs away")
+elseif dist < F.KITE_DIST then
+local dir = dist > 0.1 and away.Unit or Vector3.new(1, 0, 0)
+local goal = Vector3.new(c.X + dir.X * F.KITE_DIST, h.Position.Y, c.Z + dir.Z * F.KITE_DIST)
+if hum then hum:MoveTo(goal) end
+setAct("Attacking " .. label, "walking straight away, staying " .. F.KITE_DIST .. " studs back")
+else
+if hum then hum:MoveTo(h.Position) end
+setAct("Attacking " .. label, "holding " .. F.KITE_DIST .. " studs away")
+end
+task.wait(0.2)
+end
+local function kingKite(m)
+while on() and not monsterDead(m) do
 if os.clock() - (F.preAt or 0) > 0.5 then
 F.preAt = os.clock()
 if F.sproutUp() then break end
 end
-local c = r.Position
-local dist = flat(h.Position, c)
-if dist > 40 then
-if hum then hum:MoveTo(h.Position) end
-setAct("Attacking King Beetle", "waiting, it is " .. math.floor(dist) .. " studs away")
-task.wait(0.2)
-else
-ang = ang + 0.5
-local goal = Vector3.new(c.X + math.cos(ang) * 40, h.Position.Y, c.Z + math.sin(ang) * 40)
-if hum then hum:MoveTo(goal) end
-setAct("Attacking King Beetle", "circling at 40 studs")
-task.wait(0.2)
-end
+F.kiteAway(m, "King Beetle")
 end
 end
 local function combat(t)
@@ -5387,7 +5427,9 @@ kingKite(m)
 if not monsterDead(m) then F.lock = nil return end
 end
 
-if not isTunnel and not isKing then
+if isCoco then
+cocoRise(m)
+elseif not isTunnel and not isKing then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
@@ -6086,60 +6128,10 @@ setNoclip(false)
 return false
 end
 
-function F.tunnelOver(m)
-local r = rootOf(m)
-if not r then return end
-local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
-local up = okB and (bcf.Position.Y + bsize.Y / 2 - r.Position.Y) or 8
-local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local alt = r.Position.Y + up + gap + F.standHeight() + 5 
-local _, h = parts()
-if not h then return end
-
-F.tunnelMove(Vector3.new(h.Position.X, alt, h.Position.Z), true)
-
-local r2 = rootOf(m)
-if r2 then F.tunnelMove(Vector3.new(r2.Position.X, alt, r2.Position.Z)) end
-end
-
-
-function F.tunnelHold(m)
-local _, h = parts()
-local r = rootOf(m)
-if not (h and r) then return end
-local okB, bcf, bsize = pcall(function() return m:GetBoundingBox() end)
-local up = okB and (bcf.Position.Y + bsize.Y / 2 - r.Position.Y) or 8
-local gap = math.clamp(tonumber(cfg.cocoAbove) or 5, 1, 30)
-local goal = Vector3.new(r.Position.X, r.Position.Y + up + gap + F.standHeight(), r.Position.Z)
-local cur = h.Position
-local delta = goal - cur
-local d = delta.Magnitude
-local spd = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
-local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
-if d > 0.05 then
-local np = cur + delta.Unit * math.min(d, spd * dt)
-h.CFrame = CFrame.new(np) * (h.CFrame - h.CFrame.Position)
-end
-h.AssemblyLinearVelocity = Vector3.zero
-end
 function F.tunnelKite(m)
-local _, h, hum = parts()
-local r = rootOf(m)
-if not (h and r) then return end
-local c = r.Position
-local away = Vector3.new(h.Position.X - c.X, 0, h.Position.Z - c.Z)
-local dist = away.Magnitude
-if dist > 20 then
-if hum then hum:MoveTo(h.Position) end
-setAct("Attacking Tunnel Bear", "waiting, it is " .. math.floor(dist) .. " studs away")
-else
-local dir = dist > 0.1 and away.Unit or Vector3.new(1, 0, 0)
-local goal = Vector3.new(c.X + dir.X * 20, h.Position.Y, c.Z + dir.Z * 20)
-if hum then hum:MoveTo(goal) end
-setAct("Attacking Tunnel Bear", "backing away at 20 studs")
+F.kiteAway(m, "Tunnel Bear")
 end
-task.wait(0.2)
-end
+
 local function tunnelPhase()
 if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
 if not cfg.killTunnel then return false end
@@ -6246,6 +6238,13 @@ BOSS.arm(b)
 local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
 local cc = F.cc
 if not cc then cc = { stage = 0, at = os.clock() } F.cc = cc end
+local function cocoGo(pos, stop, abort)
+F.keepNoclip = true
+local res = goTo(pos, stop, abort, nil, "tween")
+F.keepNoclip = false
+if res == "ok" or not on() or BOSS.alive(b) then setNoclip(false) end
+return res
+end
 if cc.stage == 0 then
 local pepper = F.fieldPos("pepper")
 local sb = F.landmark("spirit", pepper)
@@ -6258,7 +6257,9 @@ return true
 end
 setAct("Coconut Crab", sbPos and "going to Spirit Bear at the Pepper Patch" or "going to the Pepper Patch")
 if flat(hrp.Position, dest) > 12 then
-goTo(groundBelow(dest + Vector3.new(0, 4, 0)), 6, appeared, nil, "tween")
+if cocoGo(groundBelow(dest + Vector3.new(0, 4, 0)), 6, appeared) == "ok" then
+cc.stage, cc.at = 1, os.clock()
+end
 else
 cc.stage, cc.at = 1, os.clock()
 end
@@ -6276,7 +6277,9 @@ return true
 end
 setAct("Coconut Crab", "going to Coco field")
 if flat(hrp.Position, cf) > 6 then
-goTo(groundBelow(cf + Vector3.new(0, 4, 0)), 3, appeared, nil, "tween")
+if cocoGo(groundBelow(cf + Vector3.new(0, 4, 0)), 3, appeared) == "ok" then
+cc.stage, cc.at = 3, os.clock()
+end
 else
 cc.stage, cc.at = 3, os.clock()
 end
@@ -6285,7 +6288,7 @@ else
 local cf2 = F.fieldPos("coconut")
 setAct("Coconut Crab", "waiting in field center")
 if cf2 and flat(hrp.Position, cf2) > 6 then
-goTo(groundBelow(cf2 + Vector3.new(0, 4, 0)), 3, appeared, nil, "tween")
+cocoGo(groundBelow(cf2 + Vector3.new(0, 4, 0)), 3, appeared)
 else
 task.wait(0.3)
 end
@@ -6617,6 +6620,7 @@ task.spawn(function()
 						swingWarn("noclick" .. tool.Name, "no ClickEvent inside '" .. tool.Name .. "'. contents: " .. table.concat(names, ", "))
 					end
 					tool:Activate()
+					if firesignal then pcall(firesignal, tool.Activated) end
 				end
 			end)
 			if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
@@ -8439,7 +8443,7 @@ addToggle(cBossSet, "Auto kill Coconut Crab", "killCoco")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addSlider(cBossSet, "Coconut Crab HP", "cocoHp", 20, 500, nil, nil, " HP", 100)
 addToggle(cBossSet, "Baby Love token", "babyLove")
-addStepper(cBossSet, "Studs above Coco / Tunnel head", "cocoAbove", 1, 20, 1)
+addStepper(cBossSet, "Studs above Coco head", "cocoAbove", 1, 20, 1)
 addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
 local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is alive to see if it is detected.", 80)
 local btb = addButton(cBossSet, "Test Mondo detection", function()
