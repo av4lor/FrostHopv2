@@ -6730,7 +6730,8 @@ end
 
 task.spawn(function()
 	while not shuttingDown do
-		task.wait(0.15)
+		task.wait(0.05)
+		if not (on() and cfg.sproutSwing and cfg.hopSprouts) then F.dbg.swing = "off (sproutSwing/hopSprouts/farm off)" end
 		if on() and cfg.sproutSwing and cfg.hopSprouts then
 			local ok, err = pcall(function()
 				local fn = genv.__FH_sproutPos
@@ -6741,13 +6742,14 @@ task.spawn(function()
 					swingWarn("nopos", "no sprout position found yet")
 					return
 				end
-				if flat(hrp.Position, pos) > 60 then return end
+				if flat(hrp.Position, pos) > 60 then F.dbg.swing = "sprout more than 60 studs away" return end
 
 				local tools = {}
 				for _, t in ipairs(c:GetChildren()) do
 					if t:IsA("Tool") then tools[#tools + 1] = t end
 				end
 				if #tools == 0 then
+					F.dbg.swing = "no tool equipped, equipping one"
 					local bp = lp:FindFirstChild("Backpack")
 					local pick
 					if bp then
@@ -6780,6 +6782,16 @@ task.spawn(function()
 							if #names < 15 then names[#names + 1] = d.ClassName .. ":" .. d.Name end
 						end
 						swingWarn("noclick" .. tool.Name, "no ClickEvent inside '" .. tool.Name .. "'. contents: " .. table.concat(names, ", "))
+					end
+					-- same call the Kocmoc script uses: the tool's own client script swings it with the local mouse object (no real click)
+					local ms = tool:FindFirstChild("ClientScriptMouse")
+					if not ms then F.dbg.swing = "tool '" .. tool.Name .. "' has no ClientScriptMouse" end
+					if ms and getsenv then
+						local okE, env = pcall(getsenv, ms)
+						if okE and env and env.collectStart then
+							pcall(env.collectStart, lp:GetMouse())
+							F.dbg.swing = "collectStart"
+						end
 					end
 					tool:Activate()
 					if firesignal then pcall(firesignal, tool.Activated) end
