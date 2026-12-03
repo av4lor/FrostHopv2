@@ -3078,6 +3078,10 @@ if saw.windy then
 wait = math.max(wait, windyBelowMax and cfg.windyRespawn or cfg.windyWait)
 end
 local remain = (lastGone + wait) - now
+if (saw.spr or saw.mondo or saw.boss) and not (saw.vic or saw.windy) then
+local quietAt = math.max(RLY.F.lastTokenAt or 0, lastGone + 2)
+remain = math.max(remain, quietAt + 2 - now, (RLY.F.lootUntil or 0) - now)
+end
 if RLY.F and lastGone > 0 then RLY.F.lockAbility(math.max(remain, 0) + 1) end
 if remain <= 0 then
 setStatus("Done, hopping")
@@ -4400,8 +4404,8 @@ if not hrp then return end
 setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
 local tried, got = sweep(center, 90, skipHT, interrupt, 60, dropsOnly)
 
-if tried then quietSince = os.clock() end
-if os.clock() - quietSince > 1.5 then F.lootUntil = 0 end
+if tried then quietSince = os.clock() F.lastTokenAt = quietSince end
+if os.clock() - quietSince > 2 then F.lootUntil = 0 end
 if not tried then
 if not F.abilityLocked() and flat(hrp.Position, center) > 40 then
 goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
