@@ -5800,14 +5800,8 @@ if isCoco and underCrab(tk.pos, r) then okTk = false end
 if isCoco and tk.kind == "ability" then F.dbg.abilityCands = (F.dbg.abilityCands or 0) + (okTk and 1 or 0) end
 if isCoco or isTunnel then
 if isCoco then
-local abilityOk = false
-if tk.kind == "ability" then
--- only ability tokens within 2 studs of my height and a 15 stud box around me (left/right/forward/back)
-local rel = hrp.CFrame:PointToObjectSpace(tk.pos)
-abilityOk = math.abs(tk.pos.Y - hrp.Position.Y) <= 4 and math.abs(rel.X) <= 25 and math.abs(rel.Z) <= 25
-and zoneAt(tk.pos) ~= nil and zoneAt(tk.pos) == zoneAt(r.Position)
-end
-okTk = tk.kind == "rare" or abilityOk
+-- ability tokens are no longer collected during the crab fight (they pulled me into danger)
+okTk = tk.kind == "rare"
 else okTk = tk.kind == "rare" or tk.kind == "other" end
 elseif noAbility then
 okTk = tk.kind == "rare" or tk.kind == "other"
