@@ -4458,7 +4458,7 @@ touchAt(0)
 end
 touchAt(1)
 if not got and p.Parent and not F.isCollecting(p) then
-block(p, 5)
+block(p, 0.7)
 return false
 end
 else
@@ -4494,6 +4494,7 @@ for _, n in ipairs(g) do F.REWARD_RANK[n] = i end
 end
 function F.rewardScore(tk)
 local rank = 100
+if tk.kind == "ability" then rank = 0 end
 local ri = F.rareItemOf(tk.part)
 if ri then rank = F.REWARD_RANK[ri[1]] or 99
 elseif tk.rare then rank = 99 end
@@ -4506,6 +4507,7 @@ F.TOP_WAIT = 0.05
 F.NEW_AGE = 0.3
 F.LATE_MARGIN = 0.5
 function F.rankOf(tk)
+if tk.kind == "ability" then return 0 end
 local ri = F.rareItemOf(tk.part)
 if ri then return F.REWARD_RANK[ri[1]] or 99 end
 if tk.rare then return 99 end
@@ -5351,24 +5353,31 @@ local it = F.damageItemOf(p)
 return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Melody" or it[1] == "Vicious Bee Impale")
 end
 F.KITE_DIST = 30
-function F.kiteAway(m, label)
+-- keeps a point inside the field the crab is standing in (no clamp if the crab isn't in a field)
+function F.fieldClamp(c, p)
+local z = zoneAt(c)
+if z then return F.inZone(z, p, p.Y, 6) end
+return p
+end
+function F.kiteAway(m, label, want)
+want = want or F.KITE_DIST
 local _, h, hum = parts()
 local r = rootOf(m)
 if not h or not r then return end
 local c = r.Position
 local away = Vector3.new(h.Position.X - c.X, 0, h.Position.Z - c.Z)
 local dist = away.Magnitude
-if dist > 40 then
+if dist > want + 10 then
 if hum then hum:MoveTo(h.Position) end
 setAct("Attacking " .. label, "waiting, it is " .. math.floor(dist) .. " studs away")
-elseif dist < F.KITE_DIST then
+elseif dist < want then
 local dir = dist > 0.1 and away.Unit or Vector3.new(1, 0, 0)
-local goal = Vector3.new(c.X + dir.X * F.KITE_DIST, h.Position.Y, c.Z + dir.Z * F.KITE_DIST)
+local goal = F.fieldClamp(c, Vector3.new(c.X + dir.X * want, h.Position.Y, c.Z + dir.Z * want))
 if hum then hum:MoveTo(goal) end
-setAct("Attacking " .. label, "walking straight away, staying " .. F.KITE_DIST .. " studs back")
+setAct("Attacking " .. label, "walking straight away, staying " .. want .. " studs back")
 else
 if hum then hum:MoveTo(h.Position) end
-setAct("Attacking " .. label, "holding " .. F.KITE_DIST .. " studs away")
+setAct("Attacking " .. label, "holding " .. want .. " studs away")
 end
 task.wait(0.2)
 end
@@ -5380,6 +5389,149 @@ if F.sproutUp() then break end
 end
 F.kiteAway(m, "King Beetle")
 end
+end
+
+-- my bees: a bee counts as mine only if one of its owner attributes is exactly me
+local function isMyBee(b)
+for _, k in ipairs(OWNER_KEYS) do
+local a = b:GetAttribute(k)
+if a ~= nil then
+local x = string.lower(tostring(a))
+if x == string.lower(lp.Name) or x == string.lower(lp.DisplayName) or x == tostring(lp.UserId) then return true end
+end
+end
+return false
+end
+-- awake: reads a boolean attribute if the game uses one (Awake / Asleep / Sleeping); otherwise unknown -> not awake
+local function isAwakeBee(b)
+local aw = b:GetAttribute("Awake")
+if type(aw) == "boolean" then return aw end
+local asl = b:GetAttribute("Asleep") or b:GetAttribute("Sleeping")
+if type(asl) == "boolean" then return not asl end
+return false
+end
+F.beeMaxOwned = F.beeMaxOwned or 0
+F.waitBees = F.waitBees or false
+function F.beesReady()
+local _, hrp = parts()
+local folder = workspace:FindFirstChild("Bees")
+if not (hrp and folder) then return false end
+local total, nearAwake = 0, 0
+local sample = nil
+for _, b in ipairs(folder:GetChildren()) do
+if isMyBee(b) then
+total = total + 1
+sample = sample or b
+local pos = b:IsA("BasePart") and b.Position or (b:IsA("Model") and b:GetPivot().Position)
+if pos and flat(pos, hrp.Position) <= 25 and isAwakeBee(b) then nearAwake = nearAwake + 1 end
+end
+end
+if total > F.beeMaxOwned then F.beeMaxOwned = total end
+local need = math.min(35, F.beeMaxOwned)
+local ready = total > 0 and nearAwake >= need
+F.dbg.bees = string.format("%d owned, %d awake within 25 studs, need %d", total, nearAwake, need)
+if sample and not F.dbg.beeAttrs then
+local names = {}
+for n, v in pairs(sample:GetAttributes()) do names[#names + 1] = n .. "=" .. tostring(v) end
+F.dbg.beeAttrs = table.concat(names, ", ")
+end
+return ready
+end
+F.cocoHaz, F.cocoMarks, F.cocoScanAt = {}, {}, 0
+F.dbg = F.dbg or {}
+F.gen = F.gen or 0
+-- death/respawn: bump the generation so every running combat/dodge loop exits and re-reads the character
+task.spawn(function()
+while not shuttingDown do
+local c = lp.Character
+local hum = c and c:FindFirstChildOfClass("Humanoid")
+if hum then
+hum.Died:Wait()
+F.gen = F.gen + 1
+F.dodging, F.lock, F.dbg.recover = false, nil, "died, cancelling combat/dodge, waiting for bees"
+F.waitBees = true
+end
+task.wait(0.5)
+end
+end)
+-- red circles the crab shows where a coconut will land: flat, see-through, red, not collidable
+local function isLandingMarker(d)
+if not d:IsA("BasePart") or d.CanCollide then return false end
+local c = d.Color
+if not (c.R > 0.6 and c.G < 0.35 and c.B < 0.35) then return false end
+if d.Transparency < 0.1 or d.Transparency > 0.9 then return false end
+return d.Size.Y <= 1.5 and math.max(d.Size.X, d.Size.Z) >= 3
+end
+function F.cocoScan(m)
+local now = os.clock()
+if now - F.cocoScanAt < 0.2 then return end
+F.cocoScanAt = now
+F.cocoHaz, F.cocoMarks = {}, {}
+local r = rootOf(m)
+local center = r and r.Position or Vector3.zero
+for _, d in ipairs(workspace:GetDescendants()) do
+if d:IsA("BasePart") and not d:IsDescendantOf(m) and not (lp.Character and d:IsDescendantOf(lp.Character)) then
+if isLandingMarker(d) and (d.Position - center).Magnitude < 120 then
+F.cocoMarks[#F.cocoMarks + 1] = d.Position
+elseif not d.Anchored and string.find(squashName(d.Name), "coconut", 1, true) then
+F.cocoHaz[#F.cocoHaz + 1] = d
+end
+end
+end
+end
+-- nearest spot (around me) farthest from every marker, falling coconut and crab part; kept inside the field
+function F.safeSpot(m, h, r)
+local threats = {}
+for _, p in ipairs(F.cocoMarks) do threats[#threats + 1] = p end
+for _, d in ipairs(F.cocoHaz) do if d.Parent then threats[#threats + 1] = d.Position end end
+for _, d in ipairs(m:GetDescendants()) do
+if d:IsA("BasePart") and d ~= r and d ~= h then threats[#threats + 1] = d.Position end
+end
+local best, bestScore = nil, -1
+for i = 0, 11 do
+local ang = i * math.pi / 6
+local cand = F.fieldClamp(r.Position, h.Position + Vector3.new(math.cos(ang) * 14, 0, math.sin(ang) * 14))
+local score = 1e9
+for _, t in ipairs(threats) do score = math.min(score, flat(cand, t)) end
+if score > bestScore then best, bestScore = cand, score end
+end
+return best, bestScore
+end
+function F.cocoDodge(m)
+local _, h, hum = parts()
+local r = rootOf(m)
+if not (h and r and hum) then return false end
+F.cocoScan(m)
+local danger, why = false, nil
+for _, p in ipairs(F.cocoMarks) do
+if flat(p, h.Position) < 7 then danger, why = true, "landing circle" break end
+end
+if not danger then
+for _, d in ipairs(F.cocoHaz) do
+if d.Parent and flat(d.Position, h.Position) < 10 and d.Position.Y > h.Position.Y and d.AssemblyLinearVelocity.Y < -5 then
+danger, why = true, "falling coconut" break
+end
+end
+end
+if not danger then
+for _, d in ipairs(m:GetDescendants()) do
+if d:IsA("BasePart") and d ~= r and d ~= h then
+local dist = (d.Position - h.Position).Magnitude
+if dist < 10 or (d.AssemblyLinearVelocity.Magnitude > 35 and dist < 20) then
+danger, why = true, "crab attack" break
+end
+end
+end
+end
+F.dbg.attack = { markers = #F.cocoMarks, coconuts = #F.cocoHaz, danger = why or "none" }
+if not danger then return false end
+local dest, score = F.safeSpot(m, h, r)
+if not dest then return false end
+F.dbg.dodgeTo = string.format("%.0f,%.0f,%.0f (clearance %.0f)", dest.X, dest.Y, dest.Z, score)
+hum:MoveTo(dest)
+setAct("Dodging Coconut Crab", "dodging " .. why)
+task.wait(0.2)
+return true
 end
 local function combat(t)
 local m = t.m
@@ -5395,6 +5547,7 @@ if not root then F.lock = nil return end
 F.lock = t
 F.mode = t.kind == "vic" and "Vichop" or (t.kind == "windy" and "Windy" or "Bosses")
 local started = os.clock()
+local genAtStart = F.gen
 local lastHpAt, lastHpShow = 0, 0
 local lastFrac, lastFracAt = nil, 0
 local lastPos = root.Position
@@ -5427,14 +5580,12 @@ kingKite(m)
 if not monsterDead(m) then F.lock = nil return end
 end
 
-if isCoco then
-cocoRise(m)
-elseif not isTunnel and not isKing then
+if not isTunnel and not isKing and not isCoco then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
 local plat
-if isCoco then plat = makeCocoPlatform(m)
+if isCoco then plat = nil
 elseif isTunnel then
 
 if not F.tunnelMove(F.TB_SPOT) then F.lock = nil return end
@@ -5447,7 +5598,7 @@ end
 elseif not isKing then
 plat = makePlatform(m, 0, false, false)
 end
-if not plat and not isTunnel then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
+if not plat and not isTunnel and not isCoco then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
@@ -5461,6 +5612,11 @@ if r then lastPos = r.Position end
 local did = false
 if isTunnel and r then
 F.tunnelKite(m)
+did = true
+end
+if isCoco and r then
+if F.gen ~= genAtStart then break end
+if not F.cocoDodge(m) then F.kiteAway(m, "Coconut Crab", 70) end
 did = true
 end
 local hp
@@ -5517,7 +5673,7 @@ local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(r.Position, isCoco and 150 or 60, true, isCoco and 150 or 50)) do
 local okTk = true
 if isCoco or isTunnel then
-if isCoco then okTk = tk.kind == "rare" else okTk = tk.kind == "rare" or tk.kind == "other" end
+if isCoco then okTk = tk.kind == "rare" or (tk.kind == "ability" and (tk.pos - hrp.Position).Magnitude <= 20 and zoneAt(tk.pos) ~= nil and zoneAt(tk.pos) == zoneAt(r.Position)) else okTk = tk.kind == "rare" or tk.kind == "other" end
 elseif noAbility then
 okTk = tk.kind == "rare" or tk.kind == "other"
 end
@@ -5534,7 +5690,7 @@ F.excursion = false
 if isCoco and plat then F.snapToPlat(plat) end
 end
 end
-if not plat and not isTunnel and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
+if not plat and not isTunnel and not isCoco and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
 goTo(groundBelow(r.Position), 10, function() return monsterDead(m) end, nil, travel)
 did = true
 end
@@ -6135,6 +6291,9 @@ end
 local function tunnelPhase()
 if F.keepNoclip and not (F.tb and F.tb.stage == 2) then F.keepNoclip = false setNoclip(false) end
 if not cfg.killTunnel then return false end
+if F.waitBees then
+if F.beesReady() then F.waitBees = false else setAct("Waiting for bees", F.dbg.bees or "checking bees") task.wait(0.5) return true end
+end
 local b = tunnelDef()
 if F.tunnelDeathAt and b and not BOSS.alive(b) then F.tunnelDeathAt = nil end
 if not b or (BOSS.alive(b) and not F.tunnelDeathAt) then F.tb = nil F.attempt.tunnel = os.clock() return false end
@@ -6219,6 +6378,9 @@ end
 
 function F.coconutPhase()
 if not cfg.killCoco then return false end
+if F.waitBees then
+if F.beesReady() then F.waitBees = false else setAct("Waiting for bees", F.dbg.bees or "checking bees") task.wait(0.5) return true end
+end
 local b
 for _, x in ipairs(BOSS.LIST) do if x.key == "coco" then b = x end end
 if not b or BOSS.alive(b) then F.cc = nil F.attempt.coco = os.clock() return false end
@@ -6249,13 +6411,13 @@ if cc.stage == 0 then
 local pepper = F.fieldPos("pepper")
 local sb = F.landmark("spirit", pepper)
 local sbPos = sb and F.pivotOf(sb)
-local dest = sbPos or pepper
+local dest = pepper
 if not dest then
 F.coconutNote = "Pepper Patch and Spirit Bear not found, skipping the gather step"
 cc.stage = 2
 return true
 end
-setAct("Coconut Crab", sbPos and "going to Spirit Bear at the Pepper Patch" or "going to the Pepper Patch")
+setAct("Coconut Crab", "going to the Pepper Patch")
 if flat(hrp.Position, dest) > 12 then
 if cocoGo(groundBelow(dest + Vector3.new(0, 4, 0)), 6, appeared) == "ok" then
 cc.stage, cc.at = 1, os.clock()
