@@ -281,18 +281,15 @@ FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
 local shuttingDown = false
 FHK.sessionTick = function()
-cfg.session.alive = os.time()
+local now = os.time()
+local s = cfg.session
+local last = tonumber(s.alive) or 0
+if last > 0 and cfg.enabled then
+local dt = now - last
+if dt > 0 and dt <= FHK.SESSION_GRACE then s.secs = (tonumber(s.secs) or 0) + dt end
 end
--- session time: one second per real second while the session is on and you are inside Roblox. Loading screens count;
--- when you are not in Roblox (no server) it does not.
-task.spawn(function()
-while not shuttingDown do
-task.wait(1)
-if cfg.enabled and game.JobId ~= "" then
-cfg.session.secs = (tonumber(cfg.session.secs) or 0) + 1
+s.alive = now
 end
-end
-end)
 local function saveCfg()
 if not FHK.canFile then return end
 FHK.sessionTick()
