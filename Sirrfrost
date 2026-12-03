@@ -4102,8 +4102,6 @@ end
 F.touchOnce(p)
 countToken()
 return true
-F.failBlock(p, 2, 4)
-return false
 end
 
 
