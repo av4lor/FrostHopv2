@@ -6180,23 +6180,24 @@ h = (string.gsub(h, "#", ""))
 return Color3.fromRGB(tonumber(string.sub(h, 1, 2), 16), tonumber(string.sub(h, 3, 4), 16), tonumber(string.sub(h, 5, 6), 16))
 end
 C = {
-bg = hex("#080D18"),
-side = hex("#0B1220"),
-card = hex("#111D2D"),
-sel = hex("#1A3452"),
-line = hex("#2B4968"),
+bg = hex("#0B1640"),
+side = hex("#0E1A44"),
+card = hex("#18225A"),
+sel = hex("#2A3A8A"),
+line = hex("#6E7CF0"),
 acc = hex("#8EEBFF"),
 text = hex("#E5F8FF"),
-dim = hex("#A9B6D6"),
+dim = hex("#B3BEE6"),
 faint = hex("#5C7291"),
-deep = hex("#0A1424"),
+deep = hex("#101A46"),
 ice = hex("#C7B3FF"),
 }
 C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
 C.cyan = hex("#8EEBFF"); C.blue = hex("#7DA8FF"); C.lav = hex("#C7B3FF"); C.pink = hex("#FFB2E0")
 C.gradSeq = ColorSequence.new({
-ColorSequenceKeypoint.new(0, C.cyan), ColorSequenceKeypoint.new(0.35, C.blue),
-ColorSequenceKeypoint.new(0.7, C.lav), ColorSequenceKeypoint.new(1, C.pink),
+ColorSequenceKeypoint.new(0, C.cyan), ColorSequenceKeypoint.new(0.25, C.blue),
+ColorSequenceKeypoint.new(0.5, C.lav), ColorSequenceKeypoint.new(0.75, hex("#E6A8FF")),
+ColorSequenceKeypoint.new(1, C.pink),
 })
 end
 FHK.TI = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -6285,17 +6286,140 @@ if m > 0 then return string.format("%dm %ds", m, s) end
 return s .. "s"
 end
 local live = {}
+U.SPR_ASSET = "rbxassetid://72204035737466"
+U.SPR_RECTS = {
+["01_Main_Panel.png"] = {0, 0, 2724, 1196},
+["11_Large_Content_Card.png"] = {2748, 0, 2580, 1288},
+["10_Sidebar_Panel.png"] = {5352, 0, 1172, 2544},
+["25_Long_Button_Blue_Pink.png"] = {0, 2568, 2540, 296},
+["22_Long_Button_Cyan_Pink.png"] = {2564, 2568, 2536, 300},
+["02_Wide_Pill_Background.png"] = {5124, 2568, 2104, 520},
+["12_Medium_Content_Card.png"] = {0, 3112, 1684, 1060},
+["21_Medium_Pill_Blue_Pink.png"] = {1708, 3112, 1348, 384},
+["31_Dropdown_Pill.png"] = {3080, 3112, 1300, 480},
+["24_Pill_Button_Blue.png"] = {4404, 3112, 1292, 372},
+["26_Pill_Button_Blue_Purple.png"] = {5720, 3112, 1288, 352},
+["03_SkyHop_Logo_Tile.png"] = {0, 4196, 1204, 1160},
+["23_Pill_Button_Cyan_Pink.png"] = {1228, 4196, 1156, 376},
+["27_Section_Box_Card.png"] = {2408, 4196, 1152, 588},
+["20_Medium_Pill_Blue_Purple.png"] = {3584, 4196, 1080, 384},
+["04_Button_Cyan_Pink_1.png"] = {4688, 4196, 1072, 344},
+["06_Button_Cyan_Pink_2.png"] = {5784, 4196, 1072, 336},
+["15_Vertical_Slider.png"] = {6880, 4196, 336, 1072},
+["09_Button_Cyan_Pink_3.png"] = {0, 5380, 1068, 304},
+["08_Button_Blue_Pink_3.png"] = {1092, 5380, 1044, 308},
+["05_Button_Blue_Pink_1.png"] = {2160, 5380, 1032, 348},
+["07_Button_Blue_Pink_2.png"] = {3216, 5380, 1032, 328},
+["33_Small_Pill_Lavender.png"] = {4272, 5380, 948, 292},
+["29_Small_Pill_Cyan_Pink.png"] = {5244, 5380, 940, 332},
+["32_Small_Pill_Blue.png"] = {6208, 5380, 884, 296},
+["30_Small_Pill_Purple.png"] = {7116, 5380, 876, 336},
+["28_Square_Card_Pink.png"] = {0, 5752, 764, 572},
+["16_Small_Tab_Blue.png"] = {788, 5752, 556, 384},
+["18_Small_Tab_Blue_Alt.png"] = {1368, 5752, 556, 384},
+["19_Small_Tab_Purple_Alt.png"] = {1948, 5752, 548, 384},
+["17_Small_Tab_Purple.png"] = {2520, 5752, 532, 384},
+["13_Circular_Status_Indicator.png"] = {3076, 5752, 368, 368},
+["14_Square_Control.png"] = {3468, 5752, 320, 344},
+}
+function U.sprite(parent, key, z)
+local r = U.SPR_RECTS[key]
+if not r then warn("[SkyHop] missing sprite " .. tostring(key)) return nil end
+local img = Instance.new("ImageLabel")
+img.Name = "Sprite_" .. string.gsub(key, "%.png$", "")
+img.BackgroundTransparency = 1
+img.BorderSizePixel = 0
+img.AnchorPoint = Vector2.new(0.5, 0.5)
+img.Position = UDim2.fromScale(0.5, 0.5)
+img.Size = UDim2.fromScale(1, 1)
+img.Image = U.SPR_ASSET
+img.ImageRectOffset = Vector2.new(r[1], r[2])
+img.ImageRectSize = Vector2.new(r[3], r[4])
+img.ScaleType = Enum.ScaleType.Fit
+img.ZIndex = z or 0
+local ar = Instance.new("UIAspectRatioConstraint")
+ar.AspectRatio = r[3] / r[4]
+ar.Parent = img
+if parent then img.Parent = parent end
+return img
+end
+-- draws the sprite directly behind a button (same geometry), so the button's text stays on top
+function U.spriteBehind(btn, key)
+local img = U.sprite(nil, key, 0)
+if not img then return end
+img.AnchorPoint = btn.AnchorPoint
+img.Position = btn.Position
+img.Size = btn.Size
+img.Parent = btn.Parent
+btn.BackgroundTransparency = 1
+return img
+end
+-- SkyHop chevron: bold pastel gradient arms with a white core line. No glow, no particles.
+function U.chevron(label)
+local g = Instance.new("Frame")
+g.Name = "SkyChevron"
+g.AnchorPoint = Vector2.new(0.5, 0.5)
+g.Position = UDim2.new(0.5, 0, 0.5, 0)
+g.Size = UDim2.fromOffset(24, 24)
+g.BackgroundTransparency = 1
+g.BorderSizePixel = 0
+g.ZIndex = label.ZIndex + 1
+g.Parent = label
+local function arm(x, rot)
+local f = Instance.new("Frame")
+f.AnchorPoint = Vector2.new(0.5, 0.5)
+f.Position = UDim2.fromOffset(x, 12)
+f.Size = UDim2.fromOffset(16, 6)
+f.Rotation = rot
+f.BackgroundColor3 = Color3.new(1, 1, 1)
+f.BorderSizePixel = 0
+f.ZIndex = g.ZIndex
+local c1 = Instance.new("UICorner")
+c1.CornerRadius = UDim.new(1, 0)
+c1.Parent = f
+local gr = Instance.new("UIGradient")
+gr.Color = C.gradSeq
+gr.Parent = f
+local core = Instance.new("Frame")
+core.AnchorPoint = Vector2.new(0.5, 0.5)
+core.Position = UDim2.fromScale(0.5, 0.5)
+core.Size = UDim2.new(0.8, 0, 0, 2)
+core.BackgroundColor3 = Color3.new(1, 1, 1)
+core.BackgroundTransparency = 0.1
+core.BorderSizePixel = 0
+core.ZIndex = f.ZIndex + 1
+core.Parent = f
+f.Parent = g
+return f
+end
+arm(8, 45)
+arm(16, -45)
+local function pose(t)
+if t == "◀" then g.Rotation = 90
+elseif t == "▲" or t == "^" then g.Rotation = 180
+else g.Rotation = 0 end
+end
+pose(label.Text)
+label.Text = ""
+label:GetPropertyChangedSignal("Text"):Connect(function()
+local t = label.Text
+if t ~= "" then
+pose(t)
+label.Text = ""
+end
+end)
+return g
+end
 function U.buildCrystal(root, S, lite, z)
 local parts = {}
 local c = S / 2
-local function part(w, h, x, y, rot, color, tr, zi, circle)
+local function frame(w, h, x, y, rot, zi, circle)
 local f = Instance.new("Frame")
 f.AnchorPoint = Vector2.new(0.5, 0.5)
 f.Position = UDim2.fromOffset(x, y)
 f.Size = UDim2.fromOffset(w, h)
 f.Rotation = rot
-f.BackgroundColor3 = color
-f.BackgroundTransparency = tr
+f.BackgroundColor3 = Color3.new(1, 1, 1)
 f.BorderSizePixel = 0
 f.ZIndex = zi
 if circle then
@@ -6307,21 +6431,47 @@ f.Parent = root
 parts[#parts + 1] = f
 return f
 end
--- orbit ring with a pastel gradient stroke
-local ring = part(S * 0.96, S * 0.42, c, c, -22, C.cyan, 1, z, true)
-local ringStroke = Instance.new("UIStroke")
-ringStroke.Color = Color3.new(1, 1, 1)
-ringStroke.Thickness = math.max(1.2, S * 0.06)
-ringStroke.Parent = ring
-local ringGrad = Instance.new("UIGradient")
-ringGrad.Color = C.gradSeq
-ringGrad.Parent = ringStroke
--- four-point star (rotated diamonds)
-part(S * 0.38, S * 0.38, c, c, 45, C.cyan, 0, z + 1)
-part(S * 0.16, S * 0.16, c, c, 45, C.text, 0, z + 2)
-if not lite then
-part(S * 0.12, S * 0.12, c + S * 0.36, c - S * 0.1, 45, C.pink, 0, z + 2)
+-- orbit ring, tilted, pastel stroke
+local ring = frame(S * 0.98, S * 0.42, c, c, -24, z, true)
+ring.BackgroundTransparency = 1
+local rs = Instance.new("UIStroke")
+rs.Color = Color3.new(1, 1, 1)
+rs.Thickness = math.max(1.2, S * 0.05)
+rs.Parent = ring
+local rg = Instance.new("UIGradient")
+rg.Color = C.gradSeq
+rg.Parent = rs
+local ring2 = frame(S * 1.02, S * 0.5, c, c, 14, z, true)
+ring2.BackgroundTransparency = 1
+local rs2 = Instance.new("UIStroke")
+rs2.Color = Color3.new(1, 1, 1)
+rs2.Thickness = math.max(1, S * 0.03)
+rs2.Transparency = 0.35
+rs2.Parent = ring2
+local rg2 = Instance.new("UIGradient")
+rg2.Color = C.gradSeq
+rg2.Parent = rs2
+-- four-point sparkle: tapered vertical and horizontal spikes
+local function spike(w, h, rot)
+local f = frame(w, h, c, c, rot, z + 1)
+local g = Instance.new("UIGradient")
+g.Color = C.gradSeq
+g.Transparency = NumberSequence.new({
+NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1),
+})
+g.Rotation = 90
+g.Parent = f
 end
+spike(S * 0.12, S * 0.96, 0)
+spike(S * 0.12, S * 0.96, 90)
+-- diamond core
+local core = frame(S * 0.34, S * 0.34, c, c, 45, z + 2)
+local cg = Instance.new("UIGradient")
+cg.Color = C.gradSeq
+cg.Rotation = 45
+cg.Parent = core
+-- white hot centre
+frame(S * 0.12, S * 0.12, c, c, 45, z + 3)
 return parts
 end
 function U.makeLogoBox(parent, size, props, class, circle)
@@ -6348,7 +6498,7 @@ BackgroundTransparency = 1,
 BorderSizePixel = 0,
 ZIndex = box.ZIndex + 2,
 }, box)
-U.buildCrystal(crystalRoot, inner, false, crystalRoot.ZIndex)
+U.sprite(crystalRoot, "03_SkyHop_Logo_Tile.png", 1)
 return box
 end
 local W, H, SIDE, HEAD = 540, 360, 150, 66
@@ -6392,10 +6542,21 @@ Size = UDim2.new(0, W, 0, H), Position = UDim2.fromOffset(0, 0),
 BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = true,
 }, gui)
 U.round(main, 20)
-local mainStroke = U.stroke(main, C.line, 1, 0)
+U.sprite(main, "01_Main_Panel.png", 0)
+main.BackgroundColor3 = Color3.new(1, 1, 1)
+new("UIGradient", {
+Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, Color3.fromRGB(10, 26, 79)),
+ColorSequenceKeypoint.new(0.5, Color3.fromRGB(24, 35, 111)),
+ColorSequenceKeypoint.new(1, Color3.fromRGB(46, 29, 110)),
+}),
+Rotation = 45,
+}, main)
+local mainStroke = U.stroke(main, C.line, 2, 0)
 local uiScale = new("UIScale", {}, main)
 task.defer(function() U.skinAll(gui) end)
 conns[#conns + 1] = gui.DescendantAdded:Connect(function(d) U.skinOne(d) end)
+conns[#conns + 1] = game:GetService("RunService").Heartbeat:Connect(U.skinTick)
 if not LEAN then
 local shimmer = new("UIGradient", {
 Color = ColorSequence.new({
@@ -6429,15 +6590,54 @@ local vp = viewport()
 return math.min(1, (vp.X - 16) / W, (vp.Y - 16) / H)
 end
 local function fitScale() uiScale.Scale = targetScale() end
+U.skinGui = gui
+U.skinList = {}
+U.skinSeq = {
+fill = C.gradSeq,
+card = ColorSequence.new({ ColorSequenceKeypoint.new(0, hex("#1E2A6E")), ColorSequenceKeypoint.new(0.5, hex("#2F2578")), ColorSequenceKeypoint.new(1, hex("#4B3190")) }),
+side = ColorSequence.new({ ColorSequenceKeypoint.new(0, hex("#0F1E56")), ColorSequenceKeypoint.new(1, hex("#34246F")) }),
+bg = ColorSequence.new({ ColorSequenceKeypoint.new(0, hex("#0A1A4F")), ColorSequenceKeypoint.new(0.5, hex("#18236F")), ColorSequenceKeypoint.new(1, hex("#2E1D6E")) }),
+}
 local SKIN_SKIP = { Snow = true, Veil = true, FrostFX = true, FrostFlakes = true, Glow = true, SkyHopLogo = true }
 function U.skinOne(d)
-if d:IsA("UIStroke") and not d:FindFirstChildOfClass("UIGradient") then
+if d:IsA("UIStroke") then
+if not d:FindFirstChildOfClass("UIGradient") then
 d.Color = Color3.new(1, 1, 1)
-new("UIGradient", { Color = C.gradSeq, Rotation = 30 }, d)
+new("UIGradient", { Color = U.skinSeq.fill }, d)
 end
+return
+end
+if not (d:IsA("Frame") or d:IsA("TextButton") or d:IsA("TextBox")) then return end
+if SKIN_SKIP[d.Name] or d:FindFirstChildOfClass("UIGradient") then return end
+local col = d.BackgroundColor3
+local kind
+if d.Parent == U.skinGui and d:IsA("Frame") then kind = "bg"
+elseif col == C.side then kind = "side"
+elseif col == C.card or col == C.deep then kind = "card"
+elseif col == C.acc or col == C.pill or col == C.sel or col == C.btn or col == C.line then kind = "fill"
+end
+if not kind then return end
+d.BackgroundColor3 = Color3.new(1, 1, 1)
+new("UIGradient", { Color = U.skinSeq[kind], Rotation = (kind == "bg") and 45 or 0 }, d)
+if kind == "fill" or kind == "card" then
+local glow = new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 2, Transparency = 0.25, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, d)
+new("UIGradient", { Color = U.skinSeq.fill }, glow)
+end
+U.skinList[#U.skinList + 1] = d
 end
 function U.skinAll(root)
 for _, d in ipairs(root:GetDescendants()) do U.skinOne(d) end
+end
+function U.skinTick()
+local white = Color3.new(1, 1, 1)
+for i = #U.skinList, 1, -1 do
+local d = U.skinList[i]
+if not d.Parent then
+table.remove(U.skinList, i)
+elseif d.BackgroundColor3 ~= white then
+d.BackgroundColor3 = white
+end
+end
 end
 local function clampFrame(f, w, h, s)
 local vp = viewport()
@@ -6532,6 +6732,7 @@ BorderSizePixel = 0, Text = "", AutoButtonColor = false, Visible = false, ZIndex
 U.round(square, 27)
 U.stroke(square, C.acc, 1, 0.55)
 U.makeLogoBox(square, 38, { Position = UDim2.fromOffset(8, 8), ZIndex = 3 }, nil, true)
+U.sprite(square, "02_Wide_Pill_Background.png", 0)
 local sqTitle = U.lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2.new(1, -200, 0, 20), Text = "", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqSub = U.lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqNum = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 7), Size = UDim2.fromOffset(130, 20), Text = "0", Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = C.acc, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
@@ -6714,6 +6915,7 @@ end)
 end
 end
 local sidebar = new("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, main)
+U.sprite(sidebar, "10_Sidebar_Panel.png", 0)
 U.round(sidebar, 20)
 new("Frame", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
 new("Frame", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
@@ -6850,6 +7052,8 @@ Name = "TabHighlight", BackgroundColor3 = C.sel, BorderSizePixel = 0, ZIndex = 2
 Size = UDim2.fromOffset(100, 36),
 }, sidebar)
 U.round(hl, 12)
+hl.BackgroundTransparency = 1
+U.sprite(hl, "16_Small_Tab_Blue.png", 0)
 U.stroke(hl, C.acc, 1, 0.2)
 U.glow(hl, 12, 5, 0.8)
 local HL = { info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), target = nil, tw = nil, job = 0 }
@@ -6898,7 +7102,7 @@ for n, t in pairs(tabs) do
 local on = (n == name)
 t.on = on
 U.tween(t.selBg, { BackgroundTransparency = 1 }, U.TI_SLOW)
-U.tween(t.label, { TextColor3 = on and C.text or C.dim })
+U.tween(t.label, { TextColor3 = on and C.bg or C.dim })
 paintIcon(t, on and C.acc or C.dim)
 end
 HL.move(tabs[name], not first)
@@ -7232,6 +7436,7 @@ Size = UDim2.new(1, 0, 0, 128), BackgroundColor3 = C.status, BorderSizePixel = 0
 }, page)
 U.round(f, 14)
 U.stroke(f, C.statusLine, 1, 0.1)
+U.sprite(f, "12_Medium_Content_Card.png", 0)
 U.pad(f, 12, 14, 12, 14)
 local dot = new("Frame", { Position = UDim2.new(0, 0, 0, 7), Size = UDim2.new(0, 10, 0, 10), BackgroundColor3 = C.faint, BorderSizePixel = 0 }, f)
 U.round(dot, 5)
@@ -7252,6 +7457,7 @@ local startStroke = U.stroke(startBtn, C.acc, 1, 1)
 U.glow(startBtn, 12, 4, 0.88)
 U.hoverFx(startBtn, function() return cfg.enabled and C.sel or C.acc end)
 U.pressFx(startBtn)
+U.spriteBehind(startBtn, "23_Pill_Button_Cyan_Pink.png")
 local hopBtn = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 1, -38), Size = UDim2.new(0.42, -4, 0, 38),
 BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "Hop server", Font = Enum.Font.GothamMedium, TextSize = 14,
@@ -7261,6 +7467,7 @@ U.round(hopBtn, 12)
 U.stroke(hopBtn, C.line, 1, 0.2)
 U.hoverFx(hopBtn, function() return cfg.enabled and C.btn or C.card end)
 U.pressFx(hopBtn)
+U.spriteBehind(hopBtn, "24_Pill_Button_Blue.png")
 startBtn.MouseButton1Click:Connect(function() setEnabled(not cfg.enabled) end)
 hopBtn.MouseButton1Click:Connect(function()
 if cfg.enabled then
@@ -7869,6 +8076,7 @@ local arrow = U.lbl(head, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 24, 1, 0),
 Text = startOpen and "▼" or "◀", TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.dim, Font = Enum.Font.GothamBold,
 })
+U.chevron(arrow)
 local body = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(f), Visible = startOpen }, f)
 U.listLayout(body, 0)
 head.MouseButton1Click:Connect(function()
@@ -7893,6 +8101,7 @@ local arrow = U.lbl(head, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.new(0, 20, 1, 0),
 Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.GothamBold,
 })
+U.chevron(arrow)
 local list = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.deep, BorderSizePixel = 0, Visible = false, LayoutOrder = 2 }, box)
 U.round(list, 10)
 U.pad(list, 4, 6, 4, 6)
@@ -8338,6 +8547,7 @@ saveCfg()
 end
 addButton(body, "Enable all rares", function() setAll(true) end)
 addButton(body, "Disable all rares", function() setAll(false) end)
+U.chevron(arrow)
 local function paintArrow() arrow.Text = body.Visible and "^" or "v" end
 paintArrow()
 head.MouseButton1Click:Connect(function()
