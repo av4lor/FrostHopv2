@@ -5407,7 +5407,7 @@ return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Vicious B
 end
 function F.cocoDamageOk(p)
 local it = F.damageItemOf(p)
-return it ~= nil and (it[1] == "Rage" or it[1] == "Focus" or it[1] == "Melody" or it[1] == "Vicious Bee Impale")
+return it ~= nil and (it[1] == "Rage" or it[1] == "Melody" or it[1] == "Vicious Bee Impale")
 end
 F.KITE_DIST = 30
 -- keeps a point inside the field the crab is standing in (no clamp if the crab isn't in a field)
@@ -5775,7 +5775,7 @@ end
 if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(r.Position, isCoco and 70 or 45, true, isCoco and 90 or 50)) do
-if tk.kind == "damage" and not (isCoco and underCrab(tk.pos, r)) and (not isCoco or F.cocoDamageOk(tk.part)) and (not isWindy or F.windyDamageOk(tk.part)) then
+if tk.kind == "damage" and not (isCoco and underCrab(tk.pos, r)) and (not isCoco or (F.cocoDamageOk(tk.part) and math.abs(tk.pos.Y - hrp.Position.Y) <= 3 and flat(tk.pos, hrp.Position) <= 15)) and (not isWindy or F.windyDamageOk(tk.part)) then
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
 end
