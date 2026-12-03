@@ -281,15 +281,18 @@ FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
 local shuttingDown = false
 FHK.sessionTick = function()
-local now = os.time()
-local s = cfg.session
-local last = tonumber(s.alive) or 0
-if last > 0 and cfg.enabled then
-local dt = now - last
-if dt > 0 and dt <= FHK.SESSION_GRACE then s.secs = (tonumber(s.secs) or 0) + dt end
+cfg.session.alive = os.time()
 end
-s.alive = now
+-- session time: one second per real second while the session is on and you are inside Roblox. Loading screens count;
+-- when you are not in Roblox (no server) it does not.
+task.spawn(function()
+while not shuttingDown do
+task.wait(1)
+if cfg.enabled and game.JobId ~= "" then
+cfg.session.secs = (tonumber(cfg.session.secs) or 0) + 1
 end
+end
+end)
 local function saveCfg()
 if not FHK.canFile then return end
 FHK.sessionTick()
@@ -1469,7 +1472,7 @@ end
 return nil
 end
 -- sprout type from its colour (the documented visual colours). Common = "basic sprout". Anything that does not match is "sprout".
-local sproutColorSeen = setmetatable({}, { __mode = "k" })
+FHK.sproutColorSeen = setmetatable({}, { __mode = "k" })
 FHK.sproutLabel = function(d)
 local ps = {}
 if d:IsA("BasePart") then ps[1] = d end
@@ -1478,8 +1481,8 @@ if #ps == 0 then return "sprout" end
 local h, s, v = ps[1].Color:ToHSV()
 -- colour changing (rainbow): the first colour sampled is compared with a later one, within 3s
 local now = os.clock()
-local rec = sproutColorSeen[d]
-if not rec then rec = { h = h, t = now, moved = false } sproutColorSeen[d] = rec end
+local rec = FHK.sproutColorSeen[d]
+if not rec then rec = { h = h, t = now, moved = false } FHK.sproutColorSeen[d] = rec end
 if not rec.moved and now - rec.t <= 3 then
 local dh = math.abs(h - rec.h)
 dh = math.min(dh, 1 - dh)
@@ -6042,32 +6045,33 @@ ice = hex("#BDEBFF"),
 C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
 end
 FHK.TI = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local TI_SLOW = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local U = {}
+U.TI_SLOW = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 FHK.TI_TOG = TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-local function tween(o, props, info)
+function U.tween(o, props, info)
 local t = TweenService:Create(o, info or FHK.TI, props)
 t:Play()
 return t
 end
-local function hoverFx(b, base, st)
+function U.hoverFx(b, base, st)
 local function cur() return type(base) == "function" and base() or base end
 b.MouseEnter:Connect(function()
 local c = cur()
 local target = (c.R + c.G + c.B > 1.5) and C.text or C.acc
-tween(b, { BackgroundColor3 = c:Lerp(target, 0.16) })
-if st then tween(st, { Color = C.acc }) end
+U.tween(b, { BackgroundColor3 = c:Lerp(target, 0.16) })
+if st then U.tween(st, { Color = C.acc }) end
 end)
 b.MouseLeave:Connect(function()
-tween(b, { BackgroundColor3 = cur() })
-if st then tween(st, { Color = C.line }) end
+U.tween(b, { BackgroundColor3 = cur() })
+if st then U.tween(st, { Color = C.line }) end
 end)
 end
-local function pressFx(b)
+function U.pressFx(b)
 local sc = Instance.new("UIScale")
 sc.Parent = b
-b.MouseButton1Down:Connect(function() tween(sc, { Scale = 0.96 }) end)
-b.MouseButton1Up:Connect(function() tween(sc, { Scale = 1 }) end)
-b.MouseLeave:Connect(function() tween(sc, { Scale = 1 }) end)
+b.MouseButton1Down:Connect(function() U.tween(sc, { Scale = 0.96 }) end)
+b.MouseButton1Up:Connect(function() U.tween(sc, { Scale = 1 }) end)
+b.MouseLeave:Connect(function() U.tween(sc, { Scale = 1 }) end)
 end
 local function new(class, props, parent)
 local o = Instance.new(class)
@@ -6075,37 +6079,37 @@ for k, v in pairs(props) do o[k] = v end
 if parent then o.Parent = parent end
 return o
 end
-local function round(o, r)
+function U.round(o, r)
 new("UICorner", { CornerRadius = type(r) == "number" and UDim.new(0, r) or r }, o)
 end
-local function stroke(o, color, thick, transp)
+function U.stroke(o, color, thick, transp)
 return new("UIStroke", {
 Color = color, Thickness = thick or 1, Transparency = transp or 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 }, o)
 end
-local function pad(o, t, r, b, l)
+function U.pad(o, t, r, b, l)
 new("UIPadding", {
 PaddingTop = UDim.new(0, t), PaddingRight = UDim.new(0, r),
 PaddingBottom = UDim.new(0, b), PaddingLeft = UDim.new(0, l),
 }, o)
 end
-local function listLayout(o, gap)
+function U.listLayout(o, gap)
 return new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 0) }, o)
 end
-local function glow(parent, radius, thick, transp, color)
+function U.glow(parent, radius, thick, transp, color)
 local g = new("Frame", {
 Name = "Glow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = parent.ZIndex,
 }, parent)
-round(g, radius)
-local s = stroke(g, color or C.acc, thick, transp)
+U.round(g, radius)
+local s = U.stroke(g, color or C.acc, thick, transp)
 return g, s
 end
-local orders = setmetatable({}, { __mode = "k" })
-local function nextOrder(p)
-orders[p] = (orders[p] or 0) + 1
-return orders[p]
+U.orders = setmetatable({}, { __mode = "k" })
+function U.nextOrder(p)
+U.orders[p] = (U.orders[p] or 0) + 1
+return U.orders[p]
 end
-local function lbl(parent, props)
+function U.lbl(parent, props)
 local d = {
 BackgroundTransparency = 1, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 14,
 TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
@@ -6118,7 +6122,7 @@ n = math.floor(tonumber(n) or 0)
 local s = tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
 return (string.gsub(s, "^,", ""))
 end
-local function fmtTime(sec)
+function U.fmtTime(sec)
 sec = math.floor(sec)
 local h, m, s = math.floor(sec / 3600), math.floor(sec % 3600 / 60), sec % 60
 if h > 0 then return string.format("%dh %dm %ds", h, m, s) end
@@ -6126,7 +6130,7 @@ if m > 0 then return string.format("%dm %ds", m, s) end
 return s .. "s"
 end
 local live = {}
-local function buildCrystal(root, S, lite, z)
+function U.buildCrystal(root, S, lite, z)
 z = z or 1
 local parts = {}
 local c = S / 2
@@ -6168,19 +6172,19 @@ part(S * 0.2, S * 0.2, c, c, 45, C.acc, 0, z + 3)
 part(S * 0.09, S * 0.09, c, c, 45, C.text, 0, z + 4)
 return parts
 end
-local function makeLogoBox(parent, size, props, class, circle)
+function U.makeLogoBox(parent, size, props, class, circle)
 props.Size = UDim2.fromOffset(size, size)
 props.BackgroundColor3 = C.sel
 props.BorderSizePixel = 0
 local box = new(class or "Frame", props, parent)
 local r = math.floor(size * 0.3)
 if circle then
-round(box, UDim.new(0.5, 0))
-stroke(box, C.acc, 1, 0.45)
+U.round(box, UDim.new(0.5, 0))
+U.stroke(box, C.acc, 1, 0.45)
 else
-round(box, r)
-stroke(box, C.acc, 1, 0.45)
-glow(box, r, 5, 0.87)
+U.round(box, r)
+U.stroke(box, C.acc, 1, 0.45)
+U.glow(box, r, 5, 0.87)
 end
 local inner = math.floor(size * 0.72)
 local crystalRoot = new("Frame", {
@@ -6192,7 +6196,7 @@ BackgroundTransparency = 1,
 BorderSizePixel = 0,
 ZIndex = box.ZIndex + 2,
 }, box)
-buildCrystal(crystalRoot, inner, false, crystalRoot.ZIndex)
+U.buildCrystal(crystalRoot, inner, false, crystalRoot.ZIndex)
 return box
 end
 local W, H, SIDE, HEAD = 540, 360, 150, 66
@@ -6235,8 +6239,8 @@ local main = new("Frame", {
 Size = UDim2.new(0, W, 0, H), Position = UDim2.fromOffset(0, 0),
 BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = true,
 }, gui)
-round(main, 20)
-local mainStroke = stroke(main, C.line, 1, 0)
+U.round(main, 20)
+local mainStroke = U.stroke(main, C.line, 1, 0)
 local uiScale = new("UIScale", {}, main)
 if not LEAN then
 local shimmer = new("UIGradient", {
@@ -6311,7 +6315,7 @@ if activeParticles >= MAX_PARTICLES or not fx.Parent then return end
 activeParticles = activeParticles + 1
 local size = math.random(9, 15)
 local root = newParticleRoot(size)
-local parts = buildCrystal(root, size, true, 1)
+local parts = U.buildCrystal(root, size, true, 1)
 local rot0 = math.random(0, 359)
 root.Position = UDim2.fromOffset(px, py)
 root.Rotation = rot0
@@ -6361,13 +6365,13 @@ square = new("TextButton", {
 Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(360, 54), BackgroundColor3 = C.bg,
 BorderSizePixel = 0, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 2,
 }, gui)
-round(square, 27)
-stroke(square, C.acc, 1, 0.55)
-makeLogoBox(square, 38, { Position = UDim2.fromOffset(8, 8), ZIndex = 3 }, nil, true)
-local sqTitle = lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2.new(1, -200, 0, 20), Text = "", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
-local sqSub = lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
-local sqNum = lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 7), Size = UDim2.fromOffset(130, 20), Text = "0", Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = C.acc, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
-local sqUnit = lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 28), Size = UDim2.fromOffset(130, 18), Text = "rewards", TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
+U.round(square, 27)
+U.stroke(square, C.acc, 1, 0.55)
+U.makeLogoBox(square, 38, { Position = UDim2.fromOffset(8, 8), ZIndex = 3 }, nil, true)
+local sqTitle = U.lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2.new(1, -200, 0, 20), Text = "", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+local sqSub = U.lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+local sqNum = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 7), Size = UDim2.fromOffset(130, 20), Text = "0", Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = C.acc, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
+local sqUnit = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 28), Size = UDim2.fromOffset(130, 18), Text = "rewards", TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
 task.spawn(function()
 while not shuttingDown do
 task.wait(0.5)
@@ -6498,7 +6502,7 @@ root.BackgroundTransparency = 1
 root.BorderSizePixel = 0
 root.AnchorPoint = Vector2.new(0.5, 0.5)
 root.Size = UDim2.fromOffset(size, size)
-local parts = buildCrystal(root, size, true, 1)
+local parts = U.buildCrystal(root, size, true, 1)
 root.Position = UDim2.fromOffset(wx + math.random() * ww, wy + math.random() * wh)
 root.Rotation = math.random(0, 359)
 root.Parent = layer
@@ -6509,16 +6513,16 @@ Rotation = root.Rotation + math.random(-200, 200),
 if root:IsA("CanvasGroup") then
 props.GroupTransparency = 1
 else
-for _, p in ipairs(parts) do tween(p, { BackgroundTransparency = 1 }, FL) end
+for _, p in ipairs(parts) do U.tween(p, { BackgroundTransparency = 1 }, FL) end
 end
-tween(root, props, FL)
+U.tween(root, props, FL)
 end
 task.delay(0.4, function() layer:Destroy() end)
 end)
 veil.BackgroundTransparency = 1
 veil.Visible = true
-tween(veil, { BackgroundTransparency = 0 }, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
-tween(uiScale, { Scale = targetScale() * 0.9 }, FL)
+U.tween(veil, { BackgroundTransparency = 0 }, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
+U.tween(uiScale, { Scale = targetScale() * 0.9 }, FL)
 task.delay(0.16, function()
 if not cfg.collapsed then return end
 main.Visible = false
@@ -6529,7 +6533,7 @@ task.delay(0.3, function()
 if not cfg.collapsed then return end
 sqScale.Scale = 0.85
 square.Visible = true
-tween(sqScale, { Scale = 1 }, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
+U.tween(sqScale, { Scale = 1 }, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
 end)
 else
 square.Visible = false
@@ -6538,40 +6542,40 @@ uiScale.Scale = target * 0.92
 veil.BackgroundTransparency = 0
 veil.Visible = true
 main.Visible = true
-tween(uiScale, { Scale = target }, TI_SLOW)
-local t = tween(veil, { BackgroundTransparency = 1 }, TI_SLOW)
+U.tween(uiScale, { Scale = target }, U.TI_SLOW)
+local t = U.tween(veil, { BackgroundTransparency = 1 }, U.TI_SLOW)
 t.Completed:Connect(function()
 if not cfg.collapsed then veil.Visible = false end
 end)
 end
 end
 local sidebar = new("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, main)
-round(sidebar, 20)
+U.round(sidebar, 20)
 new("Frame", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
 new("Frame", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
-makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
+U.makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
 local displayName = (lp.DisplayName and lp.DisplayName ~= "") and lp.DisplayName or lp.Name
-lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = FHK.UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
-lbl(sidebar, { Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+U.lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = FHK.UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
+U.lbl(sidebar, { Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sideList = new("ScrollingFrame", {
 Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72), BackgroundTransparency = 1, BorderSizePixel = 0,
 ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
 ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 3,
 }, sidebar)
-pad(sideList, 0, 12, 6, 12)
-listLayout(sideList, 3)
+U.pad(sideList, 0, 12, 6, 12)
+U.listLayout(sideList, 3)
 local function section(text)
-local l = lbl(sideList, {
+local l = U.lbl(sideList, {
 Size = UDim2.new(1, 0, 0, 24), Text = text, Font = Enum.Font.GothamBold, TextSize = 11,
-TextColor3 = C.faint, LayoutOrder = nextOrder(sideList), TextYAlignment = Enum.TextYAlignment.Bottom, ZIndex = 3,
+TextColor3 = C.faint, LayoutOrder = U.nextOrder(sideList), TextYAlignment = Enum.TextYAlignment.Bottom, ZIndex = 3,
 })
-pad(l, 0, 0, 3, 6)
+U.pad(l, 0, 0, 3, 6)
 end
 local header = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, 0), Size = UDim2.new(1, -SIDE, 0, HEAD), BackgroundTransparency = 1,
 }, main)
-local pageTitle = lbl(header, { Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "Main", Font = Enum.Font.GothamBold, TextSize = 21 })
-local pageSub = lbl(header, { Position = UDim2.new(0, 18, 0, 38), Size = UDim2.new(1, -170, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+local pageTitle = U.lbl(header, { Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "Main", Font = Enum.Font.GothamBold, TextSize = 21 })
+local pageSub = U.lbl(header, { Position = UDim2.new(0, 18, 0, 38), Size = UDim2.new(1, -170, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 local body = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, HEAD), Size = UDim2.new(1, -SIDE, 1, -HEAD), BackgroundTransparency = 1, ClipsDescendants = true,
 }, main)
@@ -6581,8 +6585,8 @@ local b = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0, 32), Size = UDim2.new(0, 26, 0, 26),
 BackgroundTransparency = 1, Text = text, Font = Enum.Font.GothamMedium, TextSize = fontSize, TextColor3 = C.dim, AutoButtonColor = false,
 }, header)
-b.MouseEnter:Connect(function() tween(b, { TextColor3 = C.acc }) end)
-b.MouseLeave:Connect(function() tween(b, { TextColor3 = C.dim }) end)
+b.MouseEnter:Connect(function() U.tween(b, { TextColor3 = C.acc }) end)
+b.MouseLeave:Connect(function() U.tween(b, { TextColor3 = C.dim }) end)
 return b
 end
 local btnClose = headerButton("x", 26, -10, 20)
@@ -6591,10 +6595,10 @@ local pill = new("Frame", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -72, 0, 32), Size = UDim2.new(0, 64, 0, 24),
 BackgroundColor3 = C.pill, BorderSizePixel = 0,
 }, header)
-round(pill, 12)
-stroke(pill, C.line, 1, 0.3)
-lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = FHK.VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
-local dotsHandle = lbl(main, {
+U.round(pill, 12)
+U.stroke(pill, C.line, 1, 0.3)
+U.lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = FHK.VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
+local dotsHandle = U.lbl(main, {
 AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
 Text = ". . .", TextSize = 10, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, Active = true,
 })
@@ -6652,7 +6656,7 @@ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((x1 + x2) / 2, 
 Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1.6, 1.6), Rotation = math.deg(math.atan2(dy, dx)),
 BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 4,
 }, box)
-round(f, UDim.new(1, 0))
+U.round(f, UDim.new(1, 0))
 parts[#parts + 1] = { frame = f }
 else
 local w, h, rot
@@ -6665,25 +6669,25 @@ local f = new("Frame", {
 AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(t[2] * k, t[3] * k), Size = UDim2.fromOffset(w, h),
 Rotation = rot, BackgroundTransparency = 1, ZIndex = 4,
 }, box)
-round(f, UDim.new(1, 0))
+U.round(f, UDim.new(1, 0))
 parts[#parts + 1] = { stroke = new("UIStroke", { Color = color, Thickness = 1.6 }, f) }
 end
 end
 return parts
 end
 local function paintIcon(t, color)
-if t.img then tween(t.img, { ImageColor3 = color }) end
+if t.img then U.tween(t.img, { ImageColor3 = color }) end
 for _, p in ipairs(t.parts or {}) do
-if p.stroke then tween(p.stroke, { Color = color }) else tween(p.frame, { BackgroundColor3 = color }) end
+if p.stroke then U.tween(p.stroke, { Color = color }) else U.tween(p.frame, { BackgroundColor3 = color }) end
 end
 end
 local hl = new("Frame", {
 Name = "TabHighlight", BackgroundColor3 = C.sel, BorderSizePixel = 0, ZIndex = 2, Visible = false,
 Size = UDim2.fromOffset(100, 36),
 }, sidebar)
-round(hl, 12)
-stroke(hl, C.acc, 1, 0.2)
-glow(hl, 12, 5, 0.8)
+U.round(hl, 12)
+U.stroke(hl, C.acc, 1, 0.2)
+U.glow(hl, 12, 5, 0.8)
 local HL = { info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), target = nil, tw = nil, job = 0 }
 function HL.calc(t)
 local sc = uiScale.Scale
@@ -6703,7 +6707,7 @@ local job = HL.job
 local function apply(pos, size)
 if HL.tw then HL.tw:Cancel() HL.tw = nil end
 if animate and hl.Visible then
-HL.tw = tween(hl, { Position = pos, Size = size }, HL.info)
+HL.tw = U.tween(hl, { Position = pos, Size = size }, HL.info)
 else
 hl.Position, hl.Size = pos, size
 hl.Visible = true
@@ -6729,8 +6733,8 @@ local first = currentTab == nil
 for n, t in pairs(tabs) do
 local on = (n == name)
 t.on = on
-tween(t.selBg, { BackgroundTransparency = 1 }, TI_SLOW)
-tween(t.label, { TextColor3 = on and C.text or C.dim })
+U.tween(t.selBg, { BackgroundTransparency = 1 }, U.TI_SLOW)
+U.tween(t.label, { TextColor3 = on and C.text or C.dim })
 paintIcon(t, on and C.acc or C.dim)
 end
 HL.move(tabs[name], not first)
@@ -6739,10 +6743,10 @@ local show = (n == name)
 if show and currentTab ~= name then
 pages[n].Position = UDim2.new(0, 0, 0, 10)
 w.Visible = true
-tween(pages[n], { Position = UDim2.new(0, 0, 0, 0) }, TI_SLOW)
+U.tween(pages[n], { Position = UDim2.new(0, 0, 0, 0) }, U.TI_SLOW)
 if w:IsA("CanvasGroup") then
 w.GroupTransparency = 1
-tween(w, { GroupTransparency = 0 }, TI_SLOW)
+U.tween(w, { GroupTransparency = 0 }, U.TI_SLOW)
 end
 else
 w.Visible = show
@@ -6760,13 +6764,13 @@ addTab = function(name, iconKey, subtitle)
 pageInfo[name] = subtitle
 local b = new("TextButton", {
 Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0,
-LayoutOrder = nextOrder(sideList), ZIndex = 3,
+LayoutOrder = U.nextOrder(sideList), ZIndex = 3,
 }, sideList)
-pressFx(b)
+U.pressFx(b)
 local selBg = new("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.sel, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3 }, b)
-round(selBg, 12)
-local selStroke = stroke(selBg, C.acc, 1, 1)
-local _, glowStroke = glow(selBg, 12, 5, 1)
+U.round(selBg, 12)
+local selStroke = U.stroke(selBg, C.acc, 1, 1)
+local _, glowStroke = U.glow(selBg, 12, 5, 1)
 local t = { btn = b, selBg = selBg, selStroke = selStroke, glowStroke = glowStroke, on = false, key = iconKey }
 local img = new("ImageLabel", {
 BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
@@ -6781,13 +6785,13 @@ t.img = nil
 t.parts = drawIcon(b, iconKey, t.on and C.acc or C.dim)
 end
 end)
-t.label = lbl(b, { Position = UDim2.new(0, 40, 0, 0), Size = UDim2.new(1, -44, 1, 0), Text = name, TextSize = 14, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, ZIndex = 4 })
+t.label = U.lbl(b, { Position = UDim2.new(0, 40, 0, 0), Size = UDim2.new(1, -44, 1, 0), Text = name, TextSize = 14, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, ZIndex = 4 })
 tabs[name] = t
 b.MouseEnter:Connect(function()
-if not t.on then tween(selBg, { BackgroundTransparency = 0.65 }) end
+if not t.on then U.tween(selBg, { BackgroundTransparency = 0.65 }) end
 end)
 b.MouseLeave:Connect(function()
-if not t.on then tween(selBg, { BackgroundTransparency = 1 }) end
+if not t.on then U.tween(selBg, { BackgroundTransparency = 1 }) end
 end)
 local wrap
 local okGroup, grp = pcall(Instance.new, "CanvasGroup")
@@ -6805,8 +6809,8 @@ local page = new("ScrollingFrame", {
 Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
 ScrollBarImageColor3 = C.line, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
 }, wrap)
-pad(page, 4, 14, 14, 14)
-listLayout(page, 8)
+U.pad(page, 4, 14, 14, 14)
+U.listLayout(page, 8)
 pages[name] = page
 wraps[name] = wrap
 b.MouseButton1Click:Connect(function() selectTab(name) end)
@@ -6816,22 +6820,22 @@ end
 local function card(page, title)
 local f = new("Frame", {
 Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
-BorderSizePixel = 0, LayoutOrder = nextOrder(page),
+BorderSizePixel = 0, LayoutOrder = U.nextOrder(page),
 }, page)
-round(f, 14)
-stroke(f, C.line, 1, 0.35)
-pad(f, 4, 14, 4, 14)
-listLayout(f, 0)
+U.round(f, 14)
+U.stroke(f, C.line, 1, 0.35)
+U.pad(f, 4, 14, 4, 14)
+U.listLayout(f, 0)
 if title then
-lbl(f, { Size = UDim2.new(1, 0, 0, 30), Text = title, Font = Enum.Font.GothamBold, TextSize = 14, LayoutOrder = nextOrder(f) })
+U.lbl(f, { Size = UDim2.new(1, 0, 0, 30), Text = title, Font = Enum.Font.GothamBold, TextSize = 14, LayoutOrder = U.nextOrder(f) })
 end
 return f
 end
 local function row(c, h)
-return new("Frame", { Size = UDim2.new(1, 0, 0, h or 38), BackgroundTransparency = 1, LayoutOrder = nextOrder(c) }, c)
+return new("Frame", { Size = UDim2.new(1, 0, 0, h or 38), BackgroundTransparency = 1, LayoutOrder = U.nextOrder(c) }, c)
 end
 local function rowLabel(r, t)
-return lbl(r, { Size = UDim2.new(1, -110, 1, 0), Text = t, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+return U.lbl(r, { Size = UDim2.new(1, -110, 1, 0), Text = t, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 end
 local function addToggle(c, text, key, onChange)
 local r = row(c)
@@ -6840,23 +6844,23 @@ local sw = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 46, 0, 24),
 Text = "", AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = C.deep,
 }, r)
-round(sw, 12)
-local sst = stroke(sw, C.line, 1, 0)
-pressFx(sw)
+U.round(sw, 12)
+local sst = U.stroke(sw, C.line, 1, 0)
+U.pressFx(sw)
 local knob = new("Frame", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.new(0, 18, 0, 18),
 BackgroundColor3 = C.dim, BorderSizePixel = 0,
 }, sw)
-round(knob, 9)
+U.round(knob, 9)
 local function refresh(animate)
 local on = cfg[key]
 local kp = { Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0), BackgroundColor3 = on and C.bg or C.dim }
 local sp = { BackgroundColor3 = on and C.acc or C.deep }
 local lp2 = { Color = on and C.acc or C.line }
 if animate then
-tween(knob, kp, FHK.TI_TOG)
-tween(sw, sp)
-tween(sst, lp2)
+U.tween(knob, kp, FHK.TI_TOG)
+U.tween(sw, sp)
+U.tween(sst, lp2)
 else
 for k, v in pairs(kp) do knob[k] = v end
 for k, v in pairs(sp) do sw[k] = v end
@@ -6881,14 +6885,14 @@ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0.5, 0), Size = UD
 BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = txt, Font = Enum.Font.GothamBold, TextSize = 16,
 TextColor3 = C.text, AutoButtonColor = false,
 }, r)
-round(b, 10)
-local st = stroke(b, C.line, 1, 0.2)
-hoverFx(b, C.btn, st)
-pressFx(b)
+U.round(b, 10)
+local st = U.stroke(b, C.line, 1, 0.2)
+U.hoverFx(b, C.btn, st)
+U.pressFx(b)
 return b
 end
 local plus = mk("+", 0)
-local val = lbl(r, {
+local val = U.lbl(r, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.new(0, 40, 0, 28),
 Text = tostring(cfg[key]), Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Center,
 })
@@ -6908,8 +6912,8 @@ suffix = suffix or ""
 local function shown(v) return tostring(scale and (v * scale) or v) end
 cfg[key] = math.clamp(math.floor(tonumber(cfg[key]) or lo), lo, hi)
 local r = row(c, 60)
-lbl(r, { Position = UDim2.new(0, 0, 0, 4), Size = UDim2.new(1, -70, 0, 22), Text = text, TextColor3 = C.dim })
-local val = lbl(r, {
+U.lbl(r, { Position = UDim2.new(0, 0, 0, 4), Size = UDim2.new(1, -70, 0, 22), Text = text, TextColor3 = C.dim })
+local val = U.lbl(r, {
 AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.new(0, 70, 0, 22),
 Text = shown(cfg[key]) .. suffix, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.acc,
 })
@@ -6920,27 +6924,27 @@ local track = new("Frame", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, HANDLE / 2, 0.5, 0), Size = UDim2.new(1, -HANDLE, 0, TRACK_H),
 BackgroundColor3 = C.deep, BorderSizePixel = 0, ZIndex = 2,
 }, hit)
-round(track, UDim.new(0.5, 0))
-stroke(track, C.line, 1, 0.1)
-glow(track, UDim.new(0.5, 0), 4, 0.9)
+U.round(track, UDim.new(0.5, 0))
+U.stroke(track, C.line, 1, 0.1)
+U.glow(track, UDim.new(0.5, 0), 4, 0.9)
 local fill = new("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.acc, BorderSizePixel = 0, ZIndex = 3 }, track)
-round(fill, UDim.new(0.5, 0))
+U.round(fill, UDim.new(0.5, 0))
 new("UIGradient", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc) }, fill)
-glow(fill, UDim.new(0.5, 0), 3, 0.78)
+U.glow(fill, UDim.new(0.5, 0), 3, 0.78)
 local knob = new("Frame", {
 AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(HANDLE, HANDLE),
 BackgroundTransparency = 1, ZIndex = 5,
 }, track)
 local knobScale = new("UIScale", {}, knob)
-buildCrystal(knob, HANDLE, false, 5)
+U.buildCrystal(knob, HANDLE, false, 5)
 local function frac() return (cfg[key] - lo) / math.max(1, hi - lo) end
 local function place(f, animate)
 f = math.clamp(f, 0, 1)
 fill.Visible = f > 0.004
 local fs, kp, kr = UDim2.new(f, 0, 1, 0), UDim2.new(f, 0, 0.5, 0), f * 120
 if animate then
-tween(fill, { Size = fs })
-tween(knob, { Position = kp, Rotation = kr })
+U.tween(fill, { Size = fs })
+U.tween(knob, { Position = kp, Rotation = kr })
 else
 fill.Size, knob.Position, knob.Rotation = fs, kp, kr
 end
@@ -6980,7 +6984,7 @@ if not dragging then return end
 dragging, dragInput = false, nil
 if scroller then scroller.ScrollingEnabled = true end
 scroller = nil
-tween(knobScale, { Scale = 1 }, FHK.TI_TOG)
+U.tween(knobScale, { Scale = 1 }, FHK.TI_TOG)
 refresh()
 saveCfg()
 end
@@ -6989,7 +6993,7 @@ if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum
 dragging, dragInput = true, i
 scroller = hit:FindFirstAncestorOfClass("ScrollingFrame")
 if scroller then scroller.ScrollingEnabled = false end
-tween(knobScale, { Scale = 1.18 }, FHK.TI_TOG)
+U.tween(knobScale, { Scale = 1.18 }, FHK.TI_TOG)
 fromInput(i.Position)
 end
 end)
@@ -7006,7 +7010,7 @@ end
 local function addStat(c, text, getter)
 local r = row(c, 34)
 rowLabel(r, text)
-local v = lbl(r, {
+local v = U.lbl(r, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 160, 1, 0),
 Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
 })
@@ -7015,17 +7019,17 @@ return v
 end
 local function addTextBox(c, text, key, placeholder, onChange)
 local r = row(c)
-lbl(r, { Size = UDim2.new(0.5, 0, 1, 0), Text = text, TextColor3 = C.dim })
+U.lbl(r, { Size = UDim2.new(0.5, 0, 1, 0), Text = text, TextColor3 = C.dim })
 local box = new("TextBox", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.45, 0, 0, 28),
 BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
 PlaceholderText = placeholder or "", PlaceholderColor3 = C.faint, Text = tostring(cfg[key]), ClearTextOnFocus = false,
 }, r)
-round(box, 10)
-local st = stroke(box, C.line, 1, 0.1)
-box.Focused:Connect(function() tween(st, { Color = C.acc }) end)
+U.round(box, 10)
+local st = U.stroke(box, C.line, 1, 0.1)
+box.Focused:Connect(function() U.tween(st, { Color = C.acc }) end)
 box.FocusLost:Connect(function()
-tween(st, { Color = C.line })
+U.tween(st, { Color = C.line })
 cfg[key] = box.Text
 saveCfg()
 if onChange then onChange(box.Text) end
@@ -7035,24 +7039,24 @@ end
 local function addButton(c, text, cb, color)
 local b = new("TextButton", {
 Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = color or C.btn, BorderSizePixel = 0, Text = text,
-Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, LayoutOrder = nextOrder(c), AutoButtonColor = false,
+Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, LayoutOrder = U.nextOrder(c), AutoButtonColor = false,
 }, c)
-round(b, 10)
-local st = stroke(b, C.line, 1, 0.2)
-hoverFx(b, color or C.btn, st)
-pressFx(b)
+U.round(b, 10)
+local st = U.stroke(b, C.line, 1, 0.2)
+U.hoverFx(b, color or C.btn, st)
+U.pressFx(b)
 b.MouseButton1Click:Connect(function() cb(b) end)
 return b
 end
 local function addNote(c, text, h)
-local l = lbl(c, {
+local l = U.lbl(c, {
 Size = UDim2.new(1, 0, 0, h or 34), Text = text, TextSize = 12, TextColor3 = C.faint, TextWrapped = true,
-TextYAlignment = Enum.TextYAlignment.Center, LayoutOrder = nextOrder(c),
+TextYAlignment = Enum.TextYAlignment.Center, LayoutOrder = U.nextOrder(c),
 })
 return l
 end
 local function footer(page)
-lbl(page, {
+U.lbl(page, {
 Size = UDim2.new(1, 0, 0, 26), Text = "RightShift hides  |  drag the title to move", TextSize = 12,
 TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 9999,
 })
@@ -7060,39 +7064,39 @@ end
 local controls = {}
 local function addStatusCard(page)
 local f = new("Frame", {
-Size = UDim2.new(1, 0, 0, 128), BackgroundColor3 = C.status, BorderSizePixel = 0, LayoutOrder = nextOrder(page),
+Size = UDim2.new(1, 0, 0, 128), BackgroundColor3 = C.status, BorderSizePixel = 0, LayoutOrder = U.nextOrder(page),
 }, page)
-round(f, 14)
-stroke(f, C.statusLine, 1, 0.1)
-pad(f, 12, 14, 12, 14)
+U.round(f, 14)
+U.stroke(f, C.statusLine, 1, 0.1)
+U.pad(f, 12, 14, 12, 14)
 local dot = new("Frame", { Position = UDim2.new(0, 0, 0, 7), Size = UDim2.new(0, 10, 0, 10), BackgroundColor3 = C.faint, BorderSizePixel = 0 }, f)
-round(dot, 5)
-local _, dotGlow = glow(dot, 5, 4, 1)
-local head = lbl(f, { Position = UDim2.new(0, 20, 0, 0), Size = UDim2.new(1, -100, 0, 24), Text = "Stopped", Font = Enum.Font.GothamBold, TextSize = 17 })
+U.round(dot, 5)
+local _, dotGlow = U.glow(dot, 5, 4, 1)
+local head = U.lbl(f, { Position = UDim2.new(0, 20, 0, 0), Size = UDim2.new(1, -100, 0, 24), Text = "Stopped", Font = Enum.Font.GothamBold, TextSize = 17 })
 local tag = new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.new(0, 56, 0, 22), BackgroundColor3 = C.pill, BorderSizePixel = 0 }, f)
-round(tag, 11)
-stroke(tag, C.line, 1, 0.3)
-lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
-local sub = lbl(f, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 20), Text = statusText, TextSize = 13, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+U.round(tag, 11)
+U.stroke(tag, C.line, 1, 0.3)
+U.lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
+local sub = U.lbl(f, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 20), Text = statusText, TextSize = 13, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 FHK.statusLabels[#FHK.statusLabels + 1] = sub
 local startBtn = new("TextButton", {
 Position = UDim2.new(0, 0, 1, -38), Size = UDim2.new(0.58, -4, 0, 38), BackgroundColor3 = C.acc, BorderSizePixel = 0,
 Text = "Start", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.bg, AutoButtonColor = false,
 }, f)
-round(startBtn, 12)
-local startStroke = stroke(startBtn, C.acc, 1, 1)
-glow(startBtn, 12, 4, 0.88)
-hoverFx(startBtn, function() return cfg.enabled and C.sel or C.acc end)
-pressFx(startBtn)
+U.round(startBtn, 12)
+local startStroke = U.stroke(startBtn, C.acc, 1, 1)
+U.glow(startBtn, 12, 4, 0.88)
+U.hoverFx(startBtn, function() return cfg.enabled and C.sel or C.acc end)
+U.pressFx(startBtn)
 local hopBtn = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 1, -38), Size = UDim2.new(0.42, -4, 0, 38),
 BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "Hop server", Font = Enum.Font.GothamMedium, TextSize = 14,
 TextColor3 = C.faint, AutoButtonColor = false,
 }, f)
-round(hopBtn, 12)
-stroke(hopBtn, C.line, 1, 0.2)
-hoverFx(hopBtn, function() return cfg.enabled and C.btn or C.card end)
-pressFx(hopBtn)
+U.round(hopBtn, 12)
+U.stroke(hopBtn, C.line, 1, 0.2)
+U.hoverFx(hopBtn, function() return cfg.enabled and C.btn or C.card end)
+U.pressFx(hopBtn)
 startBtn.MouseButton1Click:Connect(function() setEnabled(not cfg.enabled) end)
 hopBtn.MouseButton1Click:Connect(function()
 if cfg.enabled then
@@ -7105,23 +7109,23 @@ end
 refreshControls = function()
 for _, c in ipairs(controls) do
 c.head.Text = cfg.enabled and "Running" or "Stopped"
-tween(c.dot, { BackgroundColor3 = cfg.enabled and C.acc or C.faint })
-tween(c.dotGlow, { Transparency = cfg.enabled and 0.7 or 1 })
+U.tween(c.dot, { BackgroundColor3 = cfg.enabled and C.acc or C.faint })
+U.tween(c.dotGlow, { Transparency = cfg.enabled and 0.7 or 1 })
 c.start.Text = cfg.enabled and "Stop" or "Start"
-tween(c.start, { BackgroundColor3 = cfg.enabled and C.sel or C.acc, TextColor3 = cfg.enabled and C.acc or C.bg })
-tween(c.startStroke, { Transparency = cfg.enabled and 0.2 or 1 })
-tween(c.hop, { TextColor3 = cfg.enabled and C.text or C.faint, BackgroundColor3 = cfg.enabled and C.btn or C.card })
+U.tween(c.start, { BackgroundColor3 = cfg.enabled and C.sel or C.acc, TextColor3 = cfg.enabled and C.acc or C.bg })
+U.tween(c.startStroke, { Transparency = cfg.enabled and 0.2 or 1 })
+U.tween(c.hop, { TextColor3 = cfg.enabled and C.text or C.faint, BackgroundColor3 = cfg.enabled and C.btn or C.card })
 end
 end
 local function addTiles(page, defs)
-local f = new("Frame", { Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, LayoutOrder = nextOrder(page) }, page)
+local f = new("Frame", { Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, LayoutOrder = U.nextOrder(page) }, page)
 new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, f)
 for i, d in ipairs(defs) do
 local t = new("Frame", { Size = UDim2.new(0.25, -4.5, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i }, f)
-round(t, 14)
-stroke(t, C.line, 1, 0.35)
-local v = lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
-lbl(t, { Position = UDim2.new(0, 10, 0, 36), Size = UDim2.new(1, -12, 0, 16), Text = d[1], TextSize = 11, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+U.round(t, 14)
+U.stroke(t, C.line, 1, 0.35)
+local v = U.lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
+U.lbl(t, { Position = UDim2.new(0, 10, 0, 36), Size = UDim2.new(1, -12, 0, 16), Text = d[1], TextSize = 11, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 live[#live + 1] = function() v.Text = d[2]() end
 end
 end
@@ -7143,7 +7147,7 @@ addTiles(pMain, {
 { "vics (session)", function() return fmt(cfg.session.vics) end },
 { "sprouts (session)", function() return fmt(cfg.session.sprouts) end },
 { "stingers", function() return fmt(stingersEarned()) end },
-{ "session time", function() return fmtTime(cfg.session.secs) end },
+{ "session time", function() return U.fmtTime(cfg.session.secs) end },
 })
 local cRew = card(pMain, "Rewards earned (session)")
 local rewardVals = {}
@@ -7151,13 +7155,13 @@ for i, r in ipairs(FHK.REWARD_ROWS) do
 local rw = row(cRew, 30)
 rw.LayoutOrder = i + 1
 rowLabel(rw, r[1])
-rewardVals[i] = lbl(rw, {
+rewardVals[i] = U.lbl(rw, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 140, 1, 0),
 Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
 })
 end
 local dyn = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 50 }, cRew)
-listLayout(dyn, 0)
+U.listLayout(dyn, 0)
 local dynRows = {}
 local dynCount = 0
 local resetBtn = addButton(cRew, "Reset session", function() resetSession() end)
@@ -7174,7 +7178,7 @@ dynCount = dynCount + 1
 local rw = new("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, LayoutOrder = dynCount }, dyn)
 local pretty = (string.gsub(k, "(%l)(%u)", "%1 %2"))
 rowLabel(rw, pretty)
-local val = lbl(rw, {
+local val = U.lbl(rw, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 140, 1, 0),
 Text = "0", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right,
 })
@@ -7212,10 +7216,10 @@ for i = 1, 8 do
 local r = row(cAcc, 46)
 r.Visible = false
 local dot = new("Frame", { AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(0, 0, 0, 9), Size = UDim2.fromOffset(8, 8), BackgroundColor3 = C.faint, BorderSizePixel = 0 }, r)
-round(dot, 4)
-local nm = lbl(r, { Position = UDim2.new(0, 16, 0, 2), Size = UDim2.new(0.5, -16, 0, 22), Text = "", Font = Enum.Font.GothamMedium, TextTruncate = Enum.TextTruncate.AtEnd })
-local st = lbl(r, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 2), Size = UDim2.new(0.5, 0, 0, 22), Text = "", TextSize = 13, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd })
-local act = lbl(r, { Position = UDim2.new(0, 16, 0, 24), Size = UDim2.new(1, -16, 0, 18), Text = "", TextSize = 11, TextColor3 = C.faint, TextTruncate = Enum.TextTruncate.AtEnd })
+U.round(dot, 4)
+local nm = U.lbl(r, { Position = UDim2.new(0, 16, 0, 2), Size = UDim2.new(0.5, -16, 0, 22), Text = "", Font = Enum.Font.GothamMedium, TextTruncate = Enum.TextTruncate.AtEnd })
+local st = U.lbl(r, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 2), Size = UDim2.new(0.5, 0, 0, 22), Text = "", TextSize = 13, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd })
+local act = U.lbl(r, { Position = UDim2.new(0, 16, 0, 24), Size = UDim2.new(1, -16, 0, 18), Text = "", TextSize = 11, TextColor3 = C.faint, TextTruncate = Enum.TextTruncate.AtEnd })
 accRows[i] = { row = r, dot = dot, nm = nm, st = st, act = act }
 end
 addStat(cAcc, "Relay", function() return RLY.netText() end)
@@ -7289,10 +7293,10 @@ local b = new("TextButton", {
 Position = pos, Size = size, BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = text,
 Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, AutoButtonColor = false,
 }, genRow)
-round(b, 10)
-local st = stroke(b, C.line, 1, 0.2)
-hoverFx(b, C.btn, st)
-pressFx(b)
+U.round(b, 10)
+local st = U.stroke(b, C.line, 1, 0.2)
+U.hoverFx(b, C.btn, st)
+U.pressFx(b)
 return b
 end
 local genBtn = keyBtn("Generate key", UDim2.new(0, 0, 0, 0), UDim2.new(0.38, -4, 1, 0))
@@ -7358,25 +7362,25 @@ if applyRole then applyRole() end
 end)
 addToggle(cAlt, "Save finds and keep hopping", "altKeepHopping")
 local keepRow = cAlt:GetChildren()[#cAlt:GetChildren()]
-local mainGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
-listLayout(mainGroup, 4)
+local mainGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(cAlt) }, cAlt)
+U.listLayout(mainGroup, 4)
 local mainFlash
 local mainStatus
 do
 local mr = row(mainGroup, 36)
-lbl(mr, { Size = UDim2.new(0, 96, 1, 0), Text = "Main username", TextColor3 = C.dim })
+U.lbl(mr, { Size = UDim2.new(0, 96, 1, 0), Text = "Main username", TextColor3 = C.dim })
 local mbox = new("TextBox", {
 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 100, 0.5, 0), Size = UDim2.new(1, -198, 0, 30),
 BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.text,
 PlaceholderText = "Main username", PlaceholderColor3 = C.faint, Text = cfg.mainName, ClearTextOnFocus = false,
 TextXAlignment = Enum.TextXAlignment.Left,
 }, mr)
-round(mbox, 10)
-pad(mbox, 0, 8, 0, 8)
-local mst = stroke(mbox, C.line, 1, 0.1)
-mbox.Focused:Connect(function() tween(mst, { Color = C.acc }) end)
+U.round(mbox, 10)
+U.pad(mbox, 0, 8, 0, 8)
+local mst = U.stroke(mbox, C.line, 1, 0.1)
+mbox.Focused:Connect(function() U.tween(mst, { Color = C.acc }) end)
 mbox.FocusLost:Connect(function()
-tween(mst, { Color = C.line })
+U.tween(mst, { Color = C.line })
 local t = RLY.trim(mbox.Text)
 local res = RLY.checkOne(t, {})
 if res == "ok" or res == "empty" then
@@ -7388,13 +7392,13 @@ mainFlash = { text = res == "self" and "This account" or "Invalid name", untilT 
 end
 saveCfg()
 end)
-mainStatus = lbl(mr, {
+mainStatus = U.lbl(mr, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 92, 0, 30),
 Text = "", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
 })
 end
-local altGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(cAlt) }, cAlt)
-listLayout(altGroup, 4)
+local altGroup = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(cAlt) }, cAlt)
+U.listLayout(altGroup, 4)
 applyRole = function()
 mainGroup.Visible = false -- usernames are discovered from the room key now
 altGroup.Visible = false
@@ -7405,18 +7409,18 @@ applyRole()
 do
 local WARN = Color3.fromRGB(255, 150, 120)
 local head = row(altGroup, 34)
-local headLbl = lbl(head, { Size = UDim2.new(1, -44, 1, 0), Text = "Alt usernames", TextColor3 = C.dim })
+local headLbl = U.lbl(head, { Size = UDim2.new(1, -44, 1, 0), Text = "Alt usernames", TextColor3 = C.dim })
 local plus = new("TextButton", {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 36, 0, 30),
 BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "+", Font = Enum.Font.GothamBold, TextSize = 20,
 TextColor3 = C.acc, AutoButtonColor = false,
 }, head)
-round(plus, 10)
-local plusStroke = stroke(plus, C.line, 1, 0.2)
-hoverFx(plus, C.btn, plusStroke)
-pressFx(plus)
-local listF = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(altGroup) }, altGroup)
-listLayout(listF, 4)
+U.round(plus, 10)
+local plusStroke = U.stroke(plus, C.line, 1, 0.2)
+U.hoverFx(plus, C.btn, plusStroke)
+U.pressFx(plus)
+local listF = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(altGroup) }, altGroup)
+U.listLayout(listF, 4)
 local rowsT = {}
 local function syncCfg()
 local list = {}
@@ -7457,15 +7461,15 @@ BackgroundColor3 = C.deep, BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSiz
 PlaceholderText = "Alt username", PlaceholderColor3 = C.faint, Text = text or "", ClearTextOnFocus = false,
 TextXAlignment = Enum.TextXAlignment.Left,
 }, r.frame)
-round(r.box, 10)
-pad(r.box, 0, 8, 0, 8)
-local st = stroke(r.box, C.line, 1, 0.1)
-r.box.Focused:Connect(function() tween(st, { Color = C.acc }) end)
+U.round(r.box, 10)
+U.pad(r.box, 0, 8, 0, 8)
+local st = U.stroke(r.box, C.line, 1, 0.1)
+r.box.Focused:Connect(function() U.tween(st, { Color = C.acc }) end)
 r.box.FocusLost:Connect(function()
-tween(st, { Color = C.line })
+U.tween(st, { Color = C.line })
 commit(r)
 end)
-r.status = lbl(r.frame, {
+r.status = U.lbl(r.frame, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.new(0, 104, 0, 30),
 Text = "", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
 })
@@ -7474,10 +7478,10 @@ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UD
 BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "-", Font = Enum.Font.GothamBold, TextSize = 18,
 TextColor3 = C.text, AutoButtonColor = false,
 }, r.frame)
-round(r.minus, 10)
-local mst = stroke(r.minus, C.line, 1, 0.2)
-hoverFx(r.minus, C.btn, mst)
-pressFx(r.minus)
+U.round(r.minus, 10)
+local mst = U.stroke(r.minus, C.line, 1, 0.2)
+U.hoverFx(r.minus, C.btn, mst)
+U.pressFx(r.minus)
 r.minus.MouseButton1Click:Connect(function()
 if #rowsT <= 1 then return end
 for i, o in ipairs(rowsT) do
@@ -7556,7 +7560,7 @@ addStat(cVicStats, "Session vics seen", function() return fmt(cfg.session.vics) 
 addStat(cVicStats, "Session kills (all targets)", function() return fmt(cfg.session.kills or 0) end)
 addStat(cVicStats, "Gifted vics (session)", function() return fmt(cfg.session.gifted) end)
 addStat(cVicStats, "All time vics", function() return fmt(cfg.stats.vics) end)
-addStat(cVicStats, "Session time", function() return fmtTime(cfg.session.secs) end)
+addStat(cVicStats, "Session time", function() return U.fmtTime(cfg.session.secs) end)
 local rb = addButton(cVicStats, "Reset session", function() resetSession() end)
 rb.Size = UDim2.new(1, 0, 0, 32)
 local cVicSet = card(pVic)
@@ -7691,20 +7695,20 @@ addStatusCard(pPlant)
 local function collapsible(page, title, startOpen)
 local f = new("Frame", {
 Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.card,
-BorderSizePixel = 0, LayoutOrder = nextOrder(page),
+BorderSizePixel = 0, LayoutOrder = U.nextOrder(page),
 }, page)
-round(f, 14)
-stroke(f, C.line, 1, 0.35)
-pad(f, 4, 14, 4, 14)
-listLayout(f, 0)
-local head = new("TextButton", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = nextOrder(f) }, f)
-lbl(head, { Size = UDim2.new(1, -30, 1, 0), Text = title, Font = Enum.Font.GothamBold, TextSize = 14 })
-local arrow = lbl(head, {
+U.round(f, 14)
+U.stroke(f, C.line, 1, 0.35)
+U.pad(f, 4, 14, 4, 14)
+U.listLayout(f, 0)
+local head = new("TextButton", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = U.nextOrder(f) }, f)
+U.lbl(head, { Size = UDim2.new(1, -30, 1, 0), Text = title, Font = Enum.Font.GothamBold, TextSize = 14 })
+local arrow = U.lbl(head, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 24, 1, 0),
 Text = startOpen and "▼" or "◀", TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.dim, Font = Enum.Font.GothamBold,
 })
-local body = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(f), Visible = startOpen }, f)
-listLayout(body, 0)
+local body = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(f), Visible = startOpen }, f)
+U.listLayout(body, 0)
 head.MouseButton1Click:Connect(function()
 body.Visible = not body.Visible
 arrow.Text = body.Visible and "▼" or "◀"
@@ -7713,24 +7717,24 @@ return body
 end
 -- dropdown button; onPick(option) is called when one is chosen
 local function dropdown(c, getLabel, options, onPick)
-local box = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(c) }, c)
-listLayout(box, 4)
+local box = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(c) }, c)
+U.listLayout(box, 4)
 local head = new("TextButton", {
 Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = 1,
 }, box)
-round(head, 10)
-local st = stroke(head, C.line, 1, 0.2)
-hoverFx(head, C.btn, st)
-pressFx(head)
-local txt = lbl(head, { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -40, 1, 0), Text = getLabel(), Font = Enum.Font.GothamBold, TextSize = 14 })
-local arrow = lbl(head, {
+U.round(head, 10)
+local st = U.stroke(head, C.line, 1, 0.2)
+U.hoverFx(head, C.btn, st)
+U.pressFx(head)
+local txt = U.lbl(head, { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -40, 1, 0), Text = getLabel(), Font = Enum.Font.GothamBold, TextSize = 14 })
+local arrow = U.lbl(head, {
 AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.new(0, 20, 1, 0),
 Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.GothamBold,
 })
 local list = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.deep, BorderSizePixel = 0, Visible = false, LayoutOrder = 2 }, box)
-round(list, 10)
-pad(list, 4, 6, 4, 6)
-listLayout(list, 2)
+U.round(list, 10)
+U.pad(list, 4, 6, 4, 6)
+U.listLayout(list, 2)
 local function refresh() txt.Text = getLabel() end
 for i, opt in ipairs(options) do
 local b = new("TextButton", {
@@ -7763,7 +7767,7 @@ end)
 local cTim = collapsible(pPlant, "Planter Timers", true)
 for i = 1, 3 do
 local r = row(cTim, 26)
-local l = lbl(r, { Size = UDim2.new(1, 0, 1, 0), Text = "", TextSize = 14, TextTruncate = Enum.TextTruncate.AtEnd })
+local l = U.lbl(r, { Size = UDim2.new(1, 0, 1, 0), Text = "", TextSize = 14, TextTruncate = Enum.TextTruncate.AtEnd })
 live[#live + 1] = function()
 local e = PLT.entries()[i]
 if e then
@@ -8150,19 +8154,19 @@ addToggle(RLY.F.cRare, "Collect attack tokens in fights", "damageTokens")
 RLY.F.buildRare = function()
 local head = new("TextButton", {
 Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "",
-AutoButtonColor = false, LayoutOrder = nextOrder(RLY.F.cRare),
+AutoButtonColor = false, LayoutOrder = U.nextOrder(RLY.F.cRare),
 }, RLY.F.cRare)
-round(head, 10)
-local hst = stroke(head, C.line, 1, 0.2)
-hoverFx(head, C.btn, hst)
-pressFx(head)
-local htxt = lbl(head, { Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 12, 0, 0), Text = "Rare drops to fast tween to", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text })
-local arrow = lbl(head, { Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(1, -30, 0, 0), Text = "v", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Center })
+U.round(head, 10)
+local hst = U.stroke(head, C.line, 1, 0.2)
+U.hoverFx(head, C.btn, hst)
+U.pressFx(head)
+local htxt = U.lbl(head, { Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 12, 0, 0), Text = "Rare drops to fast tween to", Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text })
+local arrow = U.lbl(head, { Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(1, -30, 0, 0), Text = "v", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Center })
 local body = new("Frame", {
 Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-BorderSizePixel = 0, LayoutOrder = nextOrder(RLY.F.cRare), Visible = cfg.rareOpen == true,
+BorderSizePixel = 0, LayoutOrder = U.nextOrder(RLY.F.cRare), Visible = cfg.rareOpen == true,
 }, RLY.F.cRare)
-listLayout(body, 0)
+U.listLayout(body, 0)
 local refreshers = {}
 for _, it in ipairs(RLY.F.RARE_ITEMS) do refreshers[#refreshers + 1] = addToggle(body, it[1], it[2]) end
 local function setAll(v)
@@ -8194,11 +8198,11 @@ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -44), Size = 
 BackgroundColor3 = C.card, BorderSizePixel = 0, Text = text, Font = Enum.Font.GothamMedium, TextSize = 14,
 TextColor3 = C.text, ZIndex = 60,
 }, gui)
-round(f, 12)
-stroke(f, C.acc, 1, 0.2)
-tween(f, { Position = UDim2.new(0.5, 0, 0, 14) }, TI_SLOW)
+U.round(f, 12)
+U.stroke(f, C.acc, 1, 0.2)
+U.tween(f, { Position = UDim2.new(0.5, 0, 0, 14) }, U.TI_SLOW)
 task.delay(3, function()
-tween(f, { Position = UDim2.new(0.5, 0, 0, -44) }, TI_SLOW)
+U.tween(f, { Position = UDim2.new(0.5, 0, 0, -44) }, U.TI_SLOW)
 task.wait(0.5)
 f:Destroy()
 end)
