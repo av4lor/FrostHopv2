@@ -4321,8 +4321,7 @@ planAt = now
 part, last = tok.part, true
 local best, bd = nil, 1e18
 if F.sprFast then
-local looting = true
-for _, t in ipairs(tokensNear(hrp.Position, 14, false, 40, nil, looting)) do
+for _, t in ipairs(tokensNear(hrp.Position, 14, false, 40, nil, false)) do
 if t.part ~= tok.part and not done[t.part] and not F.isCollecting(t.part) then
 local d = (t.pos - hrp.Position).Magnitude
 if d < bd then best, bd = t.part, d end
@@ -4554,6 +4553,14 @@ end
 function F.rtInsert(rt, inRt, tk, from, now)
 local part = tk.part
 local v = F.rtValue(tk)
+if v >= 10 then
+-- priority 1-20: goes before every 21+ token (after other 1-20 ones already queued)
+local at = 1
+while rt[at] and rt[at].v >= 10 do at = at + 1 end
+table.insert(rt, at, { part = part, v = v })
+inRt[part] = true
+return true
+end
 local spd = F.RT_SPEED
 local p = tk.pos
 local n = #rt
@@ -4589,7 +4596,7 @@ return true
 end
 function F.routeRun(center, abort)
 local top = F.topRare()
-if top then
+if top and flat(top.pos, center) > 60 then
 F.tok = top
 collect(top, abort)
 F.tok = nil
@@ -4624,10 +4631,10 @@ end
 end
 if F.hasTopRare() then
 local tp0 = F.topRare()
-if tp0 then return end
+if tp0 and not inRt[tp0.part] and flat(tp0.pos, center) > 60 then return end
 end
 local cands = {}
-for _, tk in ipairs(tokensNear(center, 60, true, 30, false, true)) do
+for _, tk in ipairs(tokensNear(center, 60, true, 30, false, false)) do
 if not inRt[tk.part] then
 tk.rtScore = F.rtValue(tk) / ((tk.pos - hrp.Position).Magnitude + 10)
 cands[#cands + 1] = tk
@@ -5596,7 +5603,7 @@ if os.clock() >= checkAt then
 checkAt = os.clock() + 0.1
 found = interrupt()
 if not found then
-found = #tokensNear(pos, 60, true, 30, false, true) > 0
+found = #tokensNear(pos, 60, true, 30, false, false) > 0
 end
 end
 return found or gone()
@@ -6545,27 +6552,50 @@ F.sprDoneSet = {}
 return true
 end
 
+local swingWarned = {}
+local function swingWarn(key, msg)
+	if swingWarned[key] then return end
+	swingWarned[key] = true
+	warn("[FrostHop swing] " .. msg)
+end
+
 task.spawn(function()
-while not shuttingDown do
-task.wait(0.15)
-if on() and cfg.sproutSwing and cfg.hopSprouts then
-pcall(function()
-local fn = genv.__FH_sproutPos
-local pos = fn and fn()
-local c, hrp = parts()
-if not (pos and c and flat(hrp.Position, pos) <= 60) then return end
-local ev = ReplicatedStorage:FindFirstChild("Events")
-local remote = ev and ev:FindFirstChild("ToolCollect")
-if remote then remote:FireServer() end
-local tool = c:FindFirstChildOfClass("Tool")
-if tool then
-local click = tool:FindFirstChild("ClickEvent")
-if click then click:FireServer() end
-tool:Activate()
-end
-end)
-end
-end
+	while not shuttingDown do
+		task.wait(0.15)
+		if on() and cfg.sproutSwing and cfg.hopSprouts then
+			local ok, err = pcall(function()
+				local fn = genv.__FH_sproutPos
+				local pos = fn and fn()
+				local c, hrp, hum = parts()
+				if not c then return end
+				if not pos then
+					swingWarn("nopos", "no sprout position found yet")
+					return
+				end
+				if flat(hrp.Position, pos) > 60 then return end
+
+				local tool = c:FindFirstChildOfClass("Tool")
+				if not tool then
+					local bp = lp:FindFirstChild("Backpack")
+					local held = bp and bp:FindFirstChildOfClass("Tool")
+					if held then
+						hum:EquipTool(held)
+					else
+						swingWarn("notool", "no tool equipped or in backpack")
+					end
+					return
+				end
+
+				local ev = ReplicatedStorage:FindFirstChild("Events")
+				local remote = ev and ev:FindFirstChild("ToolCollect")
+				if remote then remote:FireServer() end
+				local click = tool:FindFirstChild("ClickEvent")
+				if click then click:FireServer() end
+				tool:Activate()
+			end)
+			if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
+		end
+	end
 end)
 
 
