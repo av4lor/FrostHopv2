@@ -7664,6 +7664,7 @@ BorderSizePixel = 0, Text = "", AutoButtonColor = false, Visible = false, ZIndex
 }, gui)
 U.round(square, 27)
 U.stroke(square, C.acc, 1, 0.55)
+FHK.sqFrame = square
 U.makeLogoBox(square, 38, { Position = UDim2.fromOffset(8, 8), ZIndex = 3 }, nil, true)
 local sqTitle = U.lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2.new(1, -200, 0, 20), Text = "", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqSub = U.lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
@@ -10234,6 +10235,56 @@ end
 end
 end
 end
+-- the collapsed bar (the "-" pill) gets the same background as the window of its theme
+function FHK.applySquareBg(name)
+local sq = FHK.sqFrame
+if not (sq and sq.Parent) then return end
+for _, d in ipairs(sq:GetChildren()) do
+if d.Name == "FHSqBg" or d.Name == "FHSqGrad" then d:Destroy() end
+end
+if FHK.sqCornerConn then FHK.sqCornerConn:Disconnect() FHK.sqCornerConn = nil end
+local look = nil
+if name ~= "Dothop" then look = FHK.PRISM_LOOK[name] or FHK.genLook(name) end
+if name ~= "Dothop" and not look then
+sq.BackgroundColor3, sq.BackgroundTransparency = C.bg, 0
+return
+end
+local W = FHK.rbWhite
+sq.BackgroundColor3, sq.BackgroundTransparency = W, 0
+local corner = sq:FindFirstChildOfClass("UICorner")
+local made = {}
+if name == "Dothop" then
+new("UIGradient", { Name = "FHSqGrad", Rotation = 135, Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, Color3.fromHex("#4c2fe0")),
+ColorSequenceKeypoint.new(0.55, Color3.fromHex("#9b5cff")),
+ColorSequenceKeypoint.new(1, Color3.fromHex("#ff7ab6")),
+}) }, sq)
+local holder = new("Frame", { Name = "FHSqBg", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, Active = false }, sq)
+local cols = { Color3.new(1, 1, 1), Color3.fromHex("#ffd6f0"), Color3.fromHex("#c4b5fd") }
+for x = 0, 360, 28 do
+for y = 0, 54, 28 do
+local k = (math.floor((x + y) / 28) % 3) + 1
+local dot = new("Frame", { Size = UDim2.fromOffset(3, 3), Position = UDim2.fromOffset(x + 12, y + 12), BackgroundColor3 = cols[k], BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 0 }, holder)
+U.round(dot, 2)
+end
+end
+else
+new("UIGradient", { Name = "FHSqGrad", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, sq)
+for _, layer in ipairs(look.layers) do
+local f = new("Frame", { Name = "FHSqBg", BackgroundColor3 = W, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, Active = false }, sq)
+local c = new("UICorner", { CornerRadius = corner and corner.CornerRadius or UDim.new(0, 27) }, f)
+c:SetAttribute("fhKeep", true)
+made[#made + 1] = c
+local cs, ns = FHK.stopSeq(layer.stops)
+new("UIGradient", { Rotation = layer.rot, Color = cs, Transparency = ns }, f)
+end
+end
+if corner and #made > 0 then
+FHK.sqCornerConn = corner:GetPropertyChangedSignal("CornerRadius"):Connect(function()
+for _, c in ipairs(made) do if c.Parent then c.CornerRadius = corner.CornerRadius end end
+end)
+end
+end
 function FHK.applyTheme(idx)
 local t = FHK.THEMES[idx] or FHK.THEMES[1]
 local nc = FHK.themePalette(t)
@@ -10275,6 +10326,7 @@ C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel
 FHK.applyDotBg(FHK.UI_NAME == "Dothop")
 FHK.applyLogo(FHK.UI_NAME)
 FHK.applyRainbow(FHK.UI_NAME)
+FHK.applySquareBg(FHK.UI_NAME)
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
 FHK.ddRegistry = FHK.ddRegistry or {}
