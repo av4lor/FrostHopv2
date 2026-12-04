@@ -9561,6 +9561,7 @@ C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel
 FHK.applyDotBg(FHK.UI_NAME == "Dothop")
 FHK.applyLogo(FHK.UI_NAME)
 end
+if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
 local themeBtn = addButton(cTheme, "Theme: " .. FHK.THEMES[cfg.themeIdx or 1].name, function(b)
 cfg.themeIdx = (cfg.themeIdx or 1) % #FHK.THEMES + 1
 pcall(saveCfg)
