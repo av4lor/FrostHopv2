@@ -1,5 +1,5 @@
 local FHK = {}
-FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Load"
+FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/Sirrfrosty/refs/heads/main/Frosthop%20v2.lua"
 FHK.UI_NAME = "FrostHop"
 FHK.VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
@@ -7129,7 +7129,17 @@ t:Play()
 return t
 end
 function U.hoverFx(b, base, st)
-local function cur() return type(base) == "function" and base() or base end
+local key
+if typeof(base) == "Color3" then
+for _, k in ipairs({ "btn", "card", "sel", "status", "pill", "acc", "deep", "bg", "side", "line" }) do
+if C[k] == base then key = k break end
+end
+end
+local function cur()
+if type(base) == "function" then return base() end
+if key then return C[key] end
+return base
+end
 b.MouseEnter:Connect(function()
 local c = cur()
 local target = (c.R + c.G + c.B > 1.5) and C.text or C.acc
@@ -7626,12 +7636,12 @@ end
 end
 local sidebar = new("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, main)
 U.round(sidebar, 20)
-new("Frame", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
-new("Frame", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
-U.makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
+new("Frame", { Name = "FHInnerFill", Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
+new("Frame", { Name = "FHEdge", Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
+U.makeLogoBox(sidebar, 40, { Name = "FHSideLogo", Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
 local displayName = (lp.DisplayName and lp.DisplayName ~= "") and lp.DisplayName or lp.Name
-U.lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = FHK.UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
-U.lbl(sidebar, { Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+U.lbl(sidebar, { Name = "FHSideName", TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = FHK.UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
+U.lbl(sidebar, { Name = "FHSideUser", Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sideList = new("ScrollingFrame", {
 Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72), BackgroundTransparency = 1, BorderSizePixel = 0,
 ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
@@ -7645,15 +7655,18 @@ Size = UDim2.new(1, 0, 0, 24), Text = text, Font = Enum.Font.GothamBold, TextSiz
 TextColor3 = C.faint, LayoutOrder = U.nextOrder(sideList), TextYAlignment = Enum.TextYAlignment.Bottom, ZIndex = 3,
 })
 U.pad(l, 0, 0, 3, 6)
+FHK.sectionLbls = FHK.sectionLbls or {}
+FHK.sectionLbls[#FHK.sectionLbls + 1] = l
 end
 local header = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, 0), Size = UDim2.new(1, -SIDE, 0, HEAD), BackgroundTransparency = 1,
 }, main)
-local pageTitle = U.lbl(header, { Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "Main", Font = Enum.Font.GothamBold, TextSize = 21 })
-local pageSub = U.lbl(header, { Position = UDim2.new(0, 18, 0, 38), Size = UDim2.new(1, -170, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+local pageTitle = U.lbl(header, { Name = "FHPageTitle", Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "Main", Font = Enum.Font.GothamBold, TextSize = 21 })
+local pageSub = U.lbl(header, { Name = "FHPageSub", Position = UDim2.new(0, 18, 0, 38), Size = UDim2.new(1, -170, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 local body = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, HEAD), Size = UDim2.new(1, -SIDE, 1, -HEAD), BackgroundTransparency = 1, ClipsDescendants = true,
 }, main)
+FHK.ui = { main = main, sidebar = sidebar, sideList = sideList, header = header, body = body, SIDE = SIDE, HEAD = HEAD }
 do
 local function headerButton(text, size, x, fontSize)
 local b = new("TextButton", {
@@ -7665,16 +7678,18 @@ b.MouseLeave:Connect(function() U.tween(b, { TextColor3 = C.dim }) end)
 return b
 end
 local btnClose = headerButton("x", 26, -10, 20)
+btnClose.Name = "FHClose"
 local btnDrag = headerButton("-", 26, -40, 22)
+btnDrag.Name = "FHDrag"
 local pill = new("Frame", {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -72, 0, 32), Size = UDim2.new(0, 64, 0, 24),
+Name = "FHPill", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -72, 0, 32), Size = UDim2.new(0, 64, 0, 24),
 BackgroundColor3 = C.pill, BorderSizePixel = 0,
 }, header)
 U.round(pill, 12)
 U.stroke(pill, C.line, 1, 0.3)
 U.lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = FHK.VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local dotsHandle = U.lbl(main, {
-AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
+Name = "FHDots", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
 Text = ". . .", TextSize = 10, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, Active = true,
 })
 local function savePos()
@@ -7779,6 +7794,10 @@ function HL.calc(t)
 local sc = uiScale.Scale
 if sc <= 0 then sc = 1 end
 local ap, as, sp = t.btn.AbsolutePosition, t.btn.AbsoluteSize, sidebar.AbsolutePosition
+if FHK.tabBottom then
+if as.X <= 0 or as.Y <= 0 then return nil end
+return UDim2.fromOffset((ap.X - sp.X) / sc + 4, (ap.Y - sp.Y) / sc + 4), UDim2.fromOffset(as.X / sc - 8, as.Y / sc - 8)
+end
 local lw = sideList.AbsoluteSize.X
 if lw <= 0 or as.Y <= 0 then return nil end
 local cy = ap.Y + as.Y / 2
@@ -7810,6 +7829,7 @@ if p2 then return apply(p2, s2) end
 end
 end)
 end
+FHK.hlRefresh = function() HL.move(HL.target, false) end
 sideList:GetPropertyChangedSignal("CanvasPosition"):Connect(function() HL.move(HL.target, false) end)
 main:GetPropertyChangedSignal("Visible"):Connect(function()
 if main.Visible and HL.target then task.defer(HL.move, HL.target, false) end
@@ -7869,10 +7889,13 @@ if img.Parent and (not ICON_IMG[iconKey] or not img.IsLoaded) then
 img:Destroy()
 t.img = nil
 t.parts = drawIcon(b, iconKey, t.on and C.acc or C.dim)
+local dIc = b:FindFirstChild("DrawnIcon") if dIc and FHK.tabBottom then dIc.Position = UDim2.new(0.5, 0, 0, 17) end
 end
 end)
 t.label = U.lbl(b, { Position = UDim2.new(0, 40, 0, 0), Size = UDim2.new(1, -44, 1, 0), Text = name, TextSize = 14, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, ZIndex = 4 })
 tabs[name] = t
+FHK.tabBtns = FHK.tabBtns or {}
+FHK.tabBtns[#FHK.tabBtns + 1] = t
 b.MouseEnter:Connect(function()
 if not t.on then U.tween(selBg, { BackgroundTransparency = 0.65 }) end
 end)
@@ -8210,7 +8233,7 @@ for i, d in ipairs(defs) do
 local t = new("Frame", { Size = UDim2.new(0.25, -4.5, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i }, f)
 U.round(t, 14)
 U.stroke(t, C.line, 1, 0.35)
-local v = U.lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
+local v = U.lbl(t, { Name = "FHStatValue", Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
 U.lbl(t, { Position = UDim2.new(0, 10, 0, 36), Size = UDim2.new(1, -12, 0, 16), Text = d[1], TextSize = 11, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 live[#live + 1] = function() local s = d[2]() if v.Text ~= s then v.Text = s end end
 end
@@ -9421,6 +9444,7 @@ FHK.THEMES = {
 { name = "Dothop", bg = "#4c2fe0", acc = "#9b5cff", hi = "#ffffff" },
 { name = "Dewhop", bg = "#0c4a6e", acc = "#ffffff", hi = "#ecfeff" },
 { name = "Prismhop", bg = "#0c0a22", acc = "#6bd6ff", hi = "#f2f5ff" },
+{ name = "Prismatichop", bg = "#0a0716", acc = "#6df7ff", hi = "#ffc2f5" },
 }
 for _, t in ipairs(FHK.THEMES) do
 if not t.p then
@@ -9484,6 +9508,161 @@ end
 end
 end
 end
+
+FHK.rbWhite = Color3.new(1, 1, 1)
+FHK.rbColors = { "#FF6FB5", "#FFE27A", "#8DFFB0", "#6FD8FF", "#A48BFF" }
+FHK.rbTimes = { 0, 0.28, 0.5, 0.74, 1 }
+function FHK.prismSeq(hexes, times, trans)
+local ck, nk = {}, {}
+for i, t in ipairs(times) do
+ck[#ck + 1] = ColorSequenceKeypoint.new(t, Color3.fromHex(hexes[(i - 1) % #hexes + 1]))
+nk[#nk + 1] = NumberSequenceKeypoint.new(t, trans and trans[i] or 0)
+end
+return ColorSequence.new(ck), NumberSequence.new(nk)
+end
+FHK.PRISM_LOOK = {
+Prismhop = {
+bg = { hex = { "#24124F", "#0C0A22", "#141A44", "#2A0F45" }, t = { 0, 0.35, 0.7, 1 } },
+streak = { hex = { "#FF6FB5", "#6FD8FF", "#FFE27A", "#A48BFF", "#8DFFB0" },
+t = { 0, 0.12, 0.2, 0.34, 0.46, 0.58, 0.7, 0.82, 0.92, 1 },
+a = { 1, 0.86, 1, 1, 0.9, 1, 1, 0.84, 1, 1 } },
+rot = 60, cardT = 0.35,
+},
+Prismatichop = {
+bg = { hex = { "#1B0B3A", "#0A0716", "#062A33", "#2A0B2E" }, t = { 0, 0.4, 0.75, 1 } },
+streak = { hex = { "#FF5FD2", "#6DF7FF", "#FFD56B" },
+t = { 0, 0.2, 0.28, 0.5, 0.62, 0.8, 0.9, 1 },
+a = { 1, 0.8, 1, 0.88, 1, 0.84, 1, 1 } },
+rot = 130, cardT = 0.3,
+},
+}
+-- keeps rainbow accent elements in sync with their state (filled = accent colour when active)
+function FHK.rbSync()
+local W = FHK.rbWhite
+for _, h in ipairs(FHK.rbHosts or {}) do
+local o = h.obj
+if o.Parent then
+if h.kind == "fill" then
+if o.BackgroundColor3 == C.acc then o.BackgroundColor3 = W o:SetAttribute("fhRbWhite", "bg") end
+local act = o.BackgroundColor3 == W
+h.grad.Enabled = act
+for _, g in ipairs(h.orig) do g.Enabled = not act end
+else
+local act = o.Transparency < 0.5
+h.grad.Enabled = act
+o.Color = act and W or C.acc
+end
+end
+end
+end
+function FHK.applyPrismLogo(box, name)
+local old = box:FindFirstChild("ThemeLogo") if old then old:Destroy() end
+local og = box:FindFirstChild("FHLogoGrad") if og then og:Destroy() end
+local rb = FHK.prismSeq(FHK.rbColors, FHK.rbTimes)
+if name == "Prismhop" then
+box.BackgroundColor3 = FHK.rbWhite
+box:SetAttribute("fhPrismBox", true)
+new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = rb }, box)
+new("TextLabel", {
+Name = "ThemeLogo", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
+Position = UDim2.fromScale(0.5, 0.54), Size = UDim2.fromScale(0.5, 0.5), Text = "▲",
+Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.fromHex("#0B0A1E"), ZIndex = box.ZIndex + 2,
+}, box)
+else
+local gem = new("TextLabel", {
+Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.fromScale(0.9, 0.9), AnchorPoint = Vector2.new(0.5, 0.5),
+Position = UDim2.fromScale(0.5, 0.5), Text = "⬟", Font = Enum.Font.GothamBold, TextScaled = true,
+TextColor3 = FHK.rbWhite, ZIndex = box.ZIndex + 2,
+}, box)
+new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = rb }, gem)
+end
+end
+function FHK.applyRainbow(name)
+local look = FHK.PRISM_LOOK[name]
+local on = look ~= nil
+local W = FHK.rbWhite
+-- undo the previous prism look
+for _, d in ipairs(gui:GetDescendants()) do
+if d:IsA("UIGradient") then
+if d.Name == "FHRainbow" then d:Destroy()
+elseif d:GetAttribute("fhRbOff") then d.Enabled = true d:SetAttribute("fhRbOff", nil) end
+elseif d.Name == "FHStreaks" then
+d:Destroy()
+elseif d:IsA("UIStroke") then
+if d:GetAttribute("fhRbWhite") then d.Color = C.acc d:SetAttribute("fhRbWhite", nil) end
+elseif d:IsA("GuiObject") then
+local kind = d:GetAttribute("fhRbWhite")
+if kind == "bg" and d.BackgroundColor3 == W then d.BackgroundColor3 = C.acc
+elseif kind == "text" and d.TextColor3 == W then d.TextColor3 = C.text end
+if kind then d:SetAttribute("fhRbWhite", nil) end
+local t = d:GetAttribute("fhRbT")
+if t ~= nil then d.BackgroundTransparency = t d:SetAttribute("fhRbT", nil) end
+end
+end
+-- background: a multi-colour gradient on the snow layer (always present, sits behind everything)
+local snow = main:FindFirstChild("Snow")
+if snow then
+snow.BackgroundTransparency = on and 0 or 1
+snow.BackgroundColor3 = W
+end
+if on then
+main.BackgroundTransparency = 1
+if snow then
+if not snow:FindFirstChildOfClass("UICorner") then U.round(snow, 20) end
+new("UIGradient", { Name = "FHRainbow", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, snow)
+local streak = new("Frame", { Name = "FHStreaks", BackgroundColor3 = W, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0 }, snow)
+local sc, sn = FHK.prismSeq(look.streak.hex, look.streak.t, look.streak.a)
+new("UIGradient", { Rotation = look.rot, Color = sc, Transparency = sn }, streak)
+end
+elseif FHK.UI_NAME ~= "Dothop" then
+main.BackgroundTransparency = 0
+end
+-- cards and sidebar: translucent over the gradient
+for _, d in ipairs(gui:GetDescendants()) do
+if d:IsA("GuiObject") and d.BackgroundTransparency < 1 then
+if on and d.BackgroundColor3 == C.card then
+d:SetAttribute("fhRbT", d.BackgroundTransparency) d.BackgroundTransparency = look.cardT
+elseif on and d.BackgroundColor3 == C.side then
+d:SetAttribute("fhRbT", d.BackgroundTransparency) d.BackgroundTransparency = 1
+end
+end
+end
+-- rainbow accents: buttons, toggles, slider fills, outlines, stat numbers
+FHK.rbHosts = {}
+if on then
+local rb = FHK.prismSeq(FHK.rbColors, FHK.rbTimes)
+for _, d in ipairs(gui:GetDescendants()) do
+if d:IsA("GuiObject") and d.Name == "FHStatValue" then
+d:SetAttribute("fhRbWhite", "text")
+d.TextColor3 = W
+new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
+elseif d:IsA("GuiObject") and d.BackgroundColor3 == C.acc and d.BackgroundTransparency < 1 then
+local orig = {}
+for _, g in ipairs(d:GetChildren()) do
+if g:IsA("UIGradient") then g:SetAttribute("fhRbOff", true) orig[#orig + 1] = g end
+end
+local g = new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
+FHK.rbHosts[#FHK.rbHosts + 1] = { kind = "fill", obj = d, grad = g, orig = orig }
+elseif d:IsA("UIStroke") and d.Color == C.acc then
+d:SetAttribute("fhRbWhite", "stroke")
+local g = new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
+FHK.rbHosts[#FHK.rbHosts + 1] = { kind = "stroke", obj = d, grad = g }
+end
+end
+end
+FHK.rbSync()
+FHK.rbOn = on
+if not FHK.rbLoop then
+FHK.rbLoop = true
+task.spawn(function()
+while not shuttingDown do
+task.wait(0.2)
+pcall(FHK.rbSync)
+end
+end)
+end
+end
+
 FHK.LOGO_GLYPH = {
 ["VoidHop"]="◉", ["ZeroHop"]="⊘", ["SpectreHop"]="☾", ["GhostHop"]="◌", ["RiftHop"]="✦", ["CipherHop"]="⌬",
 ["ChromeHop"]="⬢", ["ReactorHop"]="☢", ["NullHop"]="∅", ["KineticHop"]="⚡", ["OverdriveHop"]="✹", ["BlackoutHop"]="●",
@@ -9498,24 +9677,113 @@ FHK.LOGO_GLYPH = {
 ["Mochihop"]="◕", ["Pearlhop"]="❍", ["Lollyhop"]="✽", ["Bouncehop"]="⟡", ["Gelhop"]="⌾", ["Softhop"]="◡",
 ["Plushhop"]="♡", ["Cloudhop"]="☁", ["Snowcaphop"]="❄", ["Lagoonhop"]="≋", ["Aurahop"]="⁂", ["Sprinklehop"]="✳",
 ["Ripplehop"]="≈", ["Breezehop"]="⌇", ["Fizzhop"]="✷", ["Foamhop"]="∴", ["Tapiohop"]="◔", ["Peachhop"]="♀",
-["Lilachop"]="❃", ["Opalhop"]="⬘", ["Dothop"]="⁙", ["Prismhop"]="◆",
+["Lilachop"]="❃", ["Opalhop"]="⬘", ["Dothop"]="⁙", ["Prismhop"]="◆", ["Prismatichop"]="❖",
 }
+-- Dothop logo ("prism"): gradient tile with a sweeping shine, comet arcs orbiting two counter-rotating squares
+-- that form a star, drifting sparks and a pulsing diamond core
+function FHK.buildDotLogo(box)
+local root = new("Frame", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = box.ZIndex + 2 }, box)
+local z = root.ZIndex
+local bc = box:FindFirstChildOfClass("UICorner")
+local cr = bc and bc.CornerRadius or UDim.new(0.3, 0)
+local function kp(t, v) return NumberSequenceKeypoint.new(t, v) end
+local function ck(t, hex) return ColorSequenceKeypoint.new(t, Color3.fromHex(hex)) end
+local WHITE, PINK, SOFT = Color3.fromHex("#fefeff"), Color3.fromHex("#ff7ab6"), Color3.fromHex("#ffd6f0")
+local MID = UDim2.fromScale(0.5, 0.5)
+local ANCH = Vector2.new(0.5, 0.5)
+local function spin(inst, secs, to, style, dir, rep, rev)
+TweenService:Create(inst, TweenInfo.new(secs, style or Enum.EasingStyle.Linear, dir or Enum.EasingDirection.Out, rep or -1, rev or false), to):Play()
+end
+local function layer(name, color, zi)
+local f = new("Frame", { Name = name, BackgroundColor3 = color, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = zi }, root)
+U.round(f, cr)
+return f
+end
+local bg = layer("Bg", WHITE, z)
+new("UIGradient", { Rotation = 45, Color = ColorSequence.new({ ck(0, "#2a14c4"), ck(0.5, "#7a3df2"), ck(1, "#ff6fb5") }) }, bg)
+local pool1 = layer("PoolPink", PINK, z + 1)
+new("UIGradient", { Rotation = 45, Transparency = NumberSequence.new({ kp(0, 1), kp(0.45, 1), kp(1, 0.6) }) }, pool1)
+local pool2 = layer("PoolBlue", Color3.fromHex("#5ec8ff"), z + 2)
+new("UIGradient", { Rotation = 225, Transparency = NumberSequence.new({ kp(0, 1), kp(0.5, 1), kp(1, 0.72) }) }, pool2)
+local inset = new("Frame", { Name = "Inset", AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(0.92, 0.92), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z + 3 }, root)
+U.round(inset, UDim.new(cr.Scale, math.floor(cr.Offset * 0.9)))
+new("UIStroke", { Color = SOFT, Thickness = 1, Transparency = 0.78, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, inset)
+local function ring(size, thick, tr, color, zi)
+local f = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(size, size), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = zi }, root)
+local c = new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, f)
+c:SetAttribute("fhKeep", true)
+local st = new("UIStroke", { Color = color, Thickness = thick, Transparency = tr, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
+return f, st
+end
+ring(0.78, 1, 0.8, WHITE, z + 3)
+local function arc(color, startRot, zi)
+local _, st = ring(0.78, 3, 0, color, zi)
+local g = new("UIGradient", { Rotation = startRot, Transparency = NumberSequence.new({ kp(0, 0), kp(0.08, 0.35), kp(0.16, 1), kp(1, 1) }) }, st)
+spin(g, 6, { Rotation = startRot + 360 })
+end
+arc(WHITE, 0, z + 5)
+arc(PINK, 180, z + 5)
+local function square(color, startRot, dir)
+local f = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(0.45, 0.45), BackgroundTransparency = 1, BorderSizePixel = 0, Rotation = startRot, ZIndex = z + 4 }, root)
+U.round(f, 3)
+new("UIStroke", { Color = color, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
+spin(f, 14, { Rotation = startRot + dir * 360 })
+end
+square(WHITE, 0, 1)
+square(SOFT, 45, -1)
+local orb = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z + 6 }, root)
+for i = 0, 3 do
+local a = math.rad(i * 90)
+new("Frame", {
+AnchorPoint = ANCH, Position = UDim2.fromScale(0.5 + math.cos(a) * 0.39, 0.5 + math.sin(a) * 0.39), Size = UDim2.fromScale(0.05, 0.05),
+BackgroundColor3 = (i % 2 == 0) and SOFT or Color3.fromHex("#c4b5fd"), BorderSizePixel = 0, Rotation = 45, ZIndex = z + 6,
+}, orb)
+end
+spin(orb, 20, { Rotation = -360 })
+local core = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(0.22, 0.22), BackgroundColor3 = WHITE, BorderSizePixel = 0, Rotation = 45, ZIndex = z + 7 }, root)
+U.round(core, 5)
+new("UIGradient", { Rotation = 45, Color = ColorSequence.new({ ck(0, "#ffffff"), ck(1, "#ffa6d8") }) }, core)
+new("UIStroke", { Color = WHITE, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, core)
+local inner = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(0.4, 0.4), BackgroundColor3 = Color3.fromHex("#7a3df2"), BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = z + 8 }, core)
+U.round(inner, 3)
+spin(core, 1.1, { Size = UDim2.fromScale(0.27, 0.27) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+local shine = layer("Shine", WHITE, z + 9)
+local sg = new("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({ kp(0, 1), kp(0.4, 1), kp(0.5, 0.8), kp(0.6, 1), kp(1, 1) }) }, shine)
+task.spawn(function()
+while root.Parent do
+sg.Offset = Vector2.new(-1, 0)
+TweenService:Create(sg, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Offset = Vector2.new(1, 0) }):Play()
+task.wait(4)
+end
+end)
+return root
+end
 function FHK.applyLogo(name)
 local glyph = FHK.LOGO_GLYPH[name]
 for _, c in ipairs(gui:GetDescendants()) do
 if c.Name == "FrostHopCrystal" then
 local box = c.Parent
+local og = box:FindFirstChild("FHLogoGrad") if og then og:Destroy() end
+if box:GetAttribute("fhPrismBox") then box.BackgroundColor3 = C.sel box:SetAttribute("fhPrismBox", nil) end
 local lbl = box:FindFirstChild("ThemeLogo")
 if name == "FrostHop" or not glyph then
 c.Visible = true
 if lbl then lbl:Destroy() end
 else
 c.Visible = false
+if name == "Dothop" then
+if lbl and not lbl:IsA("Frame") then lbl:Destroy() lbl = nil end
+if not lbl then FHK.buildDotLogo(box) end
+elseif name == "Prismhop" or name == "Prismatichop" then
+FHK.applyPrismLogo(box, name)
+else
+if lbl and lbl:IsA("Frame") then lbl:Destroy() lbl = nil end
 if not lbl then
 lbl = new("TextLabel", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Font = Enum.Font.GothamBold, TextScaled = true, ZIndex = box.ZIndex + 2 }, box)
 end
 lbl.Text = glyph
 lbl.TextColor3 = C.acc
+end
 end
 end
 end
@@ -9560,16 +9828,107 @@ for k, v in pairs(nc) do C[k] = v end
 C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
 FHK.applyDotBg(FHK.UI_NAME == "Dothop")
 FHK.applyLogo(FHK.UI_NAME)
+FHK.applyRainbow(FHK.UI_NAME)
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
-local themeBtn = addButton(cTheme, "Theme: " .. FHK.THEMES[cfg.themeIdx or 1].name, function(b)
-cfg.themeIdx = (cfg.themeIdx or 1) % #FHK.THEMES + 1
-pcall(saveCfg)
-FHK.applyTheme(cfg.themeIdx)
-b.Text = "Theme: " .. FHK.UI_NAME
+FHK.ddRegistry = FHK.ddRegistry or {}
+function FHK.restyleDropdowns()
+for _, d in ipairs(FHK.ddRegistry) do pcall(d.restyle) end
+end
+-- theme-aware dropdown: every color is read from C when drawn, so it follows the selected UI theme
+function FHK.themedDropdown(c, prefix, names, getIdx, onPick)
+local box = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(c) }, c)
+U.listLayout(box, 4)
+local head = new("TextButton", {
+Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = 1,
+}, box)
+U.round(head, 10)
+local st = U.stroke(head, C.line, 1, 0.2)
+U.hoverFx(head, C.btn, st)
+U.pressFx(head)
+local txt = U.lbl(head, { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -40, 1, 0), Text = "", Font = Enum.Font.GothamBold, TextSize = 14 })
+local arrow = U.lbl(head, {
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.new(0, 20, 1, 0),
+Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.GothamBold, TextColor3 = C.acc,
+})
+local rows = math.min(#names, 6)
+local list = new("ScrollingFrame", {
+Size = UDim2.new(1, 0, 0, rows * 34 + 6), BackgroundColor3 = C.deep, BorderSizePixel = 0, Visible = false, LayoutOrder = 2,
+ScrollBarThickness = 4, ScrollBarImageColor3 = C.acc, CanvasSize = UDim2.new(0, 0, 0, 0),
+AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+}, box)
+U.round(list, 10)
+U.pad(list, 3, 6, 3, 6)
+U.listLayout(list, 2)
+local items = {}
+local d = {}
+local function restyleItem(i, hover)
+local b = items[i]
+if not b then return end
+local sel = (i == getIdx())
+b.BackgroundColor3 = C.sel
+b.BackgroundTransparency = sel and 0 or (hover and 0.5 or 1)
+b.TextColor3 = sel and C.acc or C.text
+end
+function d.restyle()
+head.BackgroundColor3 = C.btn
+st.Color = C.line
+txt.Text = prefix .. ": " .. tostring(names[getIdx()] or names[1])
+txt.TextColor3 = C.text
+arrow.TextColor3 = C.acc
+list.BackgroundColor3 = C.deep
+list.ScrollBarImageColor3 = C.acc
+for i = 1, #items do restyleItem(i, false) end
+end
+function d.close()
+list.Visible = false
+arrow.Text = "▼"
+end
+for i, name in ipairs(names) do
+local b = new("TextButton", {
+Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.sel, BackgroundTransparency = 1, BorderSizePixel = 0,
+Text = "  " .. name, Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text,
+TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, LayoutOrder = i,
+}, list)
+U.round(b, 8)
+items[i] = b
+b.MouseEnter:Connect(function() restyleItem(i, true) end)
+b.MouseLeave:Connect(function() restyleItem(i, false) end)
+b.MouseButton1Click:Connect(function()
+d.close()
+onPick(i)
+FHK.restyleDropdowns()
 end)
-addNote(cTheme, "Tap to cycle through 21 themes. Each one changes the name in the sidebar and the Discord messages, and the colors.", 46)
+end
+head.MouseButton1Click:Connect(function()
+if list.Visible then d.close() return end
+for _, o in ipairs(FHK.ddRegistry) do if o ~= d then o.close() end end
+list.Visible = true
+arrow.Text = "▲"
+d.restyle()
+task.defer(function()
+list.CanvasPosition = Vector2.new(0, math.max(0, (getIdx() - 2) * 34))
+end)
+end)
+FHK.ddRegistry[#FHK.ddRegistry + 1] = d
+d.restyle()
+return d
+end
+local themeNames = {}
+for i, t in ipairs(FHK.THEMES) do themeNames[i] = t.name end
+FHK.themedDropdown(cTheme, "Theme", themeNames, function() return cfg.themeIdx or 1 end, function(i)
+cfg.themeIdx = i
+pcall(saveCfg)
+FHK.applyTheme(i)
+local tn = FHK.THEMES[i].name
+if tn == "Prismhop" or tn == "Prismatichop" then
+for si, s in ipairs(FHK.UI_STYLES) do if s.name == tn then cfg.uiStyleIdx = si pcall(saveCfg) FHK.applyStyle(si) end end
+FHK.restyleDropdowns()
+end
+end)
+addNote(cTheme, "Pick a theme. Each one changes the name in the sidebar and the Discord messages, and the colors.", 46)
 if (cfg.themeIdx or 1) > 1 then FHK.applyTheme(cfg.themeIdx) end
+FHK.restyleDropdowns()
 FHK.UI_STYLES = {
 { name = "FrostHop", r = 10, round = true }, { name = "VoidHop", r = 2, round = false }, { name = "ZeroHop", r = 0, round = false },
 { name = "SpectreHop", r = 16, round = true }, { name = "GhostHop", r = 14, round = true }, { name = "RiftHop", r = 4, round = false },
@@ -9608,14 +9967,37 @@ FHK.UI_STYLES = {
 { name = "CodeHop", r = 6, round = true },
 { name = "NeuroHop", r = 12, round = true },
 { name = "MechaHop", r = 0, round = false },
+{ name = "Capsulehop", r = 18, round = true }, { name = "Gelhop", r = 16, round = true }, { name = "Lagoonhop", r = 14, round = true },
+{ name = "Aurahop", r = 16, round = true }, { name = "Opalhop", r = 12, round = true },
+{ name = "Dothop", r = 18, round = true, side = "left", sw = 150, m = 10, gap = 1.15 },
+{ name = "Dewhop", r = 14, round = true }, { name = "Prismhop", r = 14, round = true, bottom = true },
+{ name = "Prismatichop", r = 2, round = false, side = "right", sw = 164, m = 8, gap = 1.1, bottom = true },
 }
+-- layout presets: side = which side the tab bar is on, sw = tab bar width, m = margin around the pages,
+-- gap = spacing multiplier between cards, hide = icon-only tab bar header. Styles without their own layout rotate through these.
+FHK.UI_LAYOUTS = {
+{ side = "left", sw = 150, m = 0, gap = 1 },
+{ side = "left", sw = 128, m = 0, gap = 0.8, hide = true },
+{ side = "right", sw = 150, m = 0, gap = 1 },
+{ side = "left", sw = 176, m = 0, gap = 1.2 },
+{ side = "left", sw = 150, m = 10, gap = 1 },
+{ side = "right", sw = 128, m = 0, gap = 0.8, hide = true },
+{ side = "left", sw = 136, m = 4, gap = 0.6 },
+{ side = "right", sw = 170, m = 8, gap = 1.35 },
+}
+for i, st in ipairs(FHK.UI_STYLES) do
+local L = FHK.UI_LAYOUTS[((i - 1) % #FHK.UI_LAYOUTS) + 1]
+for k, v in pairs(L) do
+if st[k] == nil then st[k] = v end
+end
+end
 -- Roblox can apply corner radius and round/square shapes. Dashed borders, pattern backgrounds, angled corners,
 -- icon tabs and pulsing dots are stored in the style table but not drawn (Roblox UIStroke has no dashes, and
 -- the other effects need image assets).
-function FHK.applyStyle(idx)
+function FHK.applyStyleCorners(idx)
 local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
 for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("UICorner") then
+if d:IsA("UICorner") and not d:GetAttribute("fhKeep") then
 local base = d:GetAttribute("fhBase")
 if not base then
 base = tostring(d.CornerRadius.Scale) .. "," .. tostring(d.CornerRadius.Offset)
@@ -9631,11 +10013,127 @@ end
 end
 end
 end
-local styleBtn = addButton(cTheme, "Style: " .. FHK.UI_STYLES[cfg.uiStyleIdx or 1].name, function(b)
-cfg.uiStyleIdx = (cfg.uiStyleIdx or 1) % #FHK.UI_STYLES + 1
+
+FHK.BAR_H = 52
+function FHK.styleTabs(bottom)
+local n = #(FHK.tabBtns or {})
+if n == 0 then return end
+for _, t in ipairs(FHK.tabBtns) do
+local b = t.btn
+b.Size = bottom and UDim2.new(1 / n, 0, 1, 0) or UDim2.new(1, 0, 0, 36)
+local ic = t.img or b:FindFirstChild("DrawnIcon")
+if ic then ic.Position = bottom and UDim2.new(0.5, 0, 0, 17) or UDim2.new(0, 20, 0.5, 0) end
+t.label.Position = bottom and UDim2.new(0, 0, 0, 30) or UDim2.new(0, 40, 0, 0)
+t.label.Size = bottom and UDim2.new(1, 0, 0, 16) or UDim2.new(1, -44, 1, 0)
+t.label.TextXAlignment = bottom and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+t.label.TextSize = bottom and 11 or 14
+end
+end
+-- bottom tab bar layout (Prismhop / Prismatichop styles): header on top with logo + name, all tabs in one row at the bottom
+function FHK.setBarMode(on, m)
+local ui = FHK.ui
+if not (ui and ui.main and ui.main.Parent) then return end
+local HEAD, BAR = ui.HEAD, FHK.BAR_H
+local sb, hd, bd, sl = ui.sidebar, ui.header, ui.body, ui.sideList
+local function set(o, props) if o then for k, v in pairs(props) do o[k] = v end end end
+local function find(n) return sb:FindFirstChild(n) or hd:FindFirstChild(n) end
+local lg, nm, us = find("FHSideLogo"), find("FHSideName"), find("FHSideUser")
+local fill, edge = sb:FindFirstChild("FHInnerFill"), sb:FindFirstChild("FHEdge")
+local ptitle, psub = hd:FindFirstChild("FHPageTitle"), hd:FindFirstChild("FHPageSub")
+local dots = ui.main:FindFirstChild("FHDots")
+local lay, pad = sl:FindFirstChildOfClass("UIListLayout"), sl:FindFirstChildOfClass("UIPadding")
+FHK.tabBottom = on
+FHK.styleTabs(on)
+for _, l in ipairs(FHK.sectionLbls or {}) do l.Visible = not on end
+if on then
+set(sb, { Size = UDim2.new(1, 0, 0, BAR), Position = UDim2.new(0, 0, 1, -BAR) })
+set(fill, { Visible = false })
+set(edge, { Visible = true, Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, 1) })
+set(sl, { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 1, 0), AutomaticCanvasSize = Enum.AutomaticSize.None, ScrollingEnabled = false })
+if lay then lay.FillDirection = Enum.FillDirection.Horizontal lay.Padding = UDim.new(0, 0) end
+if pad then pad.PaddingTop = UDim.new(0, 0) pad.PaddingBottom = UDim.new(0, 0) pad.PaddingLeft = UDim.new(0, 0) pad.PaddingRight = UDim.new(0, 0) end
+set(hd, { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, HEAD) })
+set(bd, { Position = UDim2.new(0, m, 0, HEAD), Size = UDim2.new(1, -2 * m, 1, -(HEAD + BAR + m)) })
+if lg then lg.Parent = hd end
+if nm then nm.Parent = hd end
+if us then us.Parent = hd end
+set(lg, { Position = UDim2.new(0, 12, 0, 13), Visible = true })
+set(nm, { Position = UDim2.new(0, 60, 0, 12), Size = UDim2.new(1, -140, 0, 22), Visible = true })
+set(us, { Visible = false })
+set(ptitle, { Position = UDim2.new(0, 60, 0, 34), Size = UDim2.new(1, -140, 0, 26) })
+set(psub, { Visible = false })
+set(dots, { Visible = false })
+else
+if lg and lg.Parent ~= sb then lg.Parent = sb end
+if nm and nm.Parent ~= sb then nm.Parent = sb end
+if us and us.Parent ~= sb then us.Parent = sb end
+set(fill, { Visible = true })
+set(edge, { Size = UDim2.new(0, 1, 1, 0), Visible = true })
+set(sl, { Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingEnabled = true })
+if lay then lay.FillDirection = Enum.FillDirection.Vertical lay.Padding = UDim.new(0, 3) end
+if pad then pad.PaddingTop = UDim.new(0, 0) pad.PaddingBottom = UDim.new(0, 6) pad.PaddingLeft = UDim.new(0, 12) pad.PaddingRight = UDim.new(0, 12) end
+set(psub, { Visible = true })
+set(dots, { Visible = true })
+end
+task.defer(function() if FHK.hlRefresh then FHK.hlRefresh() end end)
+end
+function FHK.applyLayout(st)
+local ui = FHK.ui
+if not (ui and ui.main and ui.main.Parent) then return end
+local HEAD = ui.HEAD
+local sw = st.sw or ui.SIDE
+local m = st.m or 0
+local bottom = st.bottom == true
+local right = st.side == "right" and not bottom
+if not bottom then FHK.setBarMode(false) end
+local function set(o, props)
+if o then for k, v in pairs(props) do o[k] = v end end
+end
+set(ui.sidebar, { Size = UDim2.new(0, sw, 1, 0), Position = right and UDim2.new(1, -sw, 0, 0) or UDim2.new(0, 0, 0, 0) })
+set(ui.sidebar:FindFirstChild("FHInnerFill"), { Position = right and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -24, 0, 0) })
+set(ui.sidebar:FindFirstChild("FHEdge"), { Position = right and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -1, 0, 0) })
+set(ui.header, { Position = right and UDim2.new(0, 0, 0, 0) or UDim2.new(0, sw, 0, 0), Size = UDim2.new(1, -sw, 0, HEAD) })
+set(ui.body, {
+Position = right and UDim2.new(0, m, 0, HEAD) or UDim2.new(0, sw + m, 0, HEAD),
+Size = UDim2.new(1, -(sw + 2 * m), 1, -(HEAD + m)),
+})
+local h = ui.header
+local a0, a1 = Vector2.new(0, 0.5), Vector2.new(1, 0.5)
+set(h:FindFirstChild("FHClose"), { AnchorPoint = right and a0 or a1, Position = right and UDim2.new(0, 10, 0, 32) or UDim2.new(1, -10, 0, 32) })
+set(h:FindFirstChild("FHDrag"), { AnchorPoint = right and a0 or a1, Position = right and UDim2.new(0, 40, 0, 32) or UDim2.new(1, -40, 0, 32) })
+set(h:FindFirstChild("FHPill"), { AnchorPoint = right and a0 or a1, Position = right and UDim2.new(0, 72, 0, 32) or UDim2.new(1, -72, 0, 32) })
+set(h:FindFirstChild("FHPageTitle"), { Position = UDim2.new(0, right and 150 or 18, 0, 12) })
+set(h:FindFirstChild("FHPageSub"), { Position = UDim2.new(0, right and 150 or 18, 0, 38) })
+set(ui.main:FindFirstChild("FHDots"), { Position = UDim2.new(0.5, right and -sw / 2 or sw / 2, 1, -1) })
+local hide = st.hide == true
+set(ui.sidebar:FindFirstChild("FHSideName"), { Visible = not hide })
+set(ui.sidebar:FindFirstChild("FHSideUser"), { Visible = not hide })
+set(ui.sidebar:FindFirstChild("FHSideLogo"), { Position = hide and UDim2.new(0.5, -20, 0, 13) or UDim2.new(0, 12, 0, 13) })
+local gap = st.gap or 1
+for _, d in ipairs(ui.body:GetDescendants()) do
+if d:IsA("UIListLayout") and d.FillDirection == Enum.FillDirection.Vertical then
+local base = d:GetAttribute("fhGap")
+if base == nil then
+base = d.Padding.Offset
+d:SetAttribute("fhGap", base)
+end
+if base > 0 then d.Padding = UDim.new(d.Padding.Scale, math.floor(base * gap + 0.5)) end
+end
+end
+if bottom then FHK.setBarMode(true, m) end
+end
+function FHK.applyStyle(idx)
+local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
+FHK.applyStyleCorners(idx)
+FHK.applyLayout(st)
+end
+if (cfg.uiStyleIdx or 1) > #FHK.UI_STYLES or (cfg.uiStyleIdx or 1) < 1 then cfg.uiStyleIdx = 1 end
+local styleNames = {}
+for i, t in ipairs(FHK.UI_STYLES) do styleNames[i] = t.name end
+FHK.themedDropdown(cTheme, "Style", styleNames, function() return cfg.uiStyleIdx or 1 end, function(i)
+cfg.uiStyleIdx = i
 pcall(saveCfg)
-FHK.applyStyle(cfg.uiStyleIdx)
-b.Text = "Style: " .. FHK.UI_STYLES[cfg.uiStyleIdx].name
+FHK.applyStyle(i)
 end)
 if (cfg.uiStyleIdx or 1) > 1 then FHK.applyStyle(cfg.uiStyleIdx) end
 local cPanel = card(pSet, "Panel")
