@@ -1,5 +1,5 @@
 local FHK = {}
-FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/Sirrfrosty/refs/heads/main/Frosthop%20v2.lua"
+FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Load"
 FHK.UI_NAME = "FrostHop"
 FHK.VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
@@ -5314,7 +5314,7 @@ return did
 end
 -- from BubbleHop (Logic.pickLoot), nearest-first with stickiness; used only for tokens ranked 21+
 FHK.Logic = { LOOT_CLUSTER = 4, LOOT_SWEEP = 0.1, LOOT_SWITCH = 1.3, LOOT_MODE = "nearest", LOOT_TOP_RANK = 20 }
-function FHK.FHK.Logic.pickLoot(tokens, origin, speed, keep)
+function FHK.Logic.pickLoot(tokens, origin, speed, keep)
 	local cell, grid = FHK.Logic.LOOT_CLUSTER, {}
 	local function cellKey(x, z)
 		return (x + 4096) * 8192 + (z + 4096)
