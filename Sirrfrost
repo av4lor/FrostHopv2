@@ -80,6 +80,7 @@ spSupreme = true,
 hopBosses = false,
 hopTunnel = true,
 hopKing = true,
+hopCrab = true,
 bossWait = 15,
 hopMondo = false,
 mondoWait = 20,
@@ -158,6 +159,7 @@ sprinklerName = "Sprinkler Builder",
 gatherWait = 8,
 killKing = false,
 killTunnel = false,
+killCrab = false,
 babyLove = true,
 babyLoveId = "1472256444",
 autoPlanters = false,
@@ -628,6 +630,7 @@ end
 BOSS.LIST = {
 { key = "tunnel", cfgKey = "hopTunnel", label = "Tunnel Bear", words = { "tunnel bear" }, spawnWords = { "tunnel bear" }, looseWords = { "tunnel" } },
 { key = "king", cfgKey = "hopKing", label = "King Beetle", words = { "king beetle" }, spawnWords = { "king beetle" } },
+{ key = "crab", cfgKey = "hopCrab", label = "Coconut Crab", words = { "coconut crab" }, spawnWords = { "coconut crab" } },
 }
 local spCache, spAt, spFallbackAt = {}, {}, {}
 local function squash(s) return (string.gsub(string.lower(tostring(s)), "[%s_%-]", "")) end
@@ -4944,10 +4947,10 @@ end
 end
 if below then return nil end
 
-for _, key in ipairs({ "tunnel", "king" }) do
+for _, key in ipairs({ "tunnel", "king", "crab" }) do
 for _, b in ipairs(BOSS.LIST) do
 if b.key == key then
-local want = (key == "tunnel" and cfg.killTunnel) or (key == "king" and cfg.killKing)
+local want = (key == "tunnel" and cfg.killTunnel) or (key == "king" and cfg.killKing) or (key == "crab" and cfg.killCrab)
 if want then
 local m = BOSS.alive(b)
 if m and rootOf(m) and not monsterDead(m) and BOSS.mine(b, m) then return { m = m, kind = "boss", label = b.label } end
@@ -5480,6 +5483,7 @@ FHK.ALT_ITEMS = {
 { key = "hopBosses", label = "Hop bosses" },
 { key = "killKing", label = "Kill King Beetle" },
 { key = "killTunnel", label = "Kill Tunnel Bear" },
+{ key = "killCrab", label = "Kill Coconut Crab" },
 { key = "convertHoney", label = "Convert honey" },
 }
 FHK.ALT_KEYS = {}
@@ -5563,6 +5567,127 @@ setAct("Attacking " .. label, "holding between " .. want .. " and " .. waitAt ..
 end
 task.wait(0.2)
 end
+-- ===== Coconut Crab (ported from BubbleHop's walking method) =====
+-- stay inside Coconut Field, keep clear of the crab and the lanes its coconuts fall in, pick up tokens while it fights
+function F.crabField()
+local fz = workspace:FindFirstChild("FlowerZones")
+local z = fz and fz:FindFirstChild("Coconut Field")
+if z and z:IsA("BasePart") then return z end
+return nil
+end
+function F.crabBegin()
+local st = { disks = {}, coconuts = 0, field = F.crabField() }
+local particles = workspace:FindFirstChild("Particles")
+if particles then
+st.conn = particles.ChildAdded:Connect(function(child)
+if child.Name == "WarningDisk" and child:IsA("BasePart") and child.Size.X > 38 then
+st.disks[child] = true
+st.coconuts = st.coconuts + 1
+end
+end)
+end
+return st
+end
+function F.crabEnd(st)
+if st and st.conn then pcall(function() st.conn:Disconnect() end) st.conn = nil end
+end
+function F.crabAvoid(st, center)
+local avoid = { { p = center, r = 50 } }
+for step = 1, 5 do
+avoid[#avoid + 1] = { p = center + Vector3.new(30 * step, 0, 0), r = 30 }
+avoid[#avoid + 1] = { p = center - Vector3.new(30 * step, 0, 0), r = 30 }
+end
+if st.coconuts == 0 or st.coconuts >= 8 then
+st.coconuts = 0
+for step = 1, 4 do
+avoid[#avoid + 1] = { p = center + Vector3.new(0, 0, 40 * step), r = 40 }
+avoid[#avoid + 1] = { p = center - Vector3.new(0, 0, 40 * step), r = 40 }
+end
+end
+for disk in pairs(st.disks) do
+if disk.Parent then
+avoid[#avoid + 1] = { p = disk.Position, r = disk.Size.X / 2 + 3 }
+else
+st.disks[disk] = nil
+end
+end
+return avoid
+end
+function F.crabHit(avoid, pos, extra)
+for _, a in ipairs(avoid) do
+if flat(pos, a.p) < a.r + (extra or 0) then return true end
+end
+return false
+end
+-- one step of the fight: returns true when it did something
+function F.crabStep(m, st)
+local _, hrp, hum = parts()
+local r = rootOf(m)
+if not (hrp and r) then return false end
+local field = st.field
+if not (field and field.Parent) then
+F.kiteAway(m, "Coconut Crab", F.KING_MIN, F.KING_WAIT, "circle")
+return true
+end
+local center = r.Position
+local avoid = F.crabAvoid(st, center)
+local here = hrp.Position
+if zoneAt(here) ~= field then
+setAct("Attacking Coconut Crab", "walking back into Coconut Field")
+goTo(F.inZone(field, here, here.Y, 10), 4, function() return monsterDead(m) end)
+return true
+end
+if F.crabHit(avoid, here, 0) then
+local best, bd
+local hx, hz = math.max(field.Size.X / 2 - 8, 1), math.max(field.Size.Z / 2 - 8, 1)
+for i = 0, 10 do
+for j = 0, 10 do
+local w = field.CFrame:PointToWorldSpace(Vector3.new(-hx + hx * 2 * i / 10, field.Size.Y / 2 + 3, -hz + hz * 2 * j / 10))
+if not F.crabHit(avoid, w, 4) then
+local d = flat(w, here)
+if not bd or d < bd then best, bd = w, d end
+end
+end
+end
+if not best then
+local far = -1
+for i = 0, 10 do
+for j = 0, 10 do
+local w = field.CFrame:PointToWorldSpace(Vector3.new(-hx + hx * 2 * i / 10, field.Size.Y / 2 + 3, -hz + hz * 2 * j / 10))
+local d = flat(w, center)
+if d > far then best, far = w, d end
+end
+end
+end
+setAct("Attacking Coconut Crab", "moving out of the crab's reach")
+if hum and best then hum:MoveTo(Vector3.new(best.X, here.Y, best.Z)) end
+task.wait(0.15)
+return true
+end
+if cfg.farmTokens then
+local bestT, bdT
+for _, tk in ipairs(tokensNear(field.Position, math.max(field.Size.X, field.Size.Z) / 2 + 10, true, 50)) do
+if zoneAt(tk.pos) == field and not F.crabHit(avoid, tk.pos, 3) then
+local d = (tk.pos - here).Magnitude
+if not bestT or d < bdT then bestT, bdT = tk, d end
+end
+end
+if bestT then
+setAct("Attacking Coconut Crab", "picking up tokens in Coconut Field")
+collect(bestT, function()
+if monsterDead(m) then return true end
+local _, h2 = parts()
+local r2 = rootOf(m)
+return h2 ~= nil and r2 ~= nil and F.crabHit(F.crabAvoid(st, r2.Position), h2.Position, 0)
+end)
+return true
+end
+end
+setAct("Attacking Coconut Crab", "holding a safe spot in Coconut Field")
+if hum then hum:MoveTo(here) end
+return false
+end
+
 local function kingKite(m)
 while on() and not monsterDead(m) do
 if os.clock() - (F.preAt or 0) > 0.5 then
@@ -5676,12 +5801,13 @@ end
 local function combat(t)
 local m = t.m
 local isTunnel = t.label == "Tunnel Bear"
+local isCrab = t.label == "Coconut Crab"
 
 local isVic, isWindy = t.kind == "vic", t.kind == "windy"
 local giftedVic = isVic and string.find(m.Name, "Gifted", 1, true) ~= nil
 local windyHigh = isWindy and (FHK.levelInfo(m)) >= 7
 local noAbility = isVic or isWindy or isTunnel
-local dmgAllowed = not isTunnel and not isVic and not isWindy
+local dmgAllowed = not isTunnel and not isVic and not isWindy and not isCrab
 local root = rootOf(m)
 if not root then F.lock = nil return end
 F.lock = t
@@ -5704,7 +5830,7 @@ kingKite(m)
 if not monsterDead(m) then F.lock = nil return end
 end
 
-if not isTunnel and not isKing then
+if not isTunnel and not isKing and not isCrab then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
@@ -5718,10 +5844,11 @@ while on() and not monsterDead(m) and os.clock() - tw < 3 do
 setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
-elseif not isKing then
+elseif not isKing and not isCrab then
 plat = makePlatform(m, 0, false)
 end
-if not plat and not isTunnel then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
+local crabSt = isCrab and F.crabBegin() or nil
+if not plat and not isTunnel and not isCrab then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
@@ -5738,6 +5865,7 @@ if isTunnel and r then
 F.tunnelKite(m)
 did = true
 end
+if isCrab and r and crabSt and F.crabStep(m, crabSt) then did = true end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
 lastHpAt = os.clock()
@@ -5752,7 +5880,7 @@ lastFracAt = os.clock()
 local fr = monsterHPFrac(m)
 if fr then lastFrac = fr end
 end
-if not isTunnel and r and not monsterDead(m) and F.babyGrab(r.Position, function() return monsterDead(m) end, plat) then did = true end
+if not isTunnel and not isCrab and r and not monsterDead(m) and F.babyGrab(r.Position, function() return monsterDead(m) end, plat) then did = true end
 if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(r.Position, 45, true, 50)) do
@@ -5770,7 +5898,7 @@ F.excursion = false
 end
 end
 
-if cfg.farmTokens and r and not isTunnel then
+if cfg.farmTokens and r and not isTunnel and not isCrab then
 local best, bd = nil, 1e9
 
 
@@ -5791,12 +5919,13 @@ collect(best, function() return monsterDead(m) end)
 F.excursion = false
 end
 end
-if not plat and not isTunnel and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
+if not plat and not isTunnel and not isCrab and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
 goTo(groundBelow(r.Position), 10, function() return monsterDead(m) end, nil, travel)
 did = true
 end
 if not did then task.wait(0.15) end
 end
+F.crabEnd(crabSt)
 local _, hrpNow = parts()
 if isTunnel and not monsterDead(m) and not hrpNow then F.tunnelDeathAt = os.clock() F.tb, F.tunnelStart = nil, nil end
 if isTunnel and on() then F.tunnelMove(F.TB_SPOT) end
@@ -5832,7 +5961,13 @@ if F.popup and cfg.popups then pcall(F.popup, t.label .. " killed") end
 end
 if cfg.farmTokens then
 F.fastRewards = isTunnel
-lootAround(groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind), false, true)
+local lootAt, lootSecs = groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind)
+if isCrab then
+local cf = F.crabField()
+if cf then lootAt = Vector3.new(cf.Position.X, cf.Position.Y + cf.Size.Y / 2 + 3, cf.Position.Z) end
+lootSecs = math.max(lootSecs, 40)
+end
+lootAround(lootAt, lootSecs, false, true)
 F.fastRewards = false
 end
 end
@@ -6490,6 +6625,81 @@ return true
 end
 
 
+function F.crabPhase()
+if not cfg.killCrab then return false end
+local b
+for _, x in ipairs(BOSS.LIST) do if x.key == "crab" then b = x end end
+if not b or BOSS.alive(b) then F.crabStart, F.cb = nil, nil F.attempt.crab = os.clock() return false end
+if F.crabQuiet and os.clock() < F.crabQuiet then return false end
+local _, state = BOSS.timer(b)
+if state == "cooldown" then F.crabStart, F.cb = nil, nil return false end
+local _, hrp = parts()
+if not hrp then return false end
+local field = F.crabField()
+local sp = BOSS.spawner(b)
+local epos = (field and field.Position) or (sp and F.pivotOf(sp))
+if not epos then F.crabNote = "no Coconut Field or Coconut Crab spawner in this server" return false end
+F.mode = "Bosses"
+F.crabStart = F.crabStart or os.clock()
+local gw = tonumber(cfg.gatherWait) or 8
+if os.clock() - F.crabStart > 100 + gw + (cfg.babyLove and 60 or 0) then
+F.crabStart, F.crabQuiet, F.cb = nil, os.clock() + 120, nil
+F.attempt.crab = os.clock()
+return false
+end
+BOSS.arm(b)
+local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
+local cb = F.cb
+if not cb then cb = { at = os.clock(), babyTries = 0 } F.cb = cb end
+-- Baby Love from the Pepper Patch first
+if cfg.babyLove and not cb.baby and cb.babyTries < 8 and os.clock() - cb.at < 60 then
+local pep = F.fieldPos("pepper")
+if pep then
+if flat(hrp.Position, pep) > 30 then
+setAct("Coconut Crab", "going to the Pepper Patch for Baby Love")
+goTo(pep, 6, appeared)
+return true
+end
+F.babyOK = true
+local okB, found, got = pcall(function()
+for _, tk in ipairs(tokensNear(pep, 80, false, 80)) do
+if tk.kind == "babylove" then
+setAct("Coconut Crab", "collecting Baby Love")
+return true, collect(tk, appeared)
+end
+end
+return false, false
+end)
+F.babyOK = false
+if okB and found then
+cb.babyTries = cb.babyTries + 1
+if got then cb.baby = true end
+return true
+end
+setAct("Coconut Crab", string.format("waiting for Baby Love (%ds left)", math.max(0, math.ceil(60 - (os.clock() - cb.at)))))
+task.wait(0.3)
+return true
+end
+end
+-- then Coconut Field: let the bees gather and wait for the crab to spawn
+local top = field and Vector3.new(epos.X, epos.Y + field.Size.Y / 2 + 3, epos.Z) or epos
+if (field and zoneAt(hrp.Position) ~= field) or (not field and flat(hrp.Position, epos) > 20) then
+setAct("Coconut Crab", "going to Coconut Field")
+goTo(top, 6, appeared)
+return true
+end
+cb.gat = cb.gat or os.clock()
+local left = gw - (os.clock() - cb.gat)
+if left > 0 and not F.beesReady() then
+setAct("Coconut Crab", string.format("bees gathering in Coconut Field (%ds)", math.ceil(left)))
+task.wait(0.15)
+return true
+end
+setAct("Coconut Crab", "in Coconut Field, waiting for it to spawn")
+task.wait(0.3)
+return true
+end
+
 function F.kingPhase()
 if not cfg.killKing then return false end
 local b
@@ -7048,6 +7258,7 @@ if sproutPhase() then return end
 local t = findTargetCached()
 if t and not (F.tunnelDeathAt and t.label == "Tunnel Bear") then combat(t) return end
 if F.kingStart and F.kingPhase() then return end
+if F.crabStart and F.crabPhase() then return end
 if F.sproutFirst() then return end
 if F.rarePhase() then return end
 if F.othersPhase() then return end
@@ -7055,6 +7266,7 @@ do
 local ph = {
 { "tunnel", tunnelPhase, F.tunnelStart, 1 },
 { "king", F.kingPhase, F.kingStart, 2 },
+{ "crab", F.crabPhase, F.crabStart, 3 },
 }
 table.sort(ph, function(a, b2)
 local ai, bi = a[3] ~= nil, b2[3] ~= nil
@@ -7479,7 +7691,7 @@ sub = statusText
 end
 do
 local short = tostring(sub)
-short = short:gsub("Attacking ", "Hit "):gsub("Tunnel Bear", "Tunnel"):gsub("King Beetle", "King"):gsub("Mondo Chick", "Mondo")
+short = short:gsub("Attacking ", "Hit "):gsub("Tunnel Bear", "Tunnel"):gsub("King Beetle", "King"):gsub("Coconut Crab", "Crab"):gsub("Mondo Chick", "Mondo")
 short = short:gsub("waiting for it to appear", "waiting for it")
 sqSub.Text = short
 end
@@ -7889,7 +8101,7 @@ if img.Parent and (not ICON_IMG[iconKey] or not img.IsLoaded) then
 img:Destroy()
 t.img = nil
 t.parts = drawIcon(b, iconKey, t.on and C.acc or C.dim)
-local dIc = b:FindFirstChild("DrawnIcon") if dIc and FHK.tabBottom then dIc.Position = UDim2.new(0.5, 0, 0, 17) end
+local dIc = b:FindFirstChild("DrawnIcon") if dIc and FHK.tabBottom then dIc.Position = UDim2.new(0.5, 0, 0, FHK.tabIconY or 17) end
 end
 end)
 t.label = U.lbl(b, { Position = UDim2.new(0, 40, 0, 0), Size = UDim2.new(1, -44, 1, 0), Text = name, TextSize = 14, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, ZIndex = 4 })
@@ -8783,6 +8995,7 @@ local cBossSet = card(pBoss)
 addToggle(cBossSet, "Enable Mondo hop", "hopMondo")
 addToggle(cBossSet, "Auto kill King Beetle", "killKing")
 addToggle(cBossSet, "Auto kill Tunnel Bear", "killTunnel")
+addToggle(cBossSet, "Auto kill Coconut Crab", "killCrab")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addToggle(cBossSet, "Baby Love token", "babyLove")
 addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
@@ -8796,9 +9009,10 @@ end)
 end)
 btb.Size = UDim2.new(1, 0, 0, 32)
 local cBoss2 = card(pBoss)
-addToggle(cBoss2, "Hop for Tunnel / King", "hopBosses")
+addToggle(cBoss2, "Hop for Tunnel / King / Crab", "hopBosses")
 addToggle(cBoss2, "Tunnel Bear", "hopTunnel")
 addToggle(cBoss2, "King Beetle", "hopKing")
+addToggle(cBoss2, "Coconut Crab", "hopCrab")
 local boss2Result = addNote(cBoss2, "Press the button to see what timer each boss shows.", 80)
 local b2tb = addButton(cBoss2, "Test boss timers", function()
 boss2Result.Text = BOSS.report()
@@ -9515,25 +9729,53 @@ FHK.rbTimes = { 0, 0.28, 0.5, 0.74, 1 }
 function FHK.prismSeq(hexes, times, trans)
 local ck, nk = {}, {}
 for i, t in ipairs(times) do
-ck[#ck + 1] = ColorSequenceKeypoint.new(t, Color3.fromHex(hexes[(i - 1) % #hexes + 1]))
+local hv = hexes[(i - 1) % #hexes + 1]
+ck[#ck + 1] = ColorSequenceKeypoint.new(t, type(hv) == "string" and Color3.fromHex(hv) or hv)
 nk[#nk + 1] = NumberSequenceKeypoint.new(t, trans and trans[i] or 0)
+end
+return ColorSequence.new(ck), NumberSequence.new(nk)
+end
+function FHK.lineStops(lines)
+local s = { { 0, "#000000", 1 } }
+for _, L in ipairs(lines) do
+s[#s + 1] = { L[1], L[2], L[3] }
+s[#s + 1] = { L[1] + 0.003, L[2], L[3] }
+s[#s + 1] = { L[1] + 0.006, L[2], 1 }
+end
+s[#s + 1] = { 1, "#000000", 1 }
+return s
+end
+function FHK.stopSeq(stops)
+local ck, nk, last = {}, {}, -1
+for _, s in ipairs(stops) do
+local t = s[1]
+if t <= last then t = last + 0.0005 end
+last = t
+ck[#ck + 1] = ColorSequenceKeypoint.new(t, type(s[2]) == "string" and Color3.fromHex(s[2]) or s[2])
+nk[#nk + 1] = NumberSequenceKeypoint.new(t, s[3] or 0)
 end
 return ColorSequence.new(ck), NumberSequence.new(nk)
 end
 FHK.PRISM_LOOK = {
 Prismhop = {
 bg = { hex = { "#24124F", "#0C0A22", "#141A44", "#2A0F45" }, t = { 0, 0.35, 0.7, 1 } },
-streak = { hex = { "#FF6FB5", "#6FD8FF", "#FFE27A", "#A48BFF", "#8DFFB0" },
-t = { 0, 0.12, 0.2, 0.34, 0.46, 0.58, 0.7, 0.82, 0.92, 1 },
-a = { 1, 0.86, 1, 1, 0.9, 1, 1, 0.84, 1, 1 } },
+layers = {
+{ rot = 72, stops = FHK.lineStops({ { 0.06, "#FF6FB5", 0.7 }, { 0.24, "#6FD8FF", 0.75 }, { 0.42, "#FFE27A", 0.7 }, { 0.61, "#A48BFF", 0.75 }, { 0.8, "#8DFFB0", 0.7 } }) },
+{ rot = 64, stops = FHK.lineStops({ { 0.14, "#6FD8FF", 0.8 }, { 0.33, "#FF6FB5", 0.8 }, { 0.52, "#A48BFF", 0.8 }, { 0.9, "#FFE27A", 0.8 } }) },
+},
 rot = 60, cardT = 0.35,
 },
 Prismatichop = {
 bg = { hex = { "#1B0B3A", "#0A0716", "#062A33", "#2A0B2E" }, t = { 0, 0.4, 0.75, 1 } },
-streak = { hex = { "#FF5FD2", "#6DF7FF", "#FFD56B" },
-t = { 0, 0.2, 0.28, 0.5, 0.62, 0.8, 0.9, 1 },
-a = { 1, 0.8, 1, 0.88, 1, 0.84, 1, 1 } },
-rot = 130, cardT = 0.3,
+layers = {
+{ rot = 35, stops = {
+{ 0, "#000000", 1 }, { 0.3, "#000000", 1 }, { 0.3005, "#0C3A46", 0.4 }, { 0.52, "#0C3A46", 0.4 }, { 0.5205, "#000000", 1 },
+{ 0.66, "#000000", 1 }, { 0.6605, "#7A1F6B", 0.45 }, { 0.72, "#7A1F6B", 0.45 }, { 0.7205, "#000000", 1 },
+{ 0.8, "#000000", 1 }, { 0.8005, "#FFD56B", 0.7 }, { 0.8015, "#FFD56B", 0.7 }, { 0.802, "#000000", 1 }, { 1, "#000000", 1 },
+} },
+{ rot = 120, stops = FHK.lineStops({ { 0.2, "#6DF7FF", 0.8 }, { 0.7, "#FF5FD2", 0.8 } }) },
+},
+rot = 130, cardT = 0.3, knobRot = 45,
 },
 }
 -- keeps rainbow accent elements in sync with their state (filled = accent colour when active)
@@ -9547,6 +9789,7 @@ if o.BackgroundColor3 == C.acc then o.BackgroundColor3 = W o:SetAttribute("fhRbW
 local act = o.BackgroundColor3 == W
 h.grad.Enabled = act
 for _, g in ipairs(h.orig) do g.Enabled = not act end
+if h.knob then h.knob.BackgroundColor3 = act and W or C.dim end
 else
 local act = o.Transparency < 0.5
 h.grad.Enabled = act
@@ -9577,8 +9820,203 @@ TextColor3 = FHK.rbWhite, ZIndex = box.ZIndex + 2,
 new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = rb }, gem)
 end
 end
+-- every other theme gets a generated background (4 families) and an accent gradient from its own palette
+function FHK.genLook(name)
+if name == "FrostHop" or name == "Dothop" then return nil end
+local t, idx
+for k, th in ipairs(FHK.THEMES) do if th.name == name then t, idx = th, k end end
+if not (t and t.bg) then return nil end
+local bg = Color3.fromHex(t.bg)
+local acc = Color3.fromHex(t.acc)
+local hi = Color3.fromHex(t.hi)
+local dark = bg:Lerp(Color3.new(0, 0, 0), 0.4)
+local tint = bg:Lerp(acc, 0.16)
+local fam = idx % 4
+local layers
+if fam == 0 then
+layers = {
+{ rot = 72, stops = FHK.lineStops({ { 0.08, acc, 0.7 }, { 0.36, hi, 0.8 }, { 0.62, acc, 0.7 }, { 0.86, hi, 0.8 } }) },
+{ rot = 64, stops = FHK.lineStops({ { 0.2, hi, 0.85 }, { 0.5, acc, 0.85 }, { 0.78, hi, 0.85 } }) },
+}
+elseif fam == 1 then
+layers = {
+{ rot = 35, stops = {
+{ 0, bg, 1 }, { 0.3, bg, 1 }, { 0.3005, acc, 0.6 }, { 0.5, acc, 0.6 }, { 0.5005, bg, 1 },
+{ 0.7, bg, 1 }, { 0.7005, hi, 0.75 }, { 0.72, hi, 0.75 }, { 0.7205, bg, 1 }, { 1, bg, 1 },
+} },
+}
+elseif fam == 2 then
+layers = {
+{ rot = 45, stops = { { 0, acc, 1 }, { 0.5, acc, 0.8 }, { 1, acc, 1 } } },
+{ rot = 135, stops = { { 0, hi, 1 }, { 0.45, hi, 0.9 }, { 0.6, hi, 1 }, { 1, hi, 1 } } },
+}
+else
+layers = {
+{ rot = 90, stops = FHK.lineStops({ { 0.1, acc, 0.8 }, { 0.3, hi, 0.85 }, { 0.5, acc, 0.8 }, { 0.7, hi, 0.85 }, { 0.9, acc, 0.8 } }) },
+}
+end
+return {
+bg = { hex = { dark, bg, tint, dark }, t = { 0, 0.4, 0.75, 1 } },
+layers = layers,
+rot = 60 + (idx % 3) * 30,
+cardT = 0.3,
+accent = ColorSequence.new({ ColorSequenceKeypoint.new(0, acc), ColorSequenceKeypoint.new(1, hi) }),
+}
+end
+-- drawn logo for themes without a bespoke one: accent tile with a dark symbol (no font glyphs, so nothing renders as a box)
+function FHK.buildSymbolLogo(box, name)
+local idx, t = 1, nil
+for k, th in ipairs(FHK.THEMES) do if th.name == name then idx, t = k, th end end
+if not (t and t.bg) then return end
+local bg = Color3.fromHex(t.bg)
+local acc = Color3.fromHex(t.acc)
+local hi = Color3.fromHex(t.hi)
+local ink = bg:Lerp(Color3.new(0, 0, 0), 0.25)
+local white = FHK.rbWhite
+box.BackgroundColor3 = white
+box:SetAttribute("fhPrismBox", true)
+new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, acc), ColorSequenceKeypoint.new(1, hi) }) }, box)
+local root = new("Frame", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = box.ZIndex + 2 }, box)
+local z = box.ZIndex + 3
+local function piece(x, y, w, h, rot, col, round)
+local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(w, h), Rotation = rot, BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = z }, root)
+U.round(f, round and UDim.new(0.5, 0) or UDim.new(0, 2))
+end
+local function ring(x, y, d, th, col)
+local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(d, d), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z }, root)
+U.round(f, UDim.new(0.5, 0))
+new("UIStroke", { Color = col, Thickness = th, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
+end
+local kind = idx % 6
+if kind == 0 then
+ring(0.5, 0.5, 0.6, 2.5, ink) piece(0.5, 0.5, 0.22, 0.22, 0, ink, true)
+elseif kind == 1 then
+piece(0.5, 0.5, 0.44, 0.44, 45, ink, false) piece(0.5, 0.5, 0.2, 0.2, 45, white, false)
+elseif kind == 2 then
+piece(0.32, 0.6, 0.12, 0.44, 0, ink, true) piece(0.5, 0.42, 0.12, 0.64, 0, ink, true) piece(0.68, 0.55, 0.12, 0.5, 0, ink, true)
+elseif kind == 3 then
+piece(0.5, 0.5, 0.66, 0.11, 0, ink, true) piece(0.5, 0.5, 0.66, 0.11, 60, ink, true) piece(0.5, 0.5, 0.66, 0.11, 120, ink, true)
+elseif kind == 4 then
+piece(0.4, 0.56, 0.14, 0.56, -30, ink, true) piece(0.6, 0.56, 0.14, 0.56, 30, ink, true)
+else
+ring(0.5, 0.5, 0.7, 2, ink) ring(0.5, 0.5, 0.46, 2, ink) piece(0.5, 0.5, 0.2, 0.2, 0, ink, true)
+end
+end
+function FHK.logoPal(name)
+local idx, t = 1, nil
+for k, th in ipairs(FHK.THEMES) do if th.name == name then idx, t = k, th end end
+if not (t and t.bg) then return nil end
+local bg, acc, hi = Color3.fromHex(t.bg), Color3.fromHex(t.acc), Color3.fromHex(t.hi)
+return { idx = idx, acc = acc, hi = hi, ink = bg:Lerp(Color3.new(0, 0, 0), 0.3) }
+end
+FHK.MOTIFS = { "orbit", "gem", "equal", "asterisk", "stair", "nova" }
+-- animated logo: accent tile with a moving sheen, plus one of six animated motifs (opts.motif / opts.ink / opts.rainbow)
+function FHK.buildAnimLogo(box, name, opts)
+opts = opts or {}
+local P = FHK.logoPal(name)
+if not P then return end
+local motif = opts.motif or FHK.MOTIFS[(P.idx % #FHK.MOTIFS) + 1]
+local ink = opts.ink or P.ink
+local W = FHK.rbWhite
+local acc, hi = P.acc, P.hi
+box.BackgroundColor3 = W
+box:SetAttribute("fhPrismBox", true)
+local tile = ColorSequence.new({ ColorSequenceKeypoint.new(0, acc), ColorSequenceKeypoint.new(1, hi) })
+if opts.rainbow then tile = FHK.prismSeq(FHK.rbColors, FHK.rbTimes) end
+new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = tile }, box)
+local bc = box:FindFirstChildOfClass("UICorner")
+local cr = bc and bc.CornerRadius or UDim.new(0.3, 0)
+local root = new("Frame", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = box.ZIndex + 2 }, box)
+local z = box.ZIndex + 3
+local function loop(o, props, secs, style, dir)
+TweenService:Create(o, TweenInfo.new(secs, style or Enum.EasingStyle.Sine, dir or Enum.EasingDirection.InOut, -1, false), props):Play()
+end
+local function yoyo(o, props, secs)
+TweenService:Create(o, TweenInfo.new(secs, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), props):Play()
+end
+local function piece(parent, x, y, w, h, rot, col, round, tr)
+local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(w, h), Rotation = rot or 0, BackgroundColor3 = col, BackgroundTransparency = tr or 0, BorderSizePixel = 0, ZIndex = z }, parent or root)
+U.round(f, round and UDim.new(0.5, 0) or UDim.new(0, 2))
+return f
+end
+local function ring(x, y, d, th, col)
+local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(d, d), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z }, root)
+U.round(f, UDim.new(0.5, 0))
+local st = new("UIStroke", { Color = col, Thickness = th, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
+return f, st
+end
+local function holder()
+return new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z }, root)
+end
+-- sheen that sweeps across the tile every few seconds
+local sheen = new("Frame", { Name = "Shine", BackgroundColor3 = W, Size = UDim2.new(1, 0, 1, 0), BorderSizePixel = 0, ZIndex = z + 8 }, root)
+U.round(sheen, cr)
+local sg = new("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 1), NumberSequenceKeypoint.new(0.5, 0.78), NumberSequenceKeypoint.new(0.6, 1), NumberSequenceKeypoint.new(1, 1) }) }, sheen)
+task.spawn(function()
+while root.Parent do
+sg.Offset = Vector2.new(-1, 0)
+TweenService:Create(sg, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Offset = Vector2.new(1, 0) }):Play()
+task.wait(4)
+end
+end)
+if motif == "orbit" then
+local _, st = ring(0.5, 0.5, 0.8, 3, W)
+local arc = new("UIGradient", { Rotation = 0, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.12, 0.3), NumberSequenceKeypoint.new(0.24, 1), NumberSequenceKeypoint.new(1, 1) }) }, st)
+loop(arc, { Rotation = 360 }, 3.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+local orb = holder()
+for i = 0, 3 do
+local a = math.rad(i * 90)
+piece(orb, 0.5 + math.cos(a) * 0.39, 0.5 + math.sin(a) * 0.39, 0.1, 0.1, 45, (i % 2 == 0) and W or hi, true)
+end
+loop(orb, { Rotation = -360 }, 6, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+local core = piece(root, 0.5, 0.5, 0.22, 0.22, 45, ink, false)
+yoyo(core, { Size = UDim2.fromScale(0.28, 0.28) }, 1.1)
+piece(root, 0.5, 0.5, 0.08, 0.08, 45, W, false)
+elseif motif == "gem" then
+local gem = piece(root, 0.5, 0.5, 0.5, 0.5, 45, ink, false)
+loop(gem, { Rotation = 405 }, 6, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+piece(gem, 0.3, 0.3, 0.36, 0.36, 45, W, false, 0.45)
+for i, p in ipairs({ { 0.14, 0.2 }, { 0.84, 0.3 }, { 0.78, 0.84 } }) do
+local s = piece(root, p[1], p[2], 0.09, 0.09, 45, W, false)
+yoyo(s, { BackgroundTransparency = 0.85 }, 0.7 + i * 0.25)
+end
+elseif motif == "equal" then
+for i, x in ipairs({ 0.28, 0.42, 0.58, 0.72 }) do
+local bar = piece(root, x, 0.52, 0.1, 0.34, 0, ink, true)
+yoyo(bar, { Size = UDim2.fromScale(0.1, 0.62) }, 0.45 + i * 0.12)
+end
+piece(root, 0.5, 0.86, 0.7, 0.05, 0, ink, true)
+elseif motif == "asterisk" then
+local a = holder()
+for k = 0, 2 do piece(a, 0.5, 0.5, 0.66, 0.1, k * 60, ink, true) end
+loop(a, { Rotation = 360 }, 5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+local b = holder()
+for k = 0, 2 do piece(b, 0.5, 0.5, 0.9, 0.035, k * 60 + 30, W, true, 0.2) end
+loop(b, { Rotation = -360 }, 8, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+local c = piece(root, 0.5, 0.5, 0.16, 0.16, 0, W, true)
+yoyo(c, { Size = UDim2.fromScale(0.24, 0.24) }, 0.8)
+elseif motif == "stair" then
+local g = holder()
+for i = 0, 5 do piece(g, 0.5, 0.2 + i * 0.12, 0.1 + i * 0.12, 0.085, 0, ink, false) end
+yoyo(g, { Position = UDim2.fromScale(0.5, 0.56) }, 1.4)
+local sp = piece(root, 0.5, 0.1, 0.07, 0.07, 45, W, false)
+yoyo(sp, { BackgroundTransparency = 0.8 }, 0.9)
+else
+for k = 0, 2 do
+local f, st = ring(0.5, 0.5, 0.3, 2, W)
+task.delay(k * 0.9, function()
+if not root.Parent then return end
+loop(f, { Size = UDim2.fromScale(1, 1) }, 2.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+loop(st, { Transparency = 1 }, 2.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+end)
+end
+local c = piece(root, 0.5, 0.5, 0.24, 0.24, 45, ink, false)
+yoyo(c, { Size = UDim2.fromScale(0.3, 0.3) }, 1.0)
+end
+return root
+end
 function FHK.applyRainbow(name)
-local look = FHK.PRISM_LOOK[name]
+local look = FHK.PRISM_LOOK[name] or FHK.genLook(name)
 local on = look ~= nil
 local W = FHK.rbWhite
 -- undo the previous prism look
@@ -9595,6 +10033,8 @@ local kind = d:GetAttribute("fhRbWhite")
 if kind == "bg" and d.BackgroundColor3 == W then d.BackgroundColor3 = C.acc
 elseif kind == "text" and d.TextColor3 == W then d.TextColor3 = C.text end
 if kind then d:SetAttribute("fhRbWhite", nil) end
+if d:GetAttribute("fhRbRot") then d.Rotation = 0 d:SetAttribute("fhRbRot", nil) end
+if d:GetAttribute("fhRbKnob") then local sw = d.Parent local on = sw and (sw.BackgroundColor3 == C.acc or sw.BackgroundColor3 == W) d.BackgroundColor3 = on and C.bg or C.dim d:SetAttribute("fhRbKnob", nil) end
 local t = d:GetAttribute("fhRbT")
 if t ~= nil then d.BackgroundTransparency = t d:SetAttribute("fhRbT", nil) end
 end
@@ -9610,9 +10050,11 @@ main.BackgroundTransparency = 1
 if snow then
 if not snow:FindFirstChildOfClass("UICorner") then U.round(snow, 20) end
 new("UIGradient", { Name = "FHRainbow", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, snow)
-local streak = new("Frame", { Name = "FHStreaks", BackgroundColor3 = W, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0 }, snow)
-local sc, sn = FHK.prismSeq(look.streak.hex, look.streak.t, look.streak.a)
-new("UIGradient", { Rotation = look.rot, Color = sc, Transparency = sn }, streak)
+for _, layer in ipairs(look.layers) do
+local f = new("Frame", { Name = "FHStreaks", BackgroundColor3 = W, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0 }, snow)
+local cs, ns = FHK.stopSeq(layer.stops)
+new("UIGradient", { Rotation = layer.rot, Color = cs, Transparency = ns }, f)
+end
 end
 elseif FHK.UI_NAME ~= "Dothop" then
 main.BackgroundTransparency = 0
@@ -9630,12 +10072,27 @@ end
 -- rainbow accents: buttons, toggles, slider fills, outlines, stat numbers
 FHK.rbHosts = {}
 if on then
-local rb = FHK.prismSeq(FHK.rbColors, FHK.rbTimes)
+local rb = look.accent or (FHK.prismSeq(FHK.rbColors, FHK.rbTimes))
 for _, d in ipairs(gui:GetDescendants()) do
 if d:IsA("GuiObject") and d.Name == "FHStatValue" then
 d:SetAttribute("fhRbWhite", "text")
 d.TextColor3 = W
 new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
+elseif d:IsA("TextButton") and d.Size.X.Offset == 46 and d.Size.Y.Offset == 24 then
+local orig = {}
+for _, g in ipairs(d:GetChildren()) do
+if g:IsA("UIGradient") then g:SetAttribute("fhRbOff", true) orig[#orig + 1] = g end
+end
+local g = new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
+local knob
+for _, c in ipairs(d:GetChildren()) do
+if c:IsA("Frame") and c.Size.X.Offset == 18 then knob = c end
+end
+if knob then
+knob:SetAttribute("fhRbKnob", true)
+if look.knobRot then knob.Rotation = look.knobRot knob:SetAttribute("fhRbRot", true) end
+end
+FHK.rbHosts[#FHK.rbHosts + 1] = { kind = "fill", obj = d, grad = g, orig = orig, knob = knob }
 elseif d:IsA("GuiObject") and d.BackgroundColor3 == C.acc and d.BackgroundTransparency < 1 then
 local orig = {}
 for _, g in ipairs(d:GetChildren()) do
@@ -9759,31 +10216,20 @@ end)
 return root
 end
 function FHK.applyLogo(name)
-local glyph = FHK.LOGO_GLYPH[name]
 for _, c in ipairs(gui:GetDescendants()) do
 if c.Name == "FrostHopCrystal" then
 local box = c.Parent
 local og = box:FindFirstChild("FHLogoGrad") if og then og:Destroy() end
 if box:GetAttribute("fhPrismBox") then box.BackgroundColor3 = C.sel box:SetAttribute("fhPrismBox", nil) end
-local lbl = box:FindFirstChild("ThemeLogo")
-if name == "FrostHop" or not glyph then
+local old = box:FindFirstChild("ThemeLogo") if old then old:Destroy() end
+if name == "FrostHop" then
 c.Visible = true
-if lbl then lbl:Destroy() end
 else
 c.Visible = false
-if name == "Dothop" then
-if lbl and not lbl:IsA("Frame") then lbl:Destroy() lbl = nil end
-if not lbl then FHK.buildDotLogo(box) end
-elseif name == "Prismhop" or name == "Prismatichop" then
-FHK.applyPrismLogo(box, name)
-else
-if lbl and lbl:IsA("Frame") then lbl:Destroy() lbl = nil end
-if not lbl then
-lbl = new("TextLabel", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Font = Enum.Font.GothamBold, TextScaled = true, ZIndex = box.ZIndex + 2 }, box)
-end
-lbl.Text = glyph
-lbl.TextColor3 = C.acc
-end
+if name == "Dothop" then FHK.buildDotLogo(box)
+elseif name == "Prismhop" then FHK.buildAnimLogo(box, name, { motif = "stair", rainbow = true, ink = Color3.fromHex("#0B0A1E") })
+elseif name == "Prismatichop" then FHK.buildAnimLogo(box, name, { motif = "gem", rainbow = true })
+else FHK.buildAnimLogo(box, name) end
 end
 end
 end
@@ -9921,7 +10367,7 @@ cfg.themeIdx = i
 pcall(saveCfg)
 FHK.applyTheme(i)
 local tn = FHK.THEMES[i].name
-if tn == "Prismhop" or tn == "Prismatichop" then
+do
 for si, s in ipairs(FHK.UI_STYLES) do if s.name == tn then cfg.uiStyleIdx = si pcall(saveCfg) FHK.applyStyle(si) end end
 FHK.restyleDropdowns()
 end
@@ -9970,8 +10416,8 @@ FHK.UI_STYLES = {
 { name = "Capsulehop", r = 18, round = true }, { name = "Gelhop", r = 16, round = true }, { name = "Lagoonhop", r = 14, round = true },
 { name = "Aurahop", r = 16, round = true }, { name = "Opalhop", r = 12, round = true },
 { name = "Dothop", r = 18, round = true, side = "left", sw = 150, m = 10, gap = 1.15 },
-{ name = "Dewhop", r = 14, round = true }, { name = "Prismhop", r = 14, round = true, bottom = true },
-{ name = "Prismatichop", r = 2, round = false, side = "right", sw = 164, m = 8, gap = 1.1, bottom = true },
+{ name = "Dewhop", r = 14, round = true }, { name = "Prismhop", r = 14, round = true, bar = "bottom", bh = 52 },
+{ name = "Prismatichop", r = 2, round = false, side = "right", sw = 164, m = 8, gap = 1.1, bar = "bottom", bh = 58 },
 }
 -- layout presets: side = which side the tab bar is on, sw = tab bar width, m = margin around the pages,
 -- gap = spacing multiplier between cards, hide = icon-only tab bar header. Styles without their own layout rotate through these.
@@ -9985,10 +10431,23 @@ FHK.UI_LAYOUTS = {
 { side = "left", sw = 136, m = 4, gap = 0.6 },
 { side = "right", sw = 170, m = 8, gap = 1.35 },
 }
+local SWS, BHS, GAPS = { 118, 128, 136, 150, 164, 176 }, { 44, 48, 52, 56, 60, 66 }, { 0.7, 0.8, 0.9, 1.05 }
 for i, st in ipairs(FHK.UI_STYLES) do
 local L = FHK.UI_LAYOUTS[((i - 1) % #FHK.UI_LAYOUTS) + 1]
+if i == 1 or st.side ~= nil or st.bar ~= nil then
 for k, v in pairs(L) do
 if st[k] == nil then st[k] = v end
+end
+else
+local idx0 = i - 2
+local kind, p, g = idx0 % 4, (idx0 // 4) % 6 + 1, (idx0 // 24) % 4 + 1
+if kind == 0 then st.side, st.sw = "left", SWS[p]
+elseif kind == 1 then st.side, st.sw = "right", SWS[p]
+elseif kind == 2 then st.bar, st.bh = "top", BHS[p]
+else st.bar, st.bh = "bottom", BHS[p] end
+st.gap = GAPS[g]
+st.m = 0
+st.hide = (idx0 % 7 == 3) or nil
 end
 end
 -- Roblox can apply corner radius and round/square shapes. Dashed borders, pattern backgrounds, angled corners,
@@ -10014,26 +10473,31 @@ end
 end
 end
 
-FHK.BAR_H = 52
-function FHK.styleTabs(bottom)
+function FHK.styleTabs(on, bh)
 local n = #(FHK.tabBtns or {})
+local iy, ly = 17, 30
+if on then iy, ly = math.floor(bh * 0.32), math.floor(bh * 0.6) end
+FHK.tabIconY = iy
 if n == 0 then return end
 for _, t in ipairs(FHK.tabBtns) do
 local b = t.btn
-b.Size = bottom and UDim2.new(1 / n, 0, 1, 0) or UDim2.new(1, 0, 0, 36)
+b.Size = on and UDim2.new(1 / n, 0, 1, 0) or UDim2.new(1, 0, 0, 36)
 local ic = t.img or b:FindFirstChild("DrawnIcon")
-if ic then ic.Position = bottom and UDim2.new(0.5, 0, 0, 17) or UDim2.new(0, 20, 0.5, 0) end
-t.label.Position = bottom and UDim2.new(0, 0, 0, 30) or UDim2.new(0, 40, 0, 0)
-t.label.Size = bottom and UDim2.new(1, 0, 0, 16) or UDim2.new(1, -44, 1, 0)
-t.label.TextXAlignment = bottom and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
-t.label.TextSize = bottom and 11 or 14
+if ic then ic.Position = on and UDim2.new(0.5, 0, 0, iy) or UDim2.new(0, 20, 0.5, 0) end
+t.label.Position = on and UDim2.new(0, 0, 0, ly) or UDim2.new(0, 40, 0, 0)
+t.label.Size = on and UDim2.new(1, 0, 0, 16) or UDim2.new(1, -44, 1, 0)
+t.label.TextXAlignment = on and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+t.label.TextSize = on and 11 or 14
 end
 end
--- bottom tab bar layout (Prismhop / Prismatichop styles): header on top with logo + name, all tabs in one row at the bottom
-function FHK.setBarMode(on, m)
+-- tab bar layouts: mode "top" (bar under the header) or "bottom" (bar at the bottom); nil = sidebar
+function FHK.setBarMode(mode, m, bh)
 local ui = FHK.ui
 if not (ui and ui.main and ui.main.Parent) then return end
-local HEAD, BAR = ui.HEAD, FHK.BAR_H
+local on = mode == "top" or mode == "bottom"
+local top = mode == "top"
+local HEAD = ui.HEAD
+bh = bh or 52
 local sb, hd, bd, sl = ui.sidebar, ui.header, ui.body, ui.sideList
 local function set(o, props) if o then for k, v in pairs(props) do o[k] = v end end end
 local function find(n) return sb:FindFirstChild(n) or hd:FindFirstChild(n) end
@@ -10043,17 +10507,17 @@ local ptitle, psub = hd:FindFirstChild("FHPageTitle"), hd:FindFirstChild("FHPage
 local dots = ui.main:FindFirstChild("FHDots")
 local lay, pad = sl:FindFirstChildOfClass("UIListLayout"), sl:FindFirstChildOfClass("UIPadding")
 FHK.tabBottom = on
-FHK.styleTabs(on)
+FHK.styleTabs(on, bh)
 for _, l in ipairs(FHK.sectionLbls or {}) do l.Visible = not on end
 if on then
-set(sb, { Size = UDim2.new(1, 0, 0, BAR), Position = UDim2.new(0, 0, 1, -BAR) })
+set(sb, { Size = UDim2.new(1, 0, 0, bh), Position = top and UDim2.new(0, 0, 0, HEAD) or UDim2.new(0, 0, 1, -bh) })
 set(fill, { Visible = false })
-set(edge, { Visible = true, Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, 1) })
+set(edge, { Visible = true, Position = top and UDim2.new(0, 0, 1, -1) or UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, 1) })
 set(sl, { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 1, 0), AutomaticCanvasSize = Enum.AutomaticSize.None, ScrollingEnabled = false })
 if lay then lay.FillDirection = Enum.FillDirection.Horizontal lay.Padding = UDim.new(0, 0) end
 if pad then pad.PaddingTop = UDim.new(0, 0) pad.PaddingBottom = UDim.new(0, 0) pad.PaddingLeft = UDim.new(0, 0) pad.PaddingRight = UDim.new(0, 0) end
 set(hd, { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, HEAD) })
-set(bd, { Position = UDim2.new(0, m, 0, HEAD), Size = UDim2.new(1, -2 * m, 1, -(HEAD + BAR + m)) })
+set(bd, { Position = UDim2.new(0, m, 0, top and (HEAD + bh) or HEAD), Size = UDim2.new(1, -2 * m, 1, -(HEAD + bh + m)) })
 if lg then lg.Parent = hd end
 if nm then nm.Parent = hd end
 if us then us.Parent = hd end
@@ -10083,9 +10547,9 @@ if not (ui and ui.main and ui.main.Parent) then return end
 local HEAD = ui.HEAD
 local sw = st.sw or ui.SIDE
 local m = st.m or 0
-local bottom = st.bottom == true
-local right = st.side == "right" and not bottom
-if not bottom then FHK.setBarMode(false) end
+local bar = st.bar
+local right = st.side == "right" and not bar
+if not bar then FHK.setBarMode(nil) end
 local function set(o, props)
 if o then for k, v in pairs(props) do o[k] = v end end
 end
@@ -10120,7 +10584,7 @@ end
 if base > 0 then d.Padding = UDim.new(d.Padding.Scale, math.floor(base * gap + 0.5)) end
 end
 end
-if bottom then FHK.setBarMode(true, m) end
+if bar then FHK.setBarMode(bar, m, st.bh or 52) end
 end
 function FHK.applyStyle(idx)
 local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
