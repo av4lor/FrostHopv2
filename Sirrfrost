@@ -146,6 +146,9 @@ rareMoonCharm = true, rareBlueberry = true, rareStrawberry = true, rarePineapple
 rareRoboPass = true, rareVoucher = true, rareSoftWax = true, rareHardWax = true, rareCausticWax = true, rareSwirledWax = true,
 sproutSprinklers = true,
 sproutSwing = true,
+whEnabled = false, whPings = false, whUrl = "", whUserId = "", whAvatar = "",
+whEvSprout = true, whEvVic = true, whEvWindy = true, whEvBoss = true, whEvMondo = true,
+whEvKill = true, whEvRare = true, whEvPlanter = true, whEvHop = false, whEvAlt = true, whEvReport = true,
 sprinklerCount = 1,
 sprinklerTier = 0,
 sprinklerName = "Sprinkler Builder",
@@ -170,6 +173,9 @@ planterCycle = 1,
 fieldCycle = 1,
 planterTimes = {},
 planterNA = {},
+skipDeterior = true,
+deterRecoverH = 24,
+fieldPlanted = {},
 plantV3 = false,
 session = { secs = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 },
 stats = { vics = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, altJoins = 0 },
@@ -323,6 +329,10 @@ local okJ, jd = pcall(function() return HttpService:JSONDecode(readfile(jp)) end
 if okJ and type(jd) == "table" then joined = jd end
 end
 local roomKey = string.lower((string.gsub(tostring(cfg.roomKey or ""), "[^%w]", "")))
+local seenNow = {}
+do local okS, sd = pcall(function() local sp = FHK.readPath(FHK.SEEN_FILE, FHK.OLD_SEEN_FILE) return sp and HttpService:JSONDecode(readfile(sp)) end)
+if okS and type(sd) == "table" then seenNow = sd end end
+local noRejoinSec = math.max(tonumber(cfg.seenMins) or 5, 5) * 60
 local now, best = os.time(), nil
 for _, fp in ipairs(files) do
 local p = string.gsub(tostring(fp), "\\", "/")
@@ -332,7 +342,8 @@ local okR, d = pcall(function() return HttpService:JSONDecode(readfile(fp)) end)
 if okR and type(d) == "table" then
 for _, f in pairs(d) do
 if type(f) == "table" and type(f.job) == "string" and type(f.ts) == "number" and tonumber(f.place) == BSS_PLACE
-and now - f.ts <= 90 and f.job ~= game.JobId and not (type(joined[f.job]) == "number" and now - joined[f.job] < 600)
+and now - f.ts <= 90 and f.job ~= game.JobId and not (type(joined[f.job]) == "number" and now - joined[f.job] < noRejoinSec)
+and not (type(seenNow[f.job]) == "number" and now - seenNow[f.job] < noRejoinSec and seenNow[f.job] >= f.ts)
 and (not earlyTried[f.job] or os.clock() - earlyTried[f.job] >= 6) then
 if not best or f.ts > best.ts then best = f end
 end
@@ -432,6 +443,7 @@ FHK.isSeen = function(id)
 local t = seen[id]
 return t ~= nil and (os.time() - t) < (math.max(tonumber(cfg.seenMins) or 5, 5) * 60)
 end
+FHK.seenAt = function(id) return seen[id] end
 FHK.markSeen(game.JobId)
 local statusText = "Stopped"
 FHK.statusLabels = {}
@@ -446,7 +458,9 @@ end
 statusText = t
 for _, l in ipairs(FHK.statusLabels) do l.Text = t end
 end
-FHK.sendHook = function() end
+FHK.WH = {}
+FHK.sendHook = function(t, d, c) if FHK.WH.onSend then FHK.WH.onSend(t, d, c) end end
+FHK.evt = function(k, a, b) if FHK.WH.onEvt then FHK.WH.onEvt(k, a, b) end end
 FHK.nearestField = function(pos)
 local fz = workspace:FindFirstChild("FlowerZones")
 if not fz then return "?" end
@@ -1930,7 +1944,8 @@ if s.id ~= game.JobId and s.p < s.m and not FHK.isSeen(s.id) then n = n + 1 end
 end
 return n >= 3
 end
-if not anyFresh(list) then
+if not anyFresh(list) and os.time() - (FHK.lastForce or 0) >= 20 then
+FHK.lastForce = os.time()
 FHK.forceFetch = true
 local okF, l2 = pcall(fetchShared)
 FHK.forceFetch = false
@@ -1953,7 +1968,21 @@ local pool = collect(lim, false)
 if #pool == 0 then pool = collect(99, false) end
 if #pool == 0 then return nil end
 
-for _, e in ipairs(pool) do e.k = e.s.p * 0.5 + e.r * 3 end
+-- ordering: max players 3 or less -> fewest players first (never full);
+-- max ping under 70 -> lowest ping first (never full); otherwise random among eligible servers
+local order
+if lim <= 3 then
+order = "players"
+elseif hard > 0 and hard < 70 then
+order = "ping"
+else
+order = "random"
+end
+for _, e in ipairs(pool) do
+if order == "players" then e.k = e.s.p + e.r * 0.5
+elseif order == "ping" then e.k = (e.s.g or 99999) + e.r * 0.5
+else e.k = e.r end
+end
 table.sort(pool, function(a, b) return a.k < b.k end)
 local N, rank = 1, 0
 if FHK.SLOT.info then N, rank = FHK.SLOT.info() end
@@ -1983,7 +2012,7 @@ end)
 end
 local RLY = {
 states = {}, pending = {}, handled = {}, mainJob = nil, mainTs = 0, myFind = nil, ALT_MAX = 6, WAIT_MAIN = 150,
-KIND = { sprout = "sprout", vic = "Vicious Bee", windy = "Windy Bee" },
+KIND = { sprout = "sprout", vic = "Vicious Bee", windy = "Windy Bee", boss = "Boss" },
 net = { ok = false, text = "Idle", lastOk = 0, via = "" }, kick = false,
 DEFAULT_URL = "https://ntfy.sh",
 dbg = { pub = "-", poll = "-", got = 0 },
@@ -2089,6 +2118,12 @@ local k = string.lower(RLY.cleanKey(cfg.roomKey))
 if #k >= 6 then return k end
 return RLY.autoRoom
 end
+-- first run on this account: make a random key once; later runs keep the saved one
+if not RLY.keyOk(cfg.myKey) then
+cfg.myKey = RLY.randomKey()
+cfg.roomKey = cfg.myKey
+saveCfg()
+end
 function RLY.base()
 local u = trim(cfg.relayUrl)
 if u == "" then u = trim(RLY.DEFAULT_URL) end
@@ -2169,6 +2204,12 @@ for k, v in pairs(RLY.joined) do if now - v >= 600 then RLY.joined[k] = nil end 
 if FHK.canFile then pcall(writefile, RLY.JOINED_FILE, HttpService:JSONEncode(RLY.joined)) end
 end
 
+RLY.KIND_RANK = { sprout = 4, vic = 3, windy = 2, boss = 1 }
+-- true while the main is fighting a boss in this server: only alt sprout finds may pull it away
+function RLY.bossHere()
+return RLY.F ~= nil and RLY.F.lock ~= nil and RLY.F.lock.kind == "boss"
+end
+local function rankOf(f) return RLY.KIND_RANK[f and f.kind] or 0 end
 function RLY.takeJob()
 local now, best = os.time(), nil
 for id, f in pairs(RLY.pending) do
@@ -2178,7 +2219,11 @@ elseif f.job == game.JobId then
 RLY.markJoined(f.job); RLY.pending[id] = nil
 elseif RLY.joinedHas(f.job) then
 RLY.pending[id] = nil
-elseif not best or f.ts > best.ts then
+elseif FHK.isSeen(f.job) and (FHK.seenAt(f.job) or 0) >= (f.ts or 0) then
+-- no-rejoin window: only rejoin if an alt found something there after we last left it
+elseif RLY.bossHere() and f.kind ~= "sprout" and f.kind ~= "vic" then
+-- boss server: ignore this find
+elseif not best or rankOf(f) > rankOf(best) or (rankOf(f) == rankOf(best) and f.ts > best.ts) then
 best = f
 end
 end
@@ -2187,10 +2232,52 @@ return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind, ts
 end
 
 
+-- re-read the alt finds from the local files (bypassing the 0.6s cache) and queue the ones we can join
+function RLY.refreshFinds()
+if not (cfg.roleMain and RLY.finds) then return end
+RLY.lcCache = nil
+pcall(RLY.lcRead)
+local sn = RLY.srvNow()
+if not sn then return end
+local now = os.time()
+for id, f in pairs(RLY.finds) do
+if type(f) == "table" and f.place == game.PlaceId and f.job ~= game.JobId
+and not RLY.joinedHas(f.job) and not RLY.pending[id] then
+local age = sn - (f.t or sn)
+if age <= RLY.FIND_TTL then
+RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind }
+end
+end
+end
+end
+
+-- right before a hop: refresh and check again, up to 3 times, one frame apart (no added wait)
+function RLY.quickCheck()
+if not (cfg.roleMain and RLY.finds) then return nil end
+for pass = 1, 3 do
+RLY.refreshFinds()
+local f = RLY.takeJob()
+if f then return f end
+task.wait()
+end
+return nil
+end
+
+-- boss fight: is there a sprout or Vicious Bee find to go to right now?
+function RLY.pullNow()
+if not cfg.roleMain then return false end
+RLY.refreshFinds()
+local f = RLY.takeJob()
+return f ~= nil and (f.kind == "sprout" or f.kind == "vic")
+end
+
 function RLY.better(f, s)
 if not f then return false end
+if RLY.bossHere() and f.kind ~= "sprout" and f.kind ~= "vic" then return false end
 if not s or not s.fromAlt then return true end
-return f.id ~= s.id and (f.ts or 0) > (s.ts or 0)
+if f.id == s.id then return false end
+if rankOf(f) ~= rankOf(s) then return rankOf(f) > rankOf(s) end
+return (f.ts or 0) > (s.ts or 0)
 end
 function RLY.hasFind()
 local now = os.time()
@@ -2264,6 +2351,7 @@ end
 local POLL_MAIN, POLL_ALT = 1, 90
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 RLY.members = S.members
+RLY.finds = S.finds
 local RFILE = FHK.FOLDER .. "/relay_" .. lp.UserId .. ".json"
 local RST = { hb = 0, poll = 0, day = 0, n = 0, sig = "", mainTs = 0, job = "", mem = {} }
 do
@@ -2769,6 +2857,7 @@ cfg.session.hops = cfg.session.hops + 1
 cfg.stats.hops = cfg.stats.hops + 1
 saveCfg()
 saveRewards()
+if FHK.evt then FHK.evt("hop") end
 task.spawn(function()
 while hopping do
 if FHK.saveBlockUntil > os.clock() then
@@ -2781,7 +2870,7 @@ end
 if not hopping then break end
 end
 if not skipPre and not (nextServer and nextServer.fromAlt) and not (cfg.roleMain and RLY.hasFind()) and RLY.F and RLY.F.beforeHop then pcall(RLY.F.beforeHop, function() return hopping and not shuttingDown and not (cfg.roleMain and RLY.hasFind()) end) end
-local s = cfg.roleMain and RLY.takeJob() or nil
+local s = cfg.roleMain and RLY.quickCheck() or nil
 if not s then
 s = nextServer
 nextServer = nil
@@ -3023,6 +3112,7 @@ local followed = cfg.followJob ~= "" and cfg.followJob == game.JobId and os.time
 if cfg.roleMain then pcall(RLY.markJoined, game.JobId) end
 if followed and cfg.roleMain then
 cfg.stats.altJoins = (tonumber(cfg.stats.altJoins) or 0) + 1
+if FHK.evt then FHK.evt("altjoin") end
 saveCfg()
 end
 if cfg.followJob ~= "" then cfg.followJob, cfg.followAt = "", 0 saveCfg() end
@@ -3058,6 +3148,7 @@ end
 if not alive() then return end
 if not (r.vic or r.windy or r.spr or r.mondo or r.boss) then
 setStatus("Nothing here, hopping")
+if cfg.roleMain then RLY.quickCheck() end
 hop()
 return
 end
@@ -3105,9 +3196,10 @@ FHK.sendHook("Sprout found", "A sprout is active in this server", 0x50C878)
 end
 if cfg.roleAlt and RLY.ready() then
 local tgt, tdet
-if r.vic then tgt, tdet = "vic", "Lvl " .. tostring(r.vic.lvl) .. " " .. tostring(r.vic.field or "")
+if r.spr then tgt, tdet = "sprout", r.spr
+elseif r.vic then tgt, tdet = "vic", "Lvl " .. tostring(r.vic.lvl) .. " " .. tostring(r.vic.field or "")
 elseif r.windy then tgt, tdet = "windy", "Lvl " .. tostring(r.windy.lvl) .. " " .. tostring(r.windy.field or "")
-elseif r.spr then tgt, tdet = "sprout", r.spr end
+elseif r.boss then tgt, tdet = "boss", tostring(type(r.boss) == "table" and r.boss.label or "Boss") end
 if tgt and not reported then
 reported, reportedAt = true, now
 RLY.report(tgt, tdet)
@@ -3242,6 +3334,7 @@ local function resetSession()
 cfg.session = { secs = 0, alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
 rewards.earned = {}
 rewards.srv = {}
+if FHK.WH.onReset then FHK.WH.onReset() end
 saveCfg()
 saveRewards(true)
 end
@@ -5297,6 +5390,11 @@ end
 task.wait(0.5)
 end
 end)
+-- true while loot is still being picked up; a boss pull waits until this is false
+function F.lootBusyNow()
+return F.inLoot == true or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0))
+or F.sprLooting == true or F.abilityLocked() and true or false
+end
 local function combat(t)
 local m = t.m
 local isTunnel = t.label == "Tunnel Bear"
@@ -5309,6 +5407,7 @@ local dmgAllowed = not isTunnel and not isVic and not isWindy
 local root = rootOf(m)
 if not root then F.lock = nil return end
 F.lock = t
+F.pullHop = nil
 F.mode = t.kind == "vic" and "Vichop" or (t.kind == "windy" and "Windy" or "Bosses")
 local started = os.clock()
 local lastHpAt, lastHpShow = 0, 0
@@ -5351,6 +5450,7 @@ if not hrp then break end
 
 if os.clock() - (F.preAt or 0) > 0.5 then
 F.preAt = os.clock()
+if t.kind == "boss" and not F.lootBusyNow() and RLY.pullNow() then F.pullHop = true break end
 if F.sproutUp() or (t.kind ~= "vic" and findTarget(t.kind == "windy" and 3 or 4)) then break end
 end
 local r = rootOf(m)
@@ -5425,6 +5525,12 @@ if isTunnel and on() then F.tunnelMove(F.TB_SPOT) end
 if isTunnel then setNoclip(false) end
 removePlatform()
 F.lock = nil
+if F.pullHop and not monsterDead(m) then
+F.pullHop = nil
+setAct("Boss fight left for an alt find", t.label)
+hop()
+return
+end
 
 local hh = m:FindFirstChildOfClass("Humanoid")
 local wasKilled = lastFrac == nil or lastFrac <= 0.2 or (hh ~= nil and hh.Health <= 0)
@@ -5437,6 +5543,7 @@ F.lockAbility(lootWaitFor(t.kind))
 if os.clock() - started > 2 then
 cfg.session.kills = (cfg.session.kills or 0) + 1
 cfg.stats.kills = (cfg.stats.kills or 0) + 1
+if FHK.evt then FHK.evt("kill", t.label, t.kind) end
 if t.kind == "vic" then cfg.stats.vicKills = (cfg.stats.vicKills or 0) + 1 end
 if t.kind == "windy" then
 cfg.session.windyKills = (cfg.session.windyKills or 0) + 1
@@ -5602,12 +5709,19 @@ if cfg[PLT.plKey(P.name)] and (tonumber(cfg.planterNA[P.name]) or 0) <= now and 
 end
 return out
 end
+-- a field gets worse after a planter is placed in it; treat it as deteriorated until deterRecoverH hours pass
+function F.fieldDeteriorated(name)
+if not cfg.skipDeterior then return false end
+local t = cfg.fieldPlanted and cfg.fieldPlanted[PLT.sq(name)]
+if not t then return false end
+return os.time() - t < (tonumber(cfg.deterRecoverH) or 24) * 3600
+end
 function F.allowedFields(occ)
 local out = {}
 local fz = workspace:FindFirstChild("FlowerZones")
 if not fz then return out end
 for _, f in ipairs(PLT.FIELDS) do
-if cfg[PLT.fldKey(f.name)] and not occ[PLT.sq(f.name)] and fz:FindFirstChild(f.name) then out[#out + 1] = f end
+if cfg[PLT.fldKey(f.name)] and not occ[PLT.sq(f.name)] and not F.fieldDeteriorated(f.name) and fz:FindFirstChild(f.name) then out[#out + 1] = f end
 end
 return out
 end
@@ -5712,6 +5826,7 @@ return false
 end
 PLT.onHarvest(e)
 cfg.session.planters = (cfg.session.planters or 0) + 1
+if FHK.evt then FHK.evt("planter", e.name, e.field) end
 F.planters = F.planters + 1
 F.planterNote = "harvested " .. e.name .. (e.field and (" in " .. e.field) or "")
 if cfg.planterMethod == "Manual" and e.P and e.field then F.replant = { P = e.P, field = e.field } end
@@ -5766,6 +5881,7 @@ end
 if placed or seenModel then
 F.plFail = F.plFail or {}
 F.plFail[c.P.name] = nil
+if c.field then cfg.fieldPlanted = cfg.fieldPlanted or {} cfg.fieldPlanted[PLT.sq(c.field)] = os.time() end
 if placed then cfg.planterTimes[tostring(placed.id)] = os.time() end
 if c.cycle then
 cfg.planterCycle = (tonumber(cfg.planterCycle) or 1) + 1
@@ -7806,6 +7922,28 @@ for k, d in pairs(dynRows) do
 if (rewards.earned[k] or 0) <= 0 then d.row.Visible = false end
 end
 end
+if not LEAN then
+local cDis = card(pMain, "Discord")
+addNote(cDis, "Sends finds, kills, server changes, alt status and a dashboard report every 15 minutes. Paste a standard webhook URL (channel settings, Integrations, Webhooks). The user ID is only used for pings.", 60)
+addToggle(cDis, "Discord webhook", "whEnabled")
+addTextBox(cDis, "Webhook URL", "whUrl", "https://discord.com/api/webhooks/...")
+addTextBox(cDis, "Discord user ID", "whUserId", "numbers only")
+addTextBox(cDis, "Avatar image URL", "whAvatar", "blank = FrostHop logo")
+addToggle(cDis, "Ping me on finds", "whPings")
+addStat(cDis, "Connection", function() return FHK.WH.statusText() end)
+addButton(cDis, "Send test message", function(b) FHK.WH.testNow(b) end)
+addToggle(cDis, "Sprout finds", "whEvSprout")
+addToggle(cDis, "Vicious Bee finds", "whEvVic")
+addToggle(cDis, "Windy Bee finds", "whEvWindy")
+addToggle(cDis, "Boss finds", "whEvBoss")
+addToggle(cDis, "Mondo Chick finds", "whEvMondo")
+addToggle(cDis, "Enemy kills", "whEvKill")
+addToggle(cDis, "Rare rewards", "whEvRare")
+addToggle(cDis, "Planter harvests", "whEvPlanter")
+addToggle(cDis, "Server changes", "whEvHop")
+addToggle(cDis, "Alt status and finds", "whEvAlt")
+addToggle(cDis, "15 minute report", "whEvReport")
+end
 local cMain = card(pMain)
 addToggle(cMain, "Don't hop", "dontHop")
 addSlider(cMain, "Alt follow check time", "checkTime", 1, 60, nil, nil, "s")
@@ -7912,35 +8050,13 @@ U.hoverFx(b, C.btn, st)
 U.pressFx(b)
 return b
 end
-local genBtn = keyBtn("Generate key", UDim2.new(0, 0, 0, 0), UDim2.new(0.38, -4, 1, 0))
-local newBtn = keyBtn("New key", UDim2.new(0.38, 2, 0, 0), UDim2.new(0.28, -4, 1, 0))
-local autoBtn = keyBtn("Use auto", UDim2.new(0.66, 2, 0, 0), UDim2.new(0.34, -2, 1, 0))
-local function finishKey(k, why, isNew)
-if not k then
-keyNote.Text = "Could not make a key, try again."
-return
-end
-cfg.roomKey = k
-cfg.myKey = k
-lastGood = k
-keyBox.Text = k
-saveCfg()
-local copied = setclipboard and pcall(setclipboard, k)
-keyNote.Text = (isNew and "New key " or "Your key ") .. k
-.. (copied and " copied. Paste it into the Paste key box on your other accounts (any device or network)." or ". Type it into your other accounts (any device or network).")
-end
+local autoBtn = keyBtn("Use auto", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0))
 autoBtn.MouseButton1Click:Connect(function()
 cfg.roomKey = ""
-cfg.myKey = ""
 lastGood = ""
 keyBox.Text = ""
 saveCfg()
 keyNote.Text = "Automatic pairing on (room " .. tostring(RLY.room()) .. "). Do the same on every account."
-end)
-genBtn.MouseButton1Click:Connect(function() finishKey(RLY.myKey(false)) end)
-newBtn.MouseButton1Click:Connect(function()
-local k, why = RLY.myKey(true)
-finishKey(k, why, true)
 end)
 keyBox = addTextBox(cAlt, "Paste key", "roomKey", "room key", function(text)
 local k = RLY.cleanKey(text)
@@ -7960,7 +8076,7 @@ keyNote.Text = "A key is 6-32 letters or numbers."
 end
 saveCfg()
 end)
-keyNote = addNote(cAlt, "Accounts on the same PC pair automatically: just set one to Main and the rest to Alt, and their usernames show up by themselves. Only use a key (Generate key on the main, paste on the alts) if your accounts run on different PCs or networks.", 64)
+keyNote = addNote(cAlt, "Accounts on the same PC pair automatically. If your accounts run on different PCs or networks, copy the main's key from Settings (Room key) and paste it into the Paste key box on each alt.", 64)
 local applyRole
 local refMain, refAlt
 refMain = addToggle(cAlt, "Main account", "roleMain", function(v)
@@ -8424,6 +8540,9 @@ addSlider(cNec, "Priority", "nectar" .. N .. "Pri", 1, 5)
 addSlider(cNec, "Minimum (hours)", "nectar" .. N .. "Min", 1, 24)
 end
 addNote(cNec, "Priority 1 is more important", 24)
+addToggle(cNec, "Skip deteriorated fields", "skipDeterior")
+addSlider(cNec, "Field recovers after (hours)", "deterRecoverH", 1, 72)
+addNote(cNec, "A field gets worse after a planter was placed in it (less nectar, slower growth). Those fields are skipped until they recover.", 44)
 
 local cSt = card(pPlant, "Status")
 addStat(cSt, "Planters harvested", function() return fmt(cfg.session.planters or 0) end)
@@ -8451,6 +8570,18 @@ if on then FHK.queueAuto() end
 saveCfg()
 end)
 addNote(cAuto, "Off stops the script from loading itself again after a server hop.", 40)
+local cKey = card(pSet, "Room key")
+local keyShow = addNote(cKey, "Your key: " .. tostring(cfg.myKey), 24)
+addNote(cKey, "Set once on first run and kept. Use New key to change it; the new key is copied to your clipboard. Paste it into the Paste key box on your alts.", 56)
+addButton(cKey, "New key (copy to clipboard)", function()
+local k = RLY.randomKey()
+cfg.myKey = k
+cfg.roomKey = k
+saveCfg()
+RLY.pending, RLY.myFind, RLY.sentFind, RLY.mainJob, RLY.mainTs = {}, nil, nil, nil, 0
+local copied = setclipboard and pcall(setclipboard, k)
+keyShow.Text = "Your key: " .. k .. (copied and " (copied)" or "")
+end)
 local Lighting = game:GetService("Lighting")
 local alive = true
 local claims = setmetatable({}, { __mode = "k" })
@@ -8707,9 +8838,23 @@ for _, prop in ipairs({ "WaterWaveSize", "WaterWaveSpeed", "WaterReflectance" })
 claim(terrain, prop, 0, "fpsBoost")
 end
 end
+-- same settings change as before, but applied once the character has stood still for about a second,
+-- so the mesh/quality reload does not hitch movement. Still applied after 20 s at most.
+task.spawn(function()
+local stillFor, waited = 0, 0
+while cfg.fpsBoost and not shuttingDown and waited < 20 do
+local c = lp.Character
+local hum = c and c:FindFirstChildOfClass("Humanoid")
+if hum and hum.MoveDirection.Magnitude < 0.1 then stillFor = stillFor + 0.25 else stillFor = 0 end
+if stillFor >= 1 then break end
+waited = waited + 0.25
+task.wait(0.25)
+end
+if not cfg.fpsBoost or shuttingDown then return end
 pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
 pcall(function() claim(settings().Rendering, "MeshPartDetailLevel", Enum.MeshPartDetailLevel.Level04, "fpsBoost") end)
 pcall(function() claim(UserSettings():GetService("UserGameSettings"), "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1, "fpsBoost") end)
+end)
 if terrain then
 pcall(function() claim(terrain, "Decoration", false, "fpsBoost") end)
 pcall(function() if sethiddenproperty then sethiddenproperty(terrain, "Decoration", false) end end)
@@ -9009,6 +9154,580 @@ end
 task.wait(1)
 end
 end)
+
+do
+local WH = FHK.WH
+local ESC = string.char(27)
+WH.ICE, WH.CYAN, WH.BLUE, WH.SLATE, WH.ALERT, WH.FROST = 0x69D9FF, 0x3EC8F0, 0x3F7FBF, 0x5C7BA0, 0xFF6B8A, 0xC4F1FF
+WH.RARE = { "egg", "extract", "wax", "dice", "charm", "ticket", "voucher", "robopass", "drink", "smoothie", "potion", "bean", "oil", "enzyme", "glue", "glitter", "atomic", "mythic", "moon", "star" }
+WH.status = "Waiting for first message"
+WH.queue, WH.lastSendAt, WH.cooldownUntil = {}, 0, 0
+WH.win = { kills = {}, rewards = {}, tokens = {} }
+WH.lastE, WH.lastTok, WH.rareBatch, WH.rareAt = {}, 0, {}, 0
+WH.seenFind, WH.altOn, WH.altPend = {}, {}, {}
+WH.findAt, WH.altArrive = {}, nil
+WH.inited, WH.nextReport, WH.dirty, WH.lastSave = false, 0, false, 0
+if type(cfg.whSess) ~= "table" then cfg.whSess = {} end
+if type(cfg.whLife) ~= "table" then cfg.whLife = {} end
+
+function WH.url() return string.match(tostring(cfg.whUrl or ""), "^%s*(.-)%s*$") end
+function WH.urlOk(u)
+u = u or WH.url()
+return string.match(u, "^https://discord%.com/api/webhooks/%d+/%S+$") ~= nil
+or string.match(u, "^https://discordapp%.com/api/webhooks/%d+/%S+$") ~= nil
+or string.match(u, "^https://canary%.discord%.com/api/webhooks/%d+/%S+$") ~= nil
+end
+function WH.userId() return string.match(tostring(cfg.whUserId or ""), "^%s*(%d+)%s*$") end
+function WH.bucket(b, g)
+if type(b[g]) ~= "table" then b[g] = {} end
+return b[g]
+end
+function WH.ignored(k)
+local n = norm(k)
+return string.find(n, "honey", 1, true) ~= nil or string.find(n, "treat", 1, true) ~= nil or string.find(n, "royaljelly", 1, true) ~= nil
+end
+function WH.bump(g, k, n)
+n = n or 1
+if g == "rewards" and WH.ignored(k) then return end
+WH.dirty = true
+for _, b in ipairs({ WH.win, cfg.whSess, cfg.whLife }) do
+local t = WH.bucket(b, g)
+t[k] = (tonumber(t[k]) or 0) + n
+end
+end
+function WH.sumRew(b, i)
+local sum = 0
+for k, v in pairs(b.rewards or {}) do
+if fixedSets[i] and fixedSets[i][norm(k)] then sum = sum + (tonumber(v) or 0) end
+end
+return sum
+end
+function WH.sumPat(b, pat)
+local sum = 0
+for k, v in pairs(b.rewards or {}) do
+if string.find(norm(k), pat, 1, true) then sum = sum + (tonumber(v) or 0) end
+end
+return sum
+end
+function WH.isRare(k)
+local n = norm(k)
+for _, w in ipairs(WH.RARE) do
+if string.find(n, w, 1, true) then return true end
+end
+return false
+end
+function WH.pretty(k) return (string.gsub(tostring(k), "(%l)(%u)", "%1 %2")) end
+function WH.fmtNum(n)
+local s = tostring(math.floor(tonumber(n) or 0))
+local out = string.reverse((string.gsub(string.reverse(s), "(%d%d%d)", "%1,")))
+return (string.gsub(out, "^,", ""))
+end
+function WH.trio(a, b, c) return WH.fmtNum(a) .. "  /  " .. WH.fmtNum(b) .. "  /  " .. WH.fmtNum(c) end
+function WH.field()
+local c = lp.Character
+local hrp = c and c:FindFirstChild("HumanoidRootPart")
+if not hrp then return "N/A" end
+local ok, f = pcall(FHK.nearestField, hrp.Position)
+return (ok and f) or "N/A"
+end
+function WH.serverText()
+local job = tostring(game.JobId or "")
+return (job ~= "" and string.sub(job, 1, 8) or "N/A") .. "  |  place " .. tostring(game.PlaceId)
+end
+function WH.relayText()
+local ok, t = pcall(RLY.netText)
+return ok and tostring(t) or "N/A"
+end
+
+-- rows: a string is a cyan heading, a {label, value} pair is a blue label with a light value
+function WH.block(rows)
+local out = {}
+for _, r in ipairs(rows) do
+if type(r) == "table" then
+out[#out + 1] = ESC .. "[0;34m" .. string.format("%-14s", tostring(r[1])) .. ESC .. "[0;37m" .. tostring(r[2] == nil and "N/A" or r[2]) .. ESC .. "[0m"
+elseif r == "" then
+out[#out + 1] = ""
+else
+out[#out + 1] = ESC .. "[1;36m" .. tostring(r) .. ESC .. "[0m"
+end
+end
+local s = "```ansi\n" .. table.concat(out, "\n") .. "\n```"
+if #s > 3900 then s = string.sub(s, 1, 3880) .. "\n```" end
+return s
+end
+WH.DEFAULT_AVATAR = "https://www.roblox.com/asset-thumbnail/image?assetId=130087496091563&width=420&height=420&format=png"
+function WH.avatar()
+local u = string.match(tostring(cfg.whAvatar or ""), "^%s*(.-)%s*$")
+if string.match(u, "^https://%S+$") then return u end
+return WH.DEFAULT_AVATAR
+end
+function WH.embed(title, rows, color)
+return {
+title = string.upper(tostring(title)),
+description = WH.block(rows),
+color = color,
+author = { name = "FrostHop", icon_url = WH.avatar() },
+thumbnail = { url = WH.avatar() },
+footer = { text = "FrostHop" },
+}
+end
+
+function WH.enqueue(payload, tag)
+local q = WH.queue
+if #q >= 60 then
+for i, it in ipairs(q) do
+if it.tag ~= "report" then table.remove(q, i) break end
+end
+if #q >= 60 then table.remove(q, 1) end
+end
+q[#q + 1] = { payload = payload, tag = tag }
+end
+
+function WH.post(payload)
+local req = FHK.httpRequest
+payload.username = "FrostHop"
+payload.avatar_url = WH.avatar()
+if not req then return false, "no HTTP", 0 end
+local ok, res = pcall(req, {
+Url = WH.url(), Method = "POST",
+Headers = { ["Content-Type"] = "application/json" },
+Body = HttpService:JSONEncode(payload),
+})
+if not ok or type(res) ~= "table" then return false, "request failed", 0 end
+local code = tonumber(res.StatusCode) or tonumber(res.Status) or 0
+if code == 429 then
+local wait = 5
+local okD, d = pcall(function() return HttpService:JSONDecode(res.Body or "") end)
+if okD and type(d) == "table" and tonumber(d.retry_after) then wait = tonumber(d.retry_after) end
+if wait > 1000 then wait = wait / 1000 end
+local hdr = res.Headers and (res.Headers["Retry-After"] or res.Headers["retry-after"])
+if tonumber(hdr) then wait = tonumber(hdr) end
+return false, "rate", wait
+end
+return code >= 200 and code < 300, code, 0
+end
+
+function WH.reason(code)
+if code == 401 or code == 404 then return " (webhook not found or deleted)" end
+if code == 403 then return " (forbidden)" end
+if code == 400 then return " (bad request)" end
+return ""
+end
+
+function WH.pump()
+if #WH.queue == 0 or cfg.roleAlt or cfg.whEnabled ~= true then return end
+if not WH.urlOk() then WH.status = "Invalid webhook URL" return end
+if os.clock() < WH.cooldownUntil or os.clock() - WH.lastSendAt < 1.1 then return end
+local item = table.remove(WH.queue, 1)
+WH.lastSendAt = os.clock()
+local ok, a, b = WH.post(item.payload)
+if ok then
+WH.status = "Connected"
+return
+end
+if a == "rate" then
+WH.status = "Rate limited, retrying"
+WH.cooldownUntil = os.clock() + math.max(1, tonumber(b) or 5)
+item.rl = (item.rl or 0) + 1
+if item.rl <= 5 then table.insert(WH.queue, 1, item) end
+elseif a == "no HTTP" then
+WH.status = "This executor has no HTTP request function"
+elseif type(a) == "number" and a > 0 then
+WH.status = "Error " .. tostring(a) .. WH.reason(a)
+item.tries = (item.tries or 0) + 1
+if a >= 500 and item.tries < 3 then table.insert(WH.queue, 1, item) end
+else
+WH.status = "Connection error"
+end
+end
+
+function WH.joinUrl(place, job)
+if type(job) ~= "string" or job == "" then return nil end
+local pid = tonumber(place) or game.PlaceId
+return "https://www.roblox.com/games/start?placeId=" .. tostring(pid) .. "&gameInstanceId=" .. job
+end
+function WH.common()
+local Players = game:GetService("Players")
+local okP, n = pcall(function() return #Players:GetPlayers() end)
+return {
+{ "Players", (okP and tostring(n) or "N/A") .. " / " .. tostring(Players.MaxPlayers) },
+{ "Uptime", U.fmtTime(cfg.session.secs or 0) },
+{ "Role", cfg.roleMain and "Main" or "Alt" },
+}
+end
+function WH.instant(tag, title, color, rows, ping, url)
+local id = ping and cfg.whPings == true and WH.userId() or nil
+for _, r in ipairs(WH.common()) do rows[#rows + 1] = r end
+local embed = WH.embed(title, rows, color)
+if url then embed.url = url end
+local payload = {
+username = "FrostHop",
+embeds = { embed },
+allowed_mentions = { parse = {}, users = id and { id } or nil },
+}
+local parts = {}
+if id then parts[#parts + 1] = "<@" .. id .. ">" end
+if url then parts[#parts + 1] = "Join: " .. url end
+if #parts > 0 then payload.content = table.concat(parts, " ") end
+WH.enqueue(payload, tag)
+end
+
+function WH.onSend(title, desc, color)
+if cfg.roleAlt then return end
+local t = string.lower(tostring(title))
+local tag, tog
+if string.find(t, "sprout", 1, true) then tag, tog = "sprout", "whEvSprout"
+elseif string.find(t, "vicious", 1, true) then tag, tog = "vic", "whEvVic"
+elseif string.find(t, "windy", 1, true) then tag, tog = "windy", "whEvWindy"
+elseif string.find(t, "mondo", 1, true) then tag, tog = "mondo", "whEvMondo"
+else tag, tog = "boss", "whEvBoss" end
+WH.bump("finds", (WH.altArrive and WH.altArrive.job == game.JobId) and "alt" or "solo", 1)
+if cfg.whEnabled ~= true or cfg[tog] == false then return end
+WH.instant(tag, tostring(title), WH.ICE, {
+"FrostHop find log",
+{ "Event", tostring(title) },
+{ "Detail", tostring(desc or "N/A") },
+{ "User", lp.Name },
+{ "Field", WH.field() },
+{ "Time", os.date("%H:%M:%S") },
+{ "Server", WH.serverText() },
+}, true)
+end
+
+function WH.onEvt(kind, a, b)
+if cfg.roleAlt then return end
+if kind == "kill" then
+local label = tostring(a or "Enemy")
+WH.bump("kills", label)
+if cfg.whEnabled == true and cfg.whEvKill ~= false then
+WH.instant("kill", label .. " defeated", WH.BLUE, {
+"FrostHop kill log",
+{ "Enemy", label },
+{ "Session", WH.fmtNum(((cfg.whSess.kills or {})[label]) or 0) .. " killed" },
+{ "Type", tostring(b or "N/A") },
+{ "User", lp.Name },
+{ "Field", WH.field() },
+{ "Time", os.date("%H:%M:%S") },
+{ "Server", WH.serverText() },
+}, false)
+end
+elseif kind == "planter" then
+WH.bump("planters", "n")
+if cfg.whEnabled == true and cfg.whEvPlanter ~= false then
+WH.instant("planter", "Planter harvested", WH.ICE, {
+"FrostHop planter log",
+{ "Planter", tostring(a or "N/A") },
+{ "Field", tostring(b or "N/A") },
+{ "User", lp.Name },
+{ "Time", os.date("%H:%M:%S") },
+{ "Server", WH.serverText() },
+}, false)
+end
+elseif kind == "altjoin" then
+local lat = WH.findAt[game.JobId]
+WH.altArrive = { job = game.JobId }
+if lat then
+WH.bump("join", "n", 1)
+WH.bump("join", "sec", os.clock() - lat)
+end
+if cfg.whEnabled == true and cfg.whEvAlt ~= false then
+WH.instant("altjoin", "Main joined an alt's find", WH.ICE, {
+"FrostHop alt join log",
+{ "User", lp.Name },
+{ "Field", WH.field() },
+{ "Server", WH.serverText() },
+{ "Join time", lat and string.format("%.1fs", os.clock() - lat) or "N/A" },
+{ "Time", os.date("%H:%M:%S") },
+}, false, WH.joinUrl(game.PlaceId, game.JobId))
+end
+elseif kind == "hop" then
+if cfg.whEnabled == true and cfg.whEvHop == true then
+WH.instant("hop", "Server change", WH.SLATE, {
+"FrostHop server log",
+{ "User", lp.Name },
+{ "Field", WH.field() },
+{ "Leaving", WH.serverText() },
+{ "Time", os.date("%H:%M:%S") },
+}, false)
+end
+end
+end
+
+function WH.onReset()
+cfg.whSess = { kills = {}, rewards = {}, tokens = {}, planters = {} }
+WH.lastE, WH.lastTok = {}, 0
+WH.dirty = true
+end
+
+function WH.statusText()
+if cfg.roleAlt then return "Main account only" end
+if cfg.whEnabled ~= true then return "Off" end
+if not WH.urlOk() then return "Invalid webhook URL" end
+local q = #WH.queue
+return WH.status .. (q > 0 and ("  |  " .. q .. " queued") or "")
+end
+
+function WH.test()
+if cfg.whEnabled ~= true then WH.status = "Turn the webhook on first" return end
+if not WH.urlOk() then WH.status = "Invalid webhook URL" return end
+WH.enqueue({
+username = "FrostHop",
+embeds = { WH.embed("Webhook test", {
+"FrostHop test message",
+{ "User", lp.Name },
+{ "Field", WH.field() },
+{ "Time", os.date("%H:%M:%S") },
+{ "Pings", cfg.whPings == true and "On" or "Off" },
+}, WH.FROST) },
+allowed_mentions = { parse = {} },
+}, "test")
+end
+
+-- sends a test straight away (does not need the webhook toggle on) and shows the result on the button
+function WH.testNow(btn)
+if WH.testing then return end
+local function say(t) if btn and btn.Parent then btn.Text = t end end
+local function back() task.wait(3) say("Send test message") end
+if not WH.urlOk() then
+WH.status = "Invalid webhook URL"
+say("Invalid webhook URL")
+task.spawn(back)
+return
+end
+WH.testing = true
+say("Sending...")
+task.spawn(function()
+local ok, a, b = WH.post({
+username = "FrostHop",
+embeds = { WH.embed("Webhook test", {
+"FrostHop test message",
+{ "User", lp.Name },
+{ "Field", WH.field() },
+{ "Time", os.date("%H:%M:%S") },
+{ "Pings", cfg.whPings == true and "On" or "Off" },
+}, WH.FROST) },
+allowed_mentions = { parse = {} },
+})
+WH.testing = false
+if ok then
+WH.status = "Connected"
+say("Test sent")
+elseif a == "rate" then
+WH.status = "Rate limited, try again"
+say("Rate limited, try again")
+elseif a == "no HTTP" then
+WH.status = "This executor has no HTTP request function"
+say("No HTTP function")
+elseif type(a) == "number" and a > 0 then
+WH.status = "Error " .. tostring(a) .. WH.reason(a)
+say("Failed: " .. tostring(a))
+else
+WH.status = "Connection error"
+say("Connection error")
+end
+back()
+end)
+end
+
+function WH.tick()
+if cfg.roleAlt then return end
+local now = os.time()
+local e = (rewards and rewards.earned) or {}
+if not WH.inited then
+WH.inited = true
+for k, v in pairs(e) do WH.lastE[k] = v end
+WH.lastTok = (cfg.session and tonumber(cfg.session.tokens)) or 0
+WH.nextReport = (math.floor(now / 900) + 1) * 900
+for id in pairs(RLY.finds or {}) do WH.seenFind[id] = true end
+end
+
+-- rewards: only the increase since the last look counts, so nothing is counted twice
+for k, v in pairs(e) do
+if type(v) == "number" then
+local prev = WH.lastE[k] or 0
+if v > prev then
+local d = v - prev
+WH.bump("rewards", k, d)
+if WH.isRare(k) then
+WH.rareBatch[k] = (WH.rareBatch[k] or 0) + d
+if WH.rareAt == 0 then WH.rareAt = os.clock() end
+end
+end
+WH.lastE[k] = v
+end
+end
+for k in pairs(WH.lastE) do
+if e[k] == nil then WH.lastE[k] = nil end
+end
+
+local tk = (cfg.session and tonumber(cfg.session.tokens)) or 0
+if tk > WH.lastTok then WH.bump("tokens", "n", tk - WH.lastTok) end
+WH.lastTok = tk
+
+if WH.rareAt > 0 and os.clock() - WH.rareAt >= 2 then
+local rows = { "Rare rewards collected" }
+for k, n in pairs(WH.rareBatch) do rows[#rows + 1] = { WH.pretty(k), "+" .. WH.fmtNum(n) } end
+WH.rareBatch, WH.rareAt = {}, 0
+if #rows > 1 and cfg.whEnabled == true and cfg.whEvRare ~= false then
+WH.instant("rare", "Rare find", WH.FROST, rows, false)
+end
+end
+
+if cfg.roleMain then
+local names = {}
+for _, a in ipairs(RLY.alts()) do names[a.key] = a.name end
+for key, st in pairs(RLY.states or {}) do
+local on = st.online == true
+local prev = WH.altOn[key]
+if prev == nil then
+WH.altOn[key] = on
+elseif prev ~= on then
+local p = WH.altPend[key]
+if not p or p.val ~= on then
+WH.altPend[key] = { val = on, since = os.clock() }
+elseif os.clock() - p.since >= 20 then
+WH.altOn[key], WH.altPend[key] = on, nil
+if cfg.whEnabled == true and cfg.whEvAlt ~= false then
+local nm = names[key] or key
+WH.instant("alt", nm .. (on and " is online" or " went offline"), on and WH.ICE or WH.ALERT, {
+"FrostHop alt status",
+{ "Alt", nm },
+{ "Status", on and "Online" or "Offline" },
+{ "Relay", WH.relayText() },
+{ "Time", os.date("%H:%M:%S") },
+}, false)
+end
+end
+else
+WH.altPend[key] = nil
+end
+end
+for id, f in pairs(RLY.finds or {}) do
+if not WH.seenFind[id] then
+WH.seenFind[id] = true
+if type(f) == "table" and f.job then WH.findAt[f.job] = os.clock() end
+if cfg.whEnabled == true and cfg.whEvAlt ~= false and type(f) == "table" then
+local kind = (RLY.KIND and RLY.KIND[f.kind]) or tostring(f.kind)
+WH.instant("alt", tostring(f.from or "Alt") .. " found " .. tostring(kind), WH.ICE, {
+"FrostHop alt find",
+{ "Alt", tostring(f.from or "N/A") },
+{ "Find", tostring(kind) },
+{ "Server", string.sub(tostring(f.job or ""), 1, 8) },
+{ "Time", os.date("%H:%M:%S") },
+}, true, WH.joinUrl(f.place, f.job))
+end
+end
+end
+end
+
+if now >= WH.nextReport then
+WH.nextReport = (math.floor(now / 900) + 1) * 900
+if cfg.whEnabled == true and cfg.whEvReport ~= false and WH.urlOk() then
+pcall(WH.report)
+end
+WH.win = { kills = {}, rewards = {}, tokens = {} }
+WH.dirty = true
+end
+
+if WH.dirty and now - WH.lastSave >= 15 then
+WH.dirty, WH.lastSave = false, now
+pcall(saveCfg)
+end
+end
+
+function WH.rate(n, secs)
+n = math.floor(tonumber(n) or 0)
+local h = math.max(tonumber(secs) or 0, 60) / 3600
+return string.format("%d  (%.1f/hr)", n, n / h)
+end
+function WH.joinText(b)
+local j = b.join or {}
+local n = math.floor(tonumber(j.n) or 0)
+if n == 0 then return "0" end
+return string.format("%d  (avg %.1fs from alt find)", n, (tonumber(j.sec) or 0) / n)
+end
+function WH.report()
+local rr = { "15 min  /  session  /  lifetime" }
+for i, r in ipairs(FHK.REWARD_ROWS) do
+rr[#rr + 1] = { r[1], WH.trio(WH.sumRew(WH.win, i), WH.sumRew(cfg.whSess, i), WH.sumRew(cfg.whLife, i)) }
+end
+local tokW = (WH.win.tokens or {}).n or 0
+local tokS = ((cfg.whSess.tokens or {}).n) or 0
+local tokL = ((cfg.whLife.tokens or {}).n) or 0
+rr[#rr + 1] = { "Tokens", WH.trio(tokW, tokS, tokL) }
+
+local seen, keys = {}, {}
+for _, b in ipairs({ WH.win, cfg.whSess, cfg.whLife }) do
+for k in pairs(b.kills or {}) do
+if not seen[k] then seen[k] = true keys[#keys + 1] = k end
+end
+end
+table.sort(keys)
+local kr = { "15 min  /  session  /  lifetime" }
+for _, k in ipairs(keys) do
+kr[#kr + 1] = { k, WH.trio((WH.win.kills or {})[k], ((cfg.whSess.kills or {})[k]), ((cfg.whLife.kills or {})[k])) }
+end
+if #keys == 0 then kr[#kr + 1] = "No enemy kills tracked yet" end
+
+local alts = RLY.alts()
+local ar = {}
+if #alts == 0 then ar[#ar + 1] = { "Alts", "None configured" } end
+for _, a in ipairs(alts) do
+local st = RLY.states and RLY.states[a.key]
+local m = RLY.members and RLY.members[a.key]
+ar[#ar + 1] = { a.name, (st and st.text) or "Unknown" }
+ar[#ar + 1] = { "  Field", "N/A" }
+ar[#ar + 1] = { "  Activity", (m and m.act and m.act ~= "" and m.act) or "N/A" }
+ar[#ar + 1] = { "  Rewards", "N/A" }
+ar[#ar + 1] = { "  Kills", "N/A" }
+ar[#ar + 1] = { "  Hops", m and tostring(m.hops or 0) or "N/A" }
+end
+ar[#ar + 1] = { "Relay", WH.relayText() }
+
+local F2 = RLY.F or {}
+local act = tostring(F2.act or "N/A")
+if F2.detail and F2.detail ~= "" then act = act .. "  |  " .. tostring(F2.detail) end
+local mr = {
+{ "User", lp.Name },
+{ "Field", WH.field() },
+{ "Activity", act },
+{ "Status", tostring(statusText or "N/A") },
+{ "Uptime", U.fmtTime(cfg.session.secs or 0) },
+{ "Players", (function() local P = game:GetService("Players") local ok, n = pcall(function() return #P:GetPlayers() end) return (ok and tostring(n) or "N/A") .. " / " .. tostring(P.MaxPlayers) end)() },
+{ "Server", WH.serverText() },
+{ "Hops", WH.fmtNum(cfg.session.hops or 0) .. " (session)" },
+{ "Planters", WH.fmtNum(cfg.session.planters or 0) .. " (session)" },
+{ "Hops / hr", WH.rate(cfg.session.hops or 0, cfg.session.secs) },
+{ "Solo finds", WH.rate(((cfg.whSess.finds or {}).solo) or 0, cfg.session.secs) },
+{ "Alt finds", WH.rate(((cfg.whSess.finds or {}).alt) or 0, cfg.session.secs) },
+{ "Alt joins", WH.joinText(cfg.whSess) },
+}
+
+WH.enqueue({
+username = "FrostHop",
+embeds = {
+WH.embed("15 min report  |  Rewards", rr, WH.CYAN),
+WH.embed("15 min report  |  Kills", kr, WH.BLUE),
+WH.embed("15 min report  |  Main account", mr, WH.ICE),
+WH.embed("15 min report  |  Alts", ar, WH.SLATE),
+},
+allowed_mentions = { parse = {} },
+}, "report")
+end
+
+task.spawn(function()
+local nextTick = 0
+while not shuttingDown do
+task.wait(0.25)
+pcall(WH.pump)
+if os.clock() >= nextTick then
+nextTick = os.clock() + 1
+local ok, err = pcall(WH.tick)
+if not ok then WH.status = "Error: " .. tostring(err) end
+end
+end
+end)
+end
 FHK.setAutoLoadFlag(cfg.autoLoad ~= false)
 FHK.cfgRef = cfg
 if cfg.autoLoad ~= false then FHK.queueAuto() end
