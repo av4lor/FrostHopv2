@@ -1,5 +1,5 @@
 local FHK = {}
-FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
+FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/Sirrfrosty/refs/heads/main/Frosthop%20v2.lua"
 FHK.UI_NAME = "FrostHop"
 FHK.VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
@@ -115,8 +115,9 @@ fpsDestroyDecor = false,
 fpsBoost = false,
 fpsHidePlayers = false,
 fpsHideTokens = false,
-fpsHideMarks = true,
-fpsHideEffects = true,
+fpsHideMarks = false,
+fpsHideEffects = false,
+fpsOnlyOnFind = true,
 farmOn = true,
 autoClaimHive = true,
 walkSpeed = 50,
@@ -398,7 +399,7 @@ while not shuttingDown do
 task.wait(1)
 local ready = game:IsLoaded() and workspace:FindFirstChild("Monsters") and workspace:FindFirstChild("FlowerZones")
 and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-if ready then return end
+if ready then FHK.netStreak = 0 return end
 if not cfg.enabled then
 t0, errSince = os.clock(), nil
 else
@@ -444,6 +445,19 @@ local t = seen[id]
 return t ~= nil and (os.time() - t) < (math.max(tonumber(cfg.seenMins) or 5, 5) * 60)
 end
 FHK.seenAt = function(id) return seen[id] end
+FHK.badJobs = {}
+FHK.markBad = function(id, secs)
+if type(id) == "string" and id ~= "" then FHK.badJobs[id] = os.time() + (secs or 900) end
+end
+FHK.isBad = function(id) local t = FHK.badJobs[id] return t ~= nil and t > os.time() end
+FHK.failKind = function(m)
+local t = string.lower(tostring(m or ""))
+if string.find(t, "full", 1, true) then return "full", 900 end
+if string.find(t, "no longer", 1, true) or string.find(t, "not available", 1, true) or string.find(t, "unavailable", 1, true)
+or string.find(t, "does not exist", 1, true) or string.find(t, "shut", 1, true) or string.find(t, "invalid", 1, true) then return "gone", 1800 end
+if string.find(t, "connect", 1, true) or string.find(t, "network", 1, true) or string.find(t, "internet", 1, true) or string.find(t, "timed out", 1, true) then return "net", 0 end
+return "other", 300
+end
 FHK.markSeen(game.JobId)
 local statusText = "Stopped"
 FHK.statusLabels = {}
@@ -1587,7 +1601,7 @@ end
 if red and white then return "festive sprout" end
 if v < 0.2 then return "debug sprout" end
 if ps[1].Transparency > 0.2 and (h > 0.8 or h < 0.02) and s > 0.2 then return "gummy sprout" end
-if s < 0.15 and v > 0.45 then return "rare sprout" end
+if s < 0.15 and v > 0.45 then return "basic sprout" end
 if h >= 0.08 and h < 0.17 and s > 0.4 and v > 0.5 then return "epic sprout" end
 if h >= 0.22 and h < 0.45 and s > 0.35 then
 if v > 0.85 and s > 0.5 then return "supreme sprout" end
@@ -1618,6 +1632,19 @@ if ok and cf then return cf.Position, c.Name, c end
 end
 end
 return nil
+end
+do
+local rawSprout = FHK.RLY_SPROUT_POS
+local sc = { at = -1 }
+FHK.RLY_SPROUT_POS = function(prefer, only)
+if prefer or only then return rawSprout(prefer, only) end
+local now = os.clock()
+if now - sc.at >= 0.2 or (sc.i and not sc.i.Parent) then
+sc.at = now
+sc.p, sc.n, sc.i = rawSprout()
+end
+return sc.p, sc.n, sc.i
+end
 end
 genv.__FH_sproutPos = FHK.RLY_SPROUT_POS
 local function sproutReport()
@@ -1761,8 +1788,16 @@ FHK.saveBlockUntil = os.clock() + 120 * FHK.saveStreak
 end
 return true
 end
+FHK.noteFail = function(msg)
+if FHK.isSaveErr(msg) then return "save" end
+local kind, secs = FHK.failKind(msg)
+if kind == "net" then FHK.netStreak = (FHK.netStreak or 0) + 1 return kind end
+if FHK.lastTarget and (kind == "full" or kind == "gone") then FHK.markBad(FHK.lastTarget, secs) end
+return kind
+end
 conns[#conns + 1] = TeleportService.TeleportInitFailed:Connect(function(_, _, msg)
 FHK.noteSaveErr(msg, true)
+FHK.noteFail(msg)
 tpFailed = true
 tpBusy = false
 end)
@@ -1904,7 +1939,7 @@ for _, s in ipairs(data.data) do
 if s.id and not have[s.id] then
 have[s.id] = true
 local p, m = s.playing or 0, s.maxPlayers or 6
-list[#list + 1] = { id = s.id, p = p, m = m, g = s.ping }
+list[#list + 1] = { id = s.id, p = p, m = m, g = s.ping, t = os.time() }
 local mp = tonumber(cfg.maxPing) or 0
 if p < m and p <= cfg.maxPlayers and (mp <= 0 or s.ping == nil or s.ping <= mp) then good = good + 1 end
 end
@@ -1940,7 +1975,7 @@ if not list or #list == 0 then return nil end
 local function anyFresh(l)
 local n = 0
 for _, s in ipairs(l) do
-if s.id ~= game.JobId and s.p < s.m and not FHK.isSeen(s.id) then n = n + 1 end
+if s.id ~= game.JobId and s.p < s.m and not FHK.isSeen(s.id) and not FHK.isBad(s.id) then n = n + 1 end
 end
 return n >= 3
 end
@@ -1956,7 +1991,7 @@ local lim = cfg.maxPlayers
 local function collect(maxP, relaxSeen)
 local out = {}
 for _, s in ipairs(list) do
-if s.id ~= game.JobId and s.p < s.m and s.p <= maxP
+if s.id ~= game.JobId and s.p < s.m and s.p <= maxP and not FHK.isBad(s.id) and (not s.t or os.time() - s.t <= 120)
 and (hard <= 0 or s.g == nil or s.g <= hard)
 and (relaxSeen or not FHK.isSeen(s.id)) then
 out[#out + 1] = { s = s, r = math.random() }
@@ -2849,6 +2884,7 @@ print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug
 hopping = true
 FHK.hopShow = true
 local function tpTo(sv)
+FHK.lastTarget = (not sv.random) and sv.id or nil
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
 return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 end
@@ -2875,7 +2911,7 @@ if not s then
 s = nextServer
 nextServer = nil
 if s and (s.fromAlt and s.ts and os.time() - s.ts >= RLY.FIND_TTL or os.clock() - nextServerAt > 90) then s = nil end
-if s and not s.fromAlt and s.id and FHK.isSeen(s.id) then s = nil end
+if s and not s.fromAlt and s.id and (FHK.isSeen(s.id) or FHK.isBad(s.id)) then s = nil end
 end
 if not s then
 setStatus("Finding a server...")
@@ -2944,7 +2980,7 @@ local okL, list = pcall(fetchShared)
 local cands = {}
 if okL and type(list) == "table" then
 for i, sv in ipairs(list) do
-if sv.id ~= game.JobId and sv.p < sv.m and not FHK.isSeen(sv.id) then cands[#cands + 1] = { sv = sv, k = sv.p + i * 1e-6 } end
+if sv.id ~= game.JobId and sv.p < sv.m and not FHK.isSeen(sv.id) and not FHK.isBad(sv.id) then cands[#cands + 1] = { sv = sv, k = sv.p + i * 1e-6 } end
 end
 end
 table.sort(cands, function(a, b) return a.k < b.k end)
@@ -2954,6 +2990,7 @@ local sv = cands[i].sv
 FHK.markSeen(sv.id)
 setStatus("Teleport failed, trying lowest player server " .. i .. "/10 (" .. tostring(sv.p) .. " players)")
 tpFailed = false
+FHK.lastTarget = sv.id
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 local t1 = os.clock()
 while hopping and os.clock() - t1 < 1 and not tpBusy do task.wait(0.1) end
@@ -2989,6 +3026,7 @@ hopping = false
 FHK.hopShow = false
 runId = runId + 1
 FHK.noteSaveErr(why)
+FHK.noteFail(why)
 local msg = string.sub(tostring(why or "error"), 1, 40)
 setStatus("Connection problem (" .. msg .. "), rejoining")
 saveCfg()
@@ -3016,12 +3054,13 @@ end
 if srv then
 FHK.markSeen(srv.id)
 setStatus("Rejoining (try " .. n .. ")")
+FHK.lastTarget = srv.id
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
 else
 setStatus("Rejoining any server (try " .. n .. ")")
 pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
 end
-task.wait(n < 4 and 8 or 15)
+task.wait(FHK.netStreak > 0 and math.min(30, 4 * 2 ^ math.min(FHK.netStreak - 1, 3)) or (n < 4 and 8 or 15))
 end
 end)
 end
@@ -3152,6 +3191,7 @@ if cfg.roleMain then RLY.quickCheck() end
 hop()
 return
 end
+if FHK.armFps then pcall(FHK.armFps) end
 if cfg.autoClaimHive and not cfg.roleAlt and RLY.F and RLY.F.ensureHive then pcall(RLY.F.ensureHive, alive) end
 RLY.F.hiveBusy = false
 if not alive() then return end
@@ -3550,6 +3590,18 @@ end
 return nil
 end
 
+function F.fieldZone(pos, margin)
+local z = zoneAt(pos)
+if z or not margin then return z end
+local best, bg = nil, margin
+for _, zz in ipairs(zoneList or {}) do
+if zz.Parent then
+local g = F.zoneGap(zz, pos)
+if g <= bg then best, bg = zz, g end
+end
+end
+return best
+end
 function F.zoneGap(z, pos)
 local rel = z.CFrame:PointToObjectSpace(pos)
 local dx = math.max(math.abs(rel.X) - z.Size.X / 2, 0)
@@ -3928,6 +3980,14 @@ if string.find(squashName(ch.Name), "babylove", 1, true) then return true end
 end
 return false
 end
+local function honeyKind(p, tex, low)
+if low == "treat" or string.find(low, "honey", 1, true) then return "honey" end
+if string.sub(low, 1, 5) == "royal" then return "royal" end
+if string.find(tex, HONEY_ID, 1, true) then return "honey" end
+if string.find(tex, TREAT_ID, 1, true) then return "treat" end
+if F.JELLY_ID and string.find(tex, F.JELLY_ID, 1, true) then return "royal" end
+return nil
+end
 local function kindOf(p)
 local c = F.kindCache[p]
 if c then return c end
@@ -3936,6 +3996,8 @@ local low = squashName(p.Name)
 local k = "ability"
 if isBabyLove(p, tex, low) then
 k = "babylove"
+elseif honeyKind(p, tex, low) then
+k = honeyKind(p, tex, low)
 elseif isRareToken(p) or F.rareItemOf(p) then
 k = "rare"
 elseif F.otherItemOf(p) then
@@ -4087,7 +4149,7 @@ if c ~= nil then return c end
 local k = kindOf(p)
 if k == "babylove" then return false end
 local tex = texOf(p)
-local banned = (k == "honey" or k == "treat")
+local banned = (k == "honey" or k == "treat" or k == "royal")
 local isReward = F.rareItemOf(p) ~= nil or F.otherItemOf(p) ~= nil
 if not isReward then
 for id in string.gmatch(tex, "%d%d%d%d%d+") do
@@ -4219,13 +4281,22 @@ if hrp and hum and hum.HipHeight > 0 then return hum.HipHeight + hrp.Size.Y / 2 
 return 3
 end
 F.FIELD_ONLY = { ["Blueberry"] = true, ["Strawberry"] = true, ["Pineapple"] = true, ["Sunflower Seed"] = true }
+local kidsCache, kidsAt = {}, -1
+-- the Collectibles children are re-read at most every 0.1 s instead of on every scan
+local function collectibleKids()
+local now = os.clock()
+if now - kidsAt > 0.1 then
+kidsAt = now
+local folder = workspace:FindFirstChild("Collectibles")
+kidsCache = folder and folder:GetChildren() or {}
+end
+return kidsCache
+end
 local function tokensNear(center, radius, skipHT, maxDy, dropsOnly, noAb)
 local out = {}
 local _, myHrp = parts()
-local myZone = myHrp and zoneAt(myHrp.Position)
-local folder = workspace:FindFirstChild("Collectibles")
-if not folder then return out end
-for _, c in ipairs(folder:GetChildren()) do
+local myZone = myHrp and F.fieldZone(myHrp.Position, 8)
+for _, c in ipairs(collectibleKids()) do
 local p = tokenPart(c)
 if p and p.Parent then
 local pos = p.Position
@@ -4251,7 +4322,7 @@ end
 okTok = okTok and not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat"))
 
 if okTok and k == "babylove" and not F.babyOK then okTok = false end
-if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and zoneAt(pos) == myZone end
+if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and F.fieldZone(pos, 8) == myZone end
 
 do
 local now2 = os.clock()
@@ -4350,8 +4421,8 @@ end
 F.ROUTE_WIDTH = 30
 F.ROUTE_MAX = 10
 F.ROUTE_SPEED = 200
-F.TOP_SPEED = 200
-F.MIN_SPEED = 125
+F.TOP_SPEED = 250
+F.MIN_SPEED = 175
 -- rank 21+: every 5 studs closer = 5 slower (min 125), every 5 studs farther = 5 faster (max 200)
 function F.scaleSpeed(dist)
 return math.clamp(F.MIN_SPEED + math.floor(dist / 5) * 5, F.MIN_SPEED, F.TOP_SPEED)
@@ -4385,17 +4456,30 @@ return out
 end
 -- tween to the far token in one continuous run, flying through every token on the way
 F.ROUTE_REPLAN = 0.1
+F.ROUTE_NEAR = 22 -- pick up tokens this close first, before following the corridor
+F.ROUTE_RARE_BONUS = 6 -- a rare token counts as this many studs closer
+F.ROUTE_CHAIN = 6 -- at most this many nearby pickups in a row, then the corridor again
 -- tween to the far token, re-checking the route every F.ROUTE_REPLAN seconds so tokens that spawn
 -- on the way (or right next to me, during sprouts) are picked up instead of missed
+-- PLANNER: every token within F.ROUTE_PLAN_R is a candidate, not only a corridor. Each step picks the
+-- candidate with the best value per second (value from F.rtValue: 1-20 = 10, 21+ = 5, other = 3, plain = 1).
+-- The current target is kept unless a new one is clearly better, so the route does not zig-zag.
+F.ROUTE_PLAN_R = 70
+F.ROUTE_SWITCH = 1.15
+F.ROUTE_SPEED_EST = 200
 function F.routeFly(tok, abort)
 local speed = F.TOP_SPEED
 local result = "ok"
+local myRoute = {}
+F.curRoute = myRoute
+local abortOrig = abort
+abort = function() return F.curRoute ~= myRoute or (abortOrig and abortOrig()) end
 F.moving = (F.moving or 0) + 1
 setNoclip(true)
 pcall(function()
 local deadline = os.clock() + 8
 local done = setmetatable({}, { __mode = "k" })
-local part, last, planAt = nil, true, 0
+local part, planAt = nil, 0
 local gy, gyAt, gyX, gyZ, gyPart
 while true do
 local now = os.clock()
@@ -4407,22 +4491,27 @@ if not hrp then result = "aborted" return end
 
 if not part or not part.Parent or done[part] or now - planAt >= F.ROUTE_REPLAN then
 planAt = now
-part, last = tok.part, true
-local best, bd = nil, 1e18
-if F.sprFast then
-for _, t in ipairs(tokensNear(hrp.Position, 14, false, 40, nil, false)) do
-if t.part ~= tok.part and not done[t.part] and not F.isCollecting(t.part) then
-local d = (t.pos - hrp.Position).Magnitude
-if d < bd then best, bd = t.part, d end
+local looting = F.inLoot or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0)) or F.sprLooting or F.abilityLocked()
+local here = hrp.Position
+local cands = tokensNear(here, F.ROUTE_PLAN_R, true, 40, nil, looting)
+-- the chosen target is always a candidate, even when it is beyond the planner radius
+cands[#cands + 1] = { part = tok.part, pos = tok.part.Position, kind = tok.kind, rare = tok.rare }
+local bestP, bestS, curS = nil, 0, 0
+for _, t in ipairs(cands) do
+local tp = t.part
+if tp.Parent and not done[tp] and not F.isCollecting(tp) then
+local secs = (t.pos - here).Magnitude / F.ROUTE_SPEED_EST + F.RT_DWELL
+local s = F.rtValue(t) / secs
+if tp == part then curS = s end
+if s > bestS then bestP, bestS = tp, s end
 end
 end
-end
-if best then
-part, last = best, false
+if part and part.Parent and not done[part] and curS > 0 and bestS < curS * F.ROUTE_SWITCH then
+-- keep the current target
+elseif bestP then
+part = bestP
 else
-for _, e in ipairs(F.routeWaypoints(tok)) do
-if not done[e.part] and e.part.Parent and not F.isCollecting(e.part) then part, last = e.part, false break end
-end
+part = tok.part
 end
 end
 
@@ -4444,8 +4533,8 @@ local rot = hrp.CFrame - hrp.CFrame.Position
 if dist <= math.max(step, 1.5) then
 hrp.CFrame = CFrame.new(goal) * rot
 hrp.AssemblyLinearVelocity = Vector3.zero
-if last then return end
--- sit on the token for a few frames so the server registers the touch
+if part == tok.part then return end
+-- picked up on the way: touch it, then replan right away
 for _ = 1, F.ROUTE_DWELL do
 if not part.Parent or F.isCollecting(part) then break end
 local _, h = parts()
@@ -4470,9 +4559,11 @@ end
 end
 end)
 F.moving = math.max(0, (F.moving or 1) - 1)
+if F.curRoute == myRoute then F.curRoute = nil end
 setNoclip(false)
 return result
 end
+
 local function collect(tok, abort)
 local p = tok.part
 local _, hrp = parts()
@@ -4500,6 +4591,20 @@ if walkIt then F.walkOverride = isOther and F.OTHER_WALK or nil end
 local okg, res
 if not isOther and F.rankOf(tok) > 20 then
 okg, res = pcall(F.routeFly, tok, ab)
+elseif not isOther and not walkIt then
+-- priority 1-20: under 1s old = new route (cancels the running one); 1-2s = wait for a route already running, never start one;
+-- 2s or older = cancel any route and tween straight to it
+local first = F.firstSeen[p] or os.clock()
+local age = os.clock() - first
+if age < 1 then
+okg, res = pcall(F.routeFly, tok, ab)
+else
+if age < 2 and F.curRoute then
+while F.curRoute and not ab() and os.clock() - first < 2 do task.wait(0.1) end
+end
+if os.clock() - first >= 2 then F.curRoute = nil end
+okg, res = pcall(goTo, p.Position, 1.2, ab, F.RARE_SPEED, nil, p)
+end
 else
 okg, res = pcall(goTo, walkIt and tok.pos or p.Position, walkIt and 2 or 1.2, ab, fastArg, walkIt and "walk" or nil, p)
 end
@@ -5263,25 +5368,36 @@ local z = zoneAt(c)
 if z then return F.inZone(z, p, p.Y, 6) end
 return p
 end
-function F.kiteAway(m, label, want)
+F.KING_MIN, F.KING_WAIT, F.TUNNEL_MIN, F.TUNNEL_WAIT = 45, 52, 35, 45
+-- min: closer than this, walk back out. wait: farther than this, stand still. between them: hold.
+-- mode "circle": walk around the boss on a ring at the min distance. mode "line": walk straight away from it.
+function F.kiteAway(m, label, want, waitAt, mode)
 want = want or F.KITE_DIST
+waitAt = waitAt or (want + 10)
 local _, h, hum = parts()
 local r = rootOf(m)
 if not h or not r then return end
 local c = r.Position
 local away = Vector3.new(h.Position.X - c.X, 0, h.Position.Z - c.Z)
 local dist = away.Magnitude
-if dist > want + 10 then
+if dist > waitAt then
 if hum then hum:MoveTo(h.Position) end
 setAct("Attacking " .. label, "waiting, it is " .. math.floor(dist) .. " studs away")
 elseif dist < want then
+local goal
+if mode == "circle" then
+local ang = math.atan2(away.Z, away.X) + 0.7
+goal = F.fieldClamp(c, Vector3.new(c.X + math.cos(ang) * want, h.Position.Y, c.Z + math.sin(ang) * want))
+setAct("Attacking " .. label, "circling the boss, staying " .. want .. " studs back")
+else
 local dir = dist > 0.1 and away.Unit or Vector3.new(1, 0, 0)
-local goal = F.fieldClamp(c, Vector3.new(c.X + dir.X * want, h.Position.Y, c.Z + dir.Z * want))
-if hum then hum:MoveTo(goal) end
+goal = F.fieldClamp(c, Vector3.new(c.X + dir.X * want, h.Position.Y, c.Z + dir.Z * want))
 setAct("Attacking " .. label, "walking straight away, staying " .. want .. " studs back")
+end
+if hum then hum:MoveTo(goal) end
 else
 if hum then hum:MoveTo(h.Position) end
-setAct("Attacking " .. label, "holding " .. want .. " studs away")
+setAct("Attacking " .. label, "holding between " .. want .. " and " .. waitAt .. " studs")
 end
 task.wait(0.2)
 end
@@ -5291,7 +5407,7 @@ if os.clock() - (F.preAt or 0) > 0.5 then
 F.preAt = os.clock()
 if F.sproutUp() then break end
 end
-F.kiteAway(m, "King Beetle")
+F.kiteAway(m, "King Beetle", F.KING_MIN, F.KING_WAIT, "circle")
 end
 end
 
@@ -6124,7 +6240,7 @@ return false
 end
 
 function F.tunnelKite(m)
-F.kiteAway(m, "Tunnel Bear")
+F.kiteAway(m, "Tunnel Bear", F.TUNNEL_MIN, F.TUNNEL_WAIT, "line")
 end
 
 local function tunnelPhase()
@@ -6472,113 +6588,161 @@ F.sprDoneSet = {}
 return true
 end
 
-local swingWarned = {}
-local function swingWarn(key, msg)
-	if swingWarned[key] then return end
-	swingWarned[key] = true
-	warn("[FrostHop swing] " .. msg)
+-- per-tool swing memory, kept in a file so it survives server hops:
+-- good = the method that last worked for the tool, bad = methods that missed too often and never worked
+local SWING_FILE = FHK.FOLDER .. "/swing_" .. lp.UserId .. ".json"
+local swingDB = {}
+do
+local okR, raw = pcall(function() if FHK.canFile and isfile(SWING_FILE) then return readfile(SWING_FILE) end return nil end)
+if okR and type(raw) == "string" and raw ~= "" then
+local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
+if okD and type(data) == "table" then
+for name, rec in pairs(data) do
+if type(name) == "string" and type(rec) == "table" then
+swingDB[name] = { good = type(rec.good) == "string" and rec.good or nil, bad = type(rec.bad) == "table" and rec.bad or {} }
 end
-local function swingClick(tool)
-	return tool:FindFirstChild("ClickEvent", true)
 end
--- fallback used only when nothing else swung this pass (no ToolCollect, ClickEvent or collectStart):
--- a virtual left click at the screen centre (same idea as BeeMasterX's Auto Dig), throttled
-local lastVimClick = 0
-local function vimClick()
-	if os.clock() - lastVimClick < 0.2 then return false end
-	lastVimClick = os.clock()
-	local cam = workspace.CurrentCamera
-	if not cam then return false end
-	local vim = game:GetService("VirtualInputManager")
-	local x, y = cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2
-	local ok = pcall(function()
-		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
-		task.wait(0.03)
-		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
-	end)
-	return ok
 end
-
+end
+end
+local swingDirty, swingSaveAt = false, 0
+local function getRec(name)
+local rec = swingDB[name]
+if not rec then
+rec = { bad = {} }
+swingDB[name] = rec
+end
+rec.bad = rec.bad or {}
+rec.miss = rec.miss or {}
+return rec
+end
+local function saveSwing()
+if not FHK.canFile then return end
+local out = {}
+for name, rec in pairs(swingDB) do
+if rec.good or next(rec.bad) then out[name] = { good = rec.good, bad = rec.bad } end
+end
+pcall(writefile, SWING_FILE, HttpService:JSONEncode(out))
+swingDirty, swingSaveAt = false, os.clock()
+end
+genv.__FH_saveSwing = saveSwing -- lets shutdown (outside this block) save the swing memory
+-- saves at most every 2 s, and only when something changed
 task.spawn(function()
-	while not shuttingDown do
-		task.wait(0.05)
-		if not (on() and cfg.sproutSwing and cfg.hopSprouts) then F.dbg.swing = "off (sproutSwing/hopSprouts/farm off)" end
-		if on() and cfg.sproutSwing and cfg.hopSprouts then
-			local ok, err = pcall(function()
-				local fn = genv.__FH_sproutPos
-				local pos = fn and fn()
-				local c, hrp, hum = parts()
-				if not c then return end
-				if not pos then
-					swingWarn("nopos", "no sprout position found yet")
-					return
-				end
-				if flat(hrp.Position, pos) > 60 then F.dbg.swing = "sprout more than 60 studs away" return end
-
-				local tools = {}
-				for _, t in ipairs(c:GetChildren()) do
-					if t:IsA("Tool") then tools[#tools + 1] = t end
-				end
-				if #tools == 0 then
-					F.dbg.swing = "no tool equipped, equipping one"
-					local bp = lp:FindFirstChild("Backpack")
-					local pick
-					if bp then
-						for _, t in ipairs(bp:GetChildren()) do
-							if t:IsA("Tool") then
-								if swingClick(t) then pick = t break end
-								pick = pick or t
-							end
-						end
-					end
-					if pick then
-						hum:EquipTool(pick)
-					else
-						swingWarn("notool", "no tool equipped or in backpack")
-					end
-					return
-				end
-
-				local ev = ReplicatedStorage:FindFirstChild("Events")
-				local remote = ev and ev:FindFirstChild("ToolCollect")
-				if remote then remote:FireServer() end
-				local swung = remote ~= nil
-
-				for _, tool in ipairs(tools) do
-					local click = swingClick(tool)
-					if click and click:IsA("RemoteEvent") then
-						click:FireServer()
-						swung = true
-					else
-						local names = {}
-						for _, d in ipairs(tool:GetDescendants()) do
-							if #names < 15 then names[#names + 1] = d.ClassName .. ":" .. d.Name end
-						end
-						swingWarn("noclick" .. tool.Name, "no ClickEvent inside '" .. tool.Name .. "'. contents: " .. table.concat(names, ", "))
-					end
-					-- same call the Kocmoc script uses: the tool's own client script swings it with the local mouse object (no real click)
-					local ms = tool:FindFirstChild("ClientScriptMouse")
-					if not ms then F.dbg.swing = "tool '" .. tool.Name .. "' has no ClientScriptMouse" end
-					if ms and getsenv then
-						local okE, env = pcall(getsenv, ms)
-						if okE and env and env.collectStart then
-							pcall(env.collectStart, lp:GetMouse())
-							F.dbg.swing = "collectStart"
-							swung = true
-						end
-					end
-					tool:Activate()
-					if firesignal then pcall(firesignal, tool.Activated) end
-				end
-				if not swung and vimClick() then
-					F.dbg.swing = "virtual click fallback"
-				end
-			end)
-			if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
-		end
-	end
+while not shuttingDown do
+task.wait(2)
+if swingDirty and os.clock() - swingSaveAt >= 2 then saveSwing() end
+end
 end)
-
+-- AUTO SWING. Three ways to swing, tried one at a time. A way is working when the swing animation
+-- restarts after it fires. After MISSES_TO_ROTATE misses in a row it moves on to the next way.
+-- The way that worked last is remembered per tool (swing file) and used first next time.
+local function swingEv(name)
+local e = game:GetService("ReplicatedStorage"):FindFirstChild("Events")
+return e and e:FindFirstChild(name)
+end
+local SWING_METHODS = {
+{ key = "activate", fire = function(t) t:Activate() end },
+{ key = "collect", fire = function() local r = swingEv("ToolCollect") if r then r:FireServer() end end },
+{ key = "click", fire = function(t) local c = t:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteEvent") then c:FireServer() end end },
+}
+local FIRE_GAP, JUDGE_AFTER, MISSES_TO_ROTATE = 0.45, 0.25, 2
+local swSt = { m = 1, tool = nil, pending = false, judgeAt = 0, lastFire = 0, misses = 0, snap = nil }
+local function swSnapshot(hum)
+local snap = {}
+if hum then for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do snap[tr] = tr.TimePosition end end
+return snap
+end
+-- true when a non-looping animation restarted since the snapshot (looping idles are ignored)
+local function swRestarted(hum, snap)
+if not hum then return false end
+for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do
+if not tr.Looped then
+local was = snap[tr]
+if (was == nil and tr.TimePosition < 0.25) or (was ~= nil and tr.TimePosition < was) then return true end
+end
+end
+return false
+end
+local function swUseTool(name)
+local rec = getRec(name)
+if swSt.tool ~= name then
+swSt.tool = name
+swSt.m, swSt.misses, swSt.pending = 1, 0, false
+for i, mm in ipairs(SWING_METHODS) do if mm.key == rec.good then swSt.m = i end end
+end
+return rec
+end
+local lastEquipTry = 0
+local EQUIP_EVERY = 0.5
+local function swingTick(tool, hum)
+local now = os.clock()
+local rec = swUseTool(tool.Name)
+local m = SWING_METHODS[swSt.m]
+if swSt.pending then
+if now < swSt.judgeAt then return end
+swSt.pending = false
+if swRestarted(hum, swSt.snap) then
+swSt.misses = 0
+if rec.good ~= m.key then rec.good = m.key swingDirty = true end
+F.dbg.swing = "swing ok: " .. m.key
+else
+swSt.misses = swSt.misses + 1
+if swSt.misses >= MISSES_TO_ROTATE then
+swSt.misses = 0
+if rec.good == m.key then rec.good = nil swingDirty = true end
+swSt.m = swSt.m % #SWING_METHODS + 1
+F.dbg.swing = "no swing, trying " .. SWING_METHODS[swSt.m].key
+end
+end
+end
+if now - swSt.lastFire < FIRE_GAP then return end
+swSt.lastFire = now
+swSt.snap = swSnapshot(hum)
+local okF, err = pcall(SWING_METHODS[swSt.m].fire, tool)
+if not okF then F.dbg.swing = "error: " .. tostring(err) end
+swSt.pending, swSt.judgeAt = true, now + JUDGE_AFTER
+end
+task.spawn(function()
+while not shuttingDown do
+if not (on() and cfg.sproutSwing and cfg.hopSprouts) then
+F.dbg.swing = "off (sproutSwing/hopSprouts/farm off)"
+swSt.pending = false
+task.wait(0.5)
+else
+local ok, err = pcall(function()
+local c, hrp, hum = parts()
+if not (c and hrp and hum) then return end
+local fn = genv.__FH_sproutPos
+local pos = fn and fn()
+if not pos then F.dbg.swing = "no sprout found" return end
+if flat(hrp.Position, pos) > 60 then F.dbg.swing = "sprout more than 60 studs away" return end
+local tool = c:FindFirstChildOfClass("Tool")
+if not tool then
+local now = os.clock()
+if now - lastEquipTry >= EQUIP_EVERY then
+lastEquipTry = now
+local bp = lp:FindFirstChild("Backpack")
+local pick
+if bp then
+for _, t in ipairs(bp:GetChildren()) do
+if t:IsA("Tool") then
+if t:FindFirstChild("ClickEvent", true) then pick = t break end
+pick = pick or t
+end
+end
+end
+if pick then hum:EquipTool(pick) F.dbg.swing = "equipped " .. pick.Name
+else F.dbg.swing = "no tool in backpack" end
+end
+return
+end
+swingTick(tool, hum)
+end)
+if not ok then F.dbg.swing = "error: " .. tostring(err) end
+task.wait(0.1)
+end
+end
+end)
 
 F.dodging = false
 F.dodgeIgnore = setmetatable({}, { __mode = "k" })
@@ -8587,16 +8751,66 @@ local alive = true
 local claims = setmetatable({}, { __mode = "k" })
 local forced = setmetatable({}, { __mode = "k" })
 
+local function readProp(o, p) return o[p] end
+local function writeProp(o, p, v) o[p] = v end
+local function isGone(o) return o.Parent == nil end
+local FPS_KEYS = { "fpsHideBees", "fpsDestroyTextures", "fpsDestroyDecor", "fpsBoost", "fpsHidePlayers", "fpsHideTokens", "fpsHideMarks", "fpsHideEffects" }
+local function anyBoostOn()
+for _, k in ipairs(FPS_KEYS) do if cfg[k] then return true end end
+return false
+end
+-- values kept forced on claimed objects, because the game sometimes turns effects or parts back on
+local FORCED = { LocalTransparencyModifier = 1, Transparency = 1, Enabled = false }
+local forcedList, forcedSet, forcedCur = {}, {}, 1
+
 local function claim(obj, prop, value, key)
-pcall(function()
 local props = claims[obj]
 if not props then props = {} claims[obj] = props end
 local c = props[prop]
-if not c then c = { old = obj[prop], keys = {} } props[prop] = c end
+if not c then
+local ok, old = pcall(readProp, obj, prop)
+if not ok then return end
+c = { old = old, keys = {} }
+props[prop] = c
+end
 c.keys[key] = true
-obj[prop] = value
-if prop == "LocalTransparencyModifier" or prop == "Transparency" or prop == "Enabled" then forced[obj] = true end
-end)
+if FORCED[prop] ~= nil and not forcedSet[obj] then
+forcedSet[obj] = true
+forcedList[#forcedList + 1] = obj
+end
+if FORCED[prop] ~= nil and not c.watched then
+c.watched = true
+-- forceBatch re-applies FORCED values; no per-object signal connection (that was the cost)
+end
+local okc, cur = pcall(readProp, obj, prop)
+if okc and cur ~= value then pcall(writeProp, obj, prop, value) end
+end
+
+-- re-applies forced values in small time slices, so it never causes a frame spike
+local function forceBatch(budget)
+local t0 = os.clock()
+while #forcedList > 0 do
+if forcedCur > #forcedList then forcedCur = 1 end
+local obj = forcedList[forcedCur]
+local props = claims[obj]
+local okG, gone = pcall(isGone, obj)
+if (not props) or next(props) == nil or (okG and gone) then
+local last = #forcedList
+forcedList[forcedCur] = forcedList[last]
+forcedList[last] = nil
+forcedSet[obj] = nil
+else
+for prop in pairs(props) do
+local want = FORCED[prop]
+if want ~= nil then
+local okR, cur = pcall(readProp, obj, prop)
+if okR and cur ~= want then pcall(writeProp, obj, prop, want) end
+end
+end
+forcedCur = forcedCur + 1
+end
+if os.clock() - t0 > budget then return end
+end
 end
 
 local function release(key)
@@ -8605,7 +8819,7 @@ for prop, c in pairs(props) do
 if c.keys[key] then
 c.keys[key] = nil
 if next(c.keys) == nil then
-pcall(function() obj[prop] = c.old end)
+pcall(writeProp, obj, prop, c.old)
 props[prop] = nil
 end
 end
@@ -8631,8 +8845,17 @@ claim(d, "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None, key)
 end
 end
 
+local wsCache, wsCacheAt = {}, 0
+local function cachedWorkspaceChild(name)
+local now = os.clock()
+if now - wsCacheAt > 1 then wsCache, wsCacheAt = {}, now end
+local f = wsCache[name]
+if f == nil then f = workspace:FindFirstChild(name) or false wsCache[name] = f end
+return f or nil
+end
 local function inFolder(d, parent, name)
-local f = parent and parent:FindFirstChild(name)
+local f
+if parent == workspace then f = cachedWorkspaceChild(name) else f = parent and parent:FindFirstChild(name) end
 return f ~= nil and (d == f or d:IsDescendantOf(f))
 end
 
@@ -8641,7 +8864,7 @@ return inFolder(d, workspace, "Collectibles") or inFolder(d, workspace.CurrentCa
 end
 
 local function isMark(d)
-local root = workspace:FindFirstChild("Particles")
+local root = cachedWorkspaceChild("Particles")
 if not (root and d:IsDescendantOf(root)) then return false end
 while d and d ~= root do
 local n = string.lower(d.Name)
@@ -8757,7 +8980,6 @@ claim(d, "Haze", 0, "fpsBoost")
 elseif d:IsA("BasePart") and not d:IsA("Terrain") then
 claim(d, "CastShadow", false, "fpsBoost")
 claim(d, "Reflectance", 0, "fpsBoost")
-claim(d, "Material", Enum.Material.SmoothPlastic, "fpsBoost")
 if d:IsA("MeshPart") then claim(d, "RenderFidelity", Enum.RenderFidelity.Performance, "fpsBoost") end
 end
 end,
@@ -8784,9 +9006,9 @@ local function hideFx(d)
 claim(d, "Enabled", false, "fpsHideEffects")
 fxSet[d] = true
 end
-local function dispatch(d, only)
+local function dispatch(d, only, topArg)
 if not alive or not d.Parent then return end
-local top = topOf(d)
+local top = topArg or topOf(d)
 if not top then
 if want("fpsBoost", only) and d:IsDescendantOf(Lighting) then pcall(handlers.fpsBoost, d) end
 return
@@ -8797,7 +9019,7 @@ if want("fpsHideEffects", only) and isEffect(d) then pcall(hideFx, d) end
 local tn = top.Name
 if tn == "Decorations" then
 if want("fpsDestroyDecor", only) then pcall(F2_decor, d) end
-return
+if not d.Parent then return end
 elseif tn == "Bees" then
 if want("fpsHideBees", only) then pcall(hide, d, "fpsHideBees") end
 if want("fpsBoost", only) then pcall(boostEffectOnly, d) end
@@ -8839,10 +9061,10 @@ claim(terrain, prop, 0, "fpsBoost")
 end
 end
 -- same settings change as before, but applied once the character has stood still for about a second,
--- so the mesh/quality reload does not hitch movement. Still applied after 20 s at most.
+-- so the mesh/quality reload does not hitch movement. Still applied after 5 s at most.
 task.spawn(function()
 local stillFor, waited = 0, 0
-while cfg.fpsBoost and not shuttingDown and waited < 20 do
+while cfg.fpsBoost and not shuttingDown and waited < 5 do
 local c = lp.Character
 local hum = c and c:FindFirstChildOfClass("Humanoid")
 if hum and hum.MoveDirection.Magnitude < 0.1 then stillFor = stillFor + 0.25 else stillFor = 0 end
@@ -8851,55 +9073,155 @@ waited = waited + 0.25
 task.wait(0.25)
 end
 if not cfg.fpsBoost or shuttingDown then return end
-pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
-pcall(function() claim(settings().Rendering, "MeshPartDetailLevel", Enum.MeshPartDetailLevel.Level04, "fpsBoost") end)
-pcall(function() claim(UserSettings():GetService("UserGameSettings"), "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1, "fpsBoost") end)
-end)
 if terrain then
 pcall(function() claim(terrain, "Decoration", false, "fpsBoost") end)
 pcall(function() if sethiddenproperty then sethiddenproperty(terrain, "Decoration", false) end end)
 end
+pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
+pcall(function() claim(settings().Rendering, "MeshPartDetailLevel", Enum.MeshPartDetailLevel.Level04, "fpsBoost") end)
+pcall(function() claim(UserSettings():GetService("UserGameSettings"), "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1, "fpsBoost") end)
+end)
 end
 
 local running = {}
-local function applyKeys(keys)
-local jobs, only = {}, {}
-for k in pairs(keys) do
-running[k] = (running[k] or 0) + 1
-jobs[k], only[k] = running[k], true
+local SCOPED = { fpsHideMarks = "Particles", fpsHideBees = "Bees", fpsHideTokens = "Collectibles", fpsDestroyDecor = "Decorations" }
+local SWEEP_BUDGET = 0.0045 -- seconds of work per frame; long jobs are spread over frames
+local sweepId = 0
+
+-- instance classes the booster can act on. Cached per ClassName, so each class is checked once.
+local relClassCache = {}
+local function relevant(d)
+local cn = d.ClassName
+local r = relClassCache[cn]
+if r == nil then
+r = d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
+or d:IsA("SpecialMesh") or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
+or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Light")
+or d:IsA("Highlight") or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("ImageLabel")
+or d:IsA("ImageButton") or d:IsA("Humanoid") or d:IsA("Atmosphere") or d:IsA("Clouds") or d:IsA("PostEffect")
+relClassCache[cn] = r
 end
-task.spawn(function()
-if only.fpsBoost then boostWorld() end
+return r
+end
+
+-- walks the roots with an explicit stack (no full descendant list), calling visit() on relevant
+-- instances with their top-level folder. Work is capped per frame; keepGoing() is checked after each pause.
+local function walkBudgeted(roots, visit, keepGoing)
+local stack, tops, n = {}, {}, 0
+for _, r in ipairs(roots) do
+for _, c in ipairs(r:GetChildren()) do
+n = n + 1
+stack[n] = c
+tops[n] = (r == workspace) and c or r
+end
+end
 local t0 = os.clock()
-local scoped = { fpsHideMarks = "Particles", fpsHideBees = "Bees", fpsHideTokens = "Collectibles" }
-local roots, allScoped = {}, true
-for k in pairs(only) do
-if scoped[k] then
-local f = workspace:FindFirstChild(scoped[k])
-if f then roots[#roots + 1] = f end
+while n > 0 do
+local d, top = stack[n], tops[n]
+stack[n], tops[n] = nil, nil
+n = n - 1
+if d.Parent then
+if relevant(d) then pcall(visit, d, top) end
+if d.Parent then
+local kids = d:GetChildren()
+for i = 1, #kids do
+n = n + 1
+stack[n] = kids[i]
+tops[n] = top
+end
+end
+end
+if os.clock() - t0 > SWEEP_BUDGET then
+task.wait()
+if not keepGoing() then return end
+t0 = os.clock()
+end
+end
+end
+
+-- the instances each booster needs: scoped folders when only scoped boosters are on,
+-- other players' characters for Hide players, otherwise the whole workspace
+local function sweepRoots()
+local roots, seen, scopedOnly = {}, {}, true
+local function add(inst) if inst and not seen[inst] then seen[inst] = true roots[#roots + 1] = inst end end
+for _, k in ipairs(FPS_KEYS) do
+if cfg[k] then
+if SCOPED[k] then
+add(cachedWorkspaceChild(SCOPED[k]))
+if k == "fpsHideTokens" then add(workspace.CurrentCamera) end
+elseif k == "fpsHidePlayers" then
+for _, p in ipairs(Players:GetPlayers()) do
+if p ~= lp and p.Character then add(p.Character) end
+end
 else
-allScoped = false
+scopedOnly = false
 end
 end
-if allScoped and #roots > 0 then else roots = { workspace } end
-local budget = 0.012
-local list = {}
-for _, root in ipairs(roots) do
-for _, d in ipairs(root:GetDescendants()) do list[#list + 1] = d end
 end
-for _, d in ipairs(list) do
-dispatch(d, only)
-if os.clock() - t0 > budget then
+if not scopedOnly then return { workspace } end
+return roots
+end
+
+local function runSweep()
+sweepId = sweepId + 1
+local id = sweepId
+local roots = sweepRoots()
+task.spawn(function()
+walkBudgeted(roots, function(d, top) dispatch(d, nil, top) end, function()
+return id == sweepId and alive and not shuttingDown and anyBoostOn()
+end)
+end)
+end
+
+-- instances added after the sweep (spawned tokens, bees, particles, parts) are queued and handled in small batches
+local queue, queued = {}, false
+local function drain()
+local batch = queue
+queue, queued = {}, false
+local t0 = os.clock()
+for _, d in ipairs(batch) do
+if not alive then return end
+pcall(dispatch, d)
+if os.clock() - t0 > SWEEP_BUDGET then
 task.wait()
 t0 = os.clock()
-if not alive then return end
-for k, j in pairs(jobs) do
-if not cfg[k] or running[k] ~= j then only[k], jobs[k] = nil, nil end
-end
-if next(only) == nil then return end
 end
 end
-end)
+end
+local function onAdded(d)
+if not relevant(d) or not anyBoostOn() then return end
+queue[#queue + 1] = d
+if not queued then
+queued = true
+task.defer(drain)
+end
+end
+
+-- a DescendantAdded listener exists only while a booster that needs it is on, so with boosters off there is no listener at all
+local watchers = {}
+local function refreshWatchers()
+local want = {}
+if anyBoostOn() then
+for _, r in ipairs(sweepRoots()) do want[r] = true end
+end
+if cfg.fpsBoost then want[Lighting] = true end
+for r, c in pairs(watchers) do
+if not want[r] then
+pcall(function() c:Disconnect() end)
+watchers[r] = nil
+end
+end
+for r in pairs(want) do
+if not watchers[r] then
+watchers[r] = r.DescendantAdded:Connect(onAdded)
+end
+end
+end
+
+local function applyKeys(keys)
+if keys.fpsBoost then boostWorld() end
+runSweep()
+refreshWatchers()
 end
 local function apply(key) applyKeys({ [key] = true }) end
 
@@ -9001,59 +9323,44 @@ apply(key)
 else
 running[key] = (running[key] or 0) + 1
 release(key)
+refreshWatchers()
 end
 end)
 end
 footer(pSet)
 
-local queue, queued = {}, false
-local function drain()
-local batch = queue
-queue, queued = {}, false
-local t0 = os.clock()
-for _, d in ipairs(batch) do
-dispatch(d)
-if os.clock() - t0 > 0.002 then
-task.wait()
-t0 = os.clock()
-end
-end
-end
-local function onAdded(d)
-queue[#queue + 1] = d
-if not queued then
-queued = true
-task.defer(drain)
-end
-end
-conns[#conns + 1] = workspace.DescendantAdded:Connect(onAdded)
-conns[#conns + 1] = Lighting.DescendantAdded:Connect(function(d) handle(d, "fpsBoost") end)
 task.spawn(function()
+local nextRefresh = 0
 while alive and not shuttingDown do
 task.wait(0.5)
-if cfg.fpsHideEffects then
-for fx in pairs(fxSet) do
-if fx.Parent == nil then
-fxSet[fx] = nil
-elseif fx.Enabled then
-pcall(function() fx.Enabled = false end)
-end
-end
+forceBatch(0.002)
+local now = os.clock()
+if now >= nextRefresh then
+nextRefresh = now + 5
+pcall(refreshWatchers)
 end
 end
 end)
+
 conns[#conns + 1] = { Disconnect = function()
 alive = false
+for _, c in pairs(watchers) do pcall(function() c:Disconnect() end) end
+for r in pairs(watchers) do watchers[r] = nil end
 for key in pairs(handlers) do release(key) end
 end }
 
-do
-local startKeys, anyKey = {}, false
+local fpsArmed = false
+local function armFps()
+if fpsArmed then return end
+local keys, any = {}, false
 for _, item in ipairs(list) do
-if cfg[item[2]] then startKeys[item[2]], anyKey = true, true end
+if cfg[item[2]] then keys[item[2]] = true any = true end
 end
-if anyKey then applyKeys(startKeys) end
+if any then fpsArmed = true applyKeys(keys) end
 end
+FHK.armFps = armFps
+-- with fpsOnlyOnFind on, saved FPS settings wait until startRun sees a find on this server
+if not cfg.fpsOnlyOnFind then armFps() end
 
 task.spawn(function()
 local function isGone(o) return o.Parent == nil end
@@ -9072,26 +9379,6 @@ end
 end
 end
 end
-for obj in pairs(forced) do
-local props = claims[obj]
-local ok, gone = pcall(isGone, obj)
-if not props then
-forced[obj] = nil
-elseif ok and gone then
-for prop, c in pairs(props) do pcall(function() obj[prop] = c.old end) end
-claims[obj] = nil
-forced[obj] = nil
-else
-for prop in pairs(props) do
-if prop == "LocalTransparencyModifier" or prop == "Transparency" then
-pcall(force, obj, prop, 1)
-elseif prop == "Enabled" then
-pcall(force, obj, prop, false)
-end
-end
-end
-end
-
 local me = lp.Character
 if me and nowH - lastMeSweep > 10 then
 lastMeSweep = nowH
@@ -9110,13 +9397,9 @@ end
 
 if cfg.fpsDestroyTextures and nowH - lastFlowerSweep > 20 then
 lastFlowerSweep = nowH
-local fl = workspace:FindFirstChild("Flowers")
+local fl = cachedWorkspaceChild("Flowers")
 if fl then
-for i, d in ipairs(fl:GetDescendants()) do
-if not (alive and cfg.fpsDestroyTextures) then break end
-pcall(handlers.fpsDestroyTextures, d)
-if i % 1500 == 0 then task.wait() end
-end
+walkBudgeted({ fl }, function(d) pcall(handlers.fpsDestroyTextures, d) end, function() return alive and cfg.fpsDestroyTextures end)
 end
 end
 end
@@ -9130,6 +9413,7 @@ stopRun()
 for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 pcall(function() gui:Destroy() end)
 pcall(saveCfg)
+pcall(function() if genv.__FH_saveSwing then genv.__FH_saveSwing() end end)
 pcall(saveRewards)
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown == shutdown then genv.__FROSTHOP = nil end
 end
