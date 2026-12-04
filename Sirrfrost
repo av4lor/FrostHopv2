@@ -160,6 +160,9 @@ gatherWait = 8,
 killKing = false,
 killTunnel = false,
 killCrab = false,
+crabMethod = "Walk",
+crabTokens = true,
+crabOil = false,
 babyLove = true,
 babyLoveId = "1472256444",
 autoPlanters = false,
@@ -5575,6 +5578,24 @@ local z = fz and fz:FindFirstChild("Coconut Field")
 if z and z:IsA("BasePart") then return z end
 return nil
 end
+-- Oil during the crab fight (from BubbleHop): uses one Oil when the buff has run out and you own at least one
+function F.crabOil()
+if not cfg.crabOil then return false end
+if os.clock() < (F.oilNext or 0) then return false end
+F.oilNext = os.clock() + 1
+local okE, eggs = pcall(function() return require(ReplicatedStorage:WaitForChild("ClientStatCache", 2)):Get().Eggs end)
+if not okE or type(eggs) ~= "table" or (tonumber(eggs.Oil) or 0) < 1 then return false end
+local okB, started = pcall(function() return require(ReplicatedStorage.Gui.TileDisplay.BuffTile).GetBuffInfo("Oil") end)
+if not okB then return false end
+if type(started) == "number" and 600 - (os.time() - started) > 0 then return false end
+local ev = ReplicatedStorage:FindFirstChild("Events")
+local cmd = ev and ev:FindFirstChild("PlayerActivesCommand")
+if not cmd then return false end
+F.oilNext = os.clock() + 10
+setAct("Attacking Coconut Crab", "using Oil")
+pcall(function() cmd:FireServer({ Name = "Oil" }) end)
+return true
+end
 function F.crabBegin()
 local st = { disks = {}, coconuts = 0, field = F.crabField() }
 local particles = workspace:FindFirstChild("Particles")
@@ -5664,7 +5685,7 @@ if hum and best then hum:MoveTo(Vector3.new(best.X, here.Y, best.Z)) end
 task.wait(0.15)
 return true
 end
-if cfg.farmTokens then
+if cfg.farmTokens and cfg.crabTokens ~= false then
 local bestT, bdT
 for _, tk in ipairs(tokensNear(field.Position, math.max(field.Size.X, field.Size.Z) / 2 + 10, true, 50)) do
 if zoneAt(tk.pos) == field and not F.crabHit(avoid, tk.pos, 3) then
@@ -5801,7 +5822,8 @@ end
 local function combat(t)
 local m = t.m
 local isTunnel = t.label == "Tunnel Bear"
-local isCrab = t.label == "Coconut Crab"
+local crabAny = t.label == "Coconut Crab"
+local isCrab = crabAny and cfg.crabMethod ~= "Tween"
 
 local isVic, isWindy = t.kind == "vic", t.kind == "windy"
 local giftedVic = isVic and string.find(m.Name, "Gifted", 1, true) ~= nil
@@ -5821,7 +5843,7 @@ setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
 
 
 local ground = groundBelow(root.Position)
-local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel) and "tween" or nil
+local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel or crabAny) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
 local _, hrpT = parts()
 local isKing = t.label == "King Beetle"
@@ -5865,6 +5887,7 @@ if isTunnel and r then
 F.tunnelKite(m)
 did = true
 end
+if crabAny then F.crabOil() end
 if isCrab and r and crabSt and F.crabStep(m, crabSt) then did = true end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
@@ -5962,10 +5985,12 @@ end
 if cfg.farmTokens then
 F.fastRewards = isTunnel
 local lootAt, lootSecs = groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind)
-if isCrab then
+if crabAny then
 local cf = F.crabField()
 if cf then lootAt = Vector3.new(cf.Position.X, cf.Position.Y + cf.Size.Y / 2 + 3, cf.Position.Z) end
-lootSecs = math.max(lootSecs, 40)
+lootSecs = 60
+F.sprLooting = true
+F.fastRewards = true
 end
 lootAround(lootAt, lootSecs, false, true)
 F.fastRewards = false
@@ -8996,7 +9021,6 @@ local cBossSet = card(pBoss)
 addToggle(cBossSet, "Enable Mondo hop", "hopMondo")
 addToggle(cBossSet, "Auto kill King Beetle", "killKing")
 addToggle(cBossSet, "Auto kill Tunnel Bear", "killTunnel")
-addToggle(cBossSet, "Auto kill Coconut Crab", "killCrab")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addToggle(cBossSet, "Baby Love token", "babyLove")
 addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
@@ -9009,6 +9033,12 @@ bossResult.Text = n .. " would count\n" .. text
 end)
 end)
 btb.Size = UDim2.new(1, 0, 0, 32)
+local cCrab = card(pBoss, "Coconut Crab")
+for _, b in ipairs(BOSS.LIST) do
+if b.key == "crab" then addStat(cCrab, "Status", function() return BOSS.statusText(b) end) end
+end
+addToggle(cCrab, "Auto kill Coconut Crab", "killCrab")
+FHK.crabCard = cCrab
 local cBoss2 = card(pBoss)
 addToggle(cBoss2, "Hop for Tunnel / King / Crab", "hopBosses")
 addToggle(cBoss2, "Tunnel Bear", "hopTunnel")
@@ -10411,6 +10441,14 @@ end)
 FHK.ddRegistry[#FHK.ddRegistry + 1] = d
 d.restyle()
 return d
+end
+if FHK.crabCard then
+FHK.themedDropdown(FHK.crabCard, "Kill method", { "Tween", "Walk" }, function() return cfg.crabMethod == "Tween" and 1 or 2 end, function(i)
+cfg.crabMethod = i == 1 and "Tween" or "Walk"
+pcall(saveCfg)
+end)
+addToggle(FHK.crabCard, "Pick up tokens while fighting", "crabTokens")
+addToggle(FHK.crabCard, "Use Oil during the fight", "crabOil")
 end
 local themeNames = {}
 for i, t in ipairs(FHK.THEMES) do themeNames[i] = t.name end
