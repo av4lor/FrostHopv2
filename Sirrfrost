@@ -1,5 +1,5 @@
 local FHK = {}
-FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
+FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/Sirrfrosty/refs/heads/main/Frosthop%20v2.lua"
 FHK.UI_NAME = "FrostHop"
 FHK.VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
@@ -57,6 +57,7 @@ local cfg = {
 enabled = false,
 tab = "Main",
 collapsed = false,
+convertHoney = false,
 win = { x = -1, y = -1 },
 sq = { x = -1, y = -1 },
 hopVic = true,
@@ -83,6 +84,8 @@ bossWait = 15,
 hopMondo = false,
 mondoWait = 20,
 roleMain = false,
+themeIdx = 1,
+uiStyleIdx = 1,
 roleAlt = false,
 autoLoad = true,
 altKeepHopping = true,
@@ -115,9 +118,8 @@ fpsDestroyDecor = false,
 fpsBoost = false,
 fpsHidePlayers = false,
 fpsHideTokens = false,
-fpsHideMarks = false,
-fpsHideEffects = false,
-fpsOnlyOnFind = true,
+fpsHideMarks = true,
+fpsHideEffects = true,
 farmOn = true,
 autoClaimHive = true,
 walkSpeed = 50,
@@ -399,7 +401,7 @@ while not shuttingDown do
 task.wait(1)
 local ready = game:IsLoaded() and workspace:FindFirstChild("Monsters") and workspace:FindFirstChild("FlowerZones")
 and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-if ready then FHK.netStreak = 0 return end
+if ready then return end
 if not cfg.enabled then
 t0, errSince = os.clock(), nil
 else
@@ -409,6 +411,16 @@ local stuckFor = tonumber(cfg.loadStuck) or 20
 local isStuck = stuckFor > 0 and os.clock() - t0 > stuckFor
 if (errSince and os.clock() - errSince >= 2) or isStuck then
 errSince, t0 = nil, os.clock()
+-- from BubbleHop (App:RejoinStuck): 3 stuck rejoins within 10 minutes, then wait 5 minutes before trying again
+local nowT = os.time()
+local tries = nowT - (tonumber(cfg.loadRejoinAt) or 0) < 600 and (tonumber(cfg.loadRejoins) or 0) or 0
+cfg.loadRejoins, cfg.loadRejoinAt = tries + 1, nowT
+pcall(saveCfg)
+if tries >= 3 then
+local dl = os.clock() + 300
+while not shuttingDown and os.clock() < dl do task.wait(1) end
+errSince, t0 = nil, os.clock()
+end
 pcall(TeleportService.TeleportCancel, TeleportService)
 task.wait(0.2)
 if cfg.followJob ~= "" and os.time() - (tonumber(cfg.followAt) or 0) < 180 then
@@ -445,23 +457,36 @@ local t = seen[id]
 return t ~= nil and (os.time() - t) < (math.max(tonumber(cfg.seenMins) or 5, 5) * 60)
 end
 FHK.seenAt = function(id) return seen[id] end
-FHK.badJobs = {}
-FHK.markBad = function(id, secs)
-if type(id) == "string" and id ~= "" then FHK.badJobs[id] = os.time() + (secs or 900) end
-end
-FHK.isBad = function(id) local t = FHK.badJobs[id] return t ~= nil and t > os.time() end
-FHK.failKind = function(m)
-local t = string.lower(tostring(m or ""))
-if string.find(t, "full", 1, true) then return "full", 900 end
-if string.find(t, "no longer", 1, true) or string.find(t, "not available", 1, true) or string.find(t, "unavailable", 1, true)
-or string.find(t, "does not exist", 1, true) or string.find(t, "shut", 1, true) or string.find(t, "invalid", 1, true) then return "gone", 1800 end
-if string.find(t, "connect", 1, true) or string.find(t, "network", 1, true) or string.find(t, "internet", 1, true) or string.find(t, "timed out", 1, true) then return "net", 0 end
-return "other", 300
-end
 FHK.markSeen(game.JobId)
 local statusText = "Stopped"
 FHK.statusLabels = {}
 FHK.hopWords = { "Hopping", "Hop took", "Finding a server", "Server hopping", "Rate limited", "Teleport failed", "No server", "Data still saving", "Rejoining", "Connection problem", "Joining", "Alt find" }
+FHK.CONFIG_PRIVATE = { whUrl = true, whUserId = true, whAvatar = true, followJob = true, followAt = true, loadRejoins = true, loadRejoinAt = true }
+function FHK.exportConfig()
+local shared = {}
+for k, v in pairs(cfg) do
+if type(v) ~= "table" and not FHK.CONFIG_PRIVATE[k] then shared[k] = v end
+end
+return game:GetService("HttpService"):JSONEncode({ format = "FrostHop", version = 1, settings = shared })
+end
+function FHK.importConfig(text)
+if type(text) ~= "string" or #text == 0 or #text > 65536 then return false, "Paste a config under 64 KB" end
+local Http = game:GetService("HttpService")
+local ok, value = pcall(Http.JSONDecode, Http, text)
+if not ok or type(value) ~= "table" then return false, "Invalid config JSON" end
+if value.format ~= "FrostHop" or value.version ~= 1 then return false, "Unsupported config format or version" end
+local imported = value.settings
+if type(imported) ~= "table" then return false, "Config settings must be an object" end
+local n = 0
+for k, v in pairs(imported) do
+if type(v) ~= "table" and not FHK.CONFIG_PRIVATE[k] and cfg[k] ~= nil and type(cfg[k]) == type(v) then
+cfg[k] = v
+n = n + 1
+end
+end
+saveCfg()
+return true, n
+end
 local function setStatus(t)
 if FHK.hopShow then t = "Hopping server"
 else
@@ -1601,7 +1626,7 @@ end
 if red and white then return "festive sprout" end
 if v < 0.2 then return "debug sprout" end
 if ps[1].Transparency > 0.2 and (h > 0.8 or h < 0.02) and s > 0.2 then return "gummy sprout" end
-if s < 0.15 and v > 0.45 then return "basic sprout" end
+if s < 0.15 and v > 0.45 then return "rare sprout" end
 if h >= 0.08 and h < 0.17 and s > 0.4 and v > 0.5 then return "epic sprout" end
 if h >= 0.22 and h < 0.45 and s > 0.35 then
 if v > 0.85 and s > 0.5 then return "supreme sprout" end
@@ -1632,19 +1657,6 @@ if ok and cf then return cf.Position, c.Name, c end
 end
 end
 return nil
-end
-do
-local rawSprout = FHK.RLY_SPROUT_POS
-local sc = { at = -1 }
-FHK.RLY_SPROUT_POS = function(prefer, only)
-if prefer or only then return rawSprout(prefer, only) end
-local now = os.clock()
-if now - sc.at >= 0.2 or (sc.i and not sc.i.Parent) then
-sc.at = now
-sc.p, sc.n, sc.i = rawSprout()
-end
-return sc.p, sc.n, sc.i
-end
 end
 genv.__FH_sproutPos = FHK.RLY_SPROUT_POS
 local function sproutReport()
@@ -1788,16 +1800,8 @@ FHK.saveBlockUntil = os.clock() + 120 * FHK.saveStreak
 end
 return true
 end
-FHK.noteFail = function(msg)
-if FHK.isSaveErr(msg) then return "save" end
-local kind, secs = FHK.failKind(msg)
-if kind == "net" then FHK.netStreak = (FHK.netStreak or 0) + 1 return kind end
-if FHK.lastTarget and (kind == "full" or kind == "gone") then FHK.markBad(FHK.lastTarget, secs) end
-return kind
-end
 conns[#conns + 1] = TeleportService.TeleportInitFailed:Connect(function(_, _, msg)
 FHK.noteSaveErr(msg, true)
-FHK.noteFail(msg)
 tpFailed = true
 tpBusy = false
 end)
@@ -1939,7 +1943,7 @@ for _, s in ipairs(data.data) do
 if s.id and not have[s.id] then
 have[s.id] = true
 local p, m = s.playing or 0, s.maxPlayers or 6
-list[#list + 1] = { id = s.id, p = p, m = m, g = s.ping, t = os.time() }
+list[#list + 1] = { id = s.id, p = p, m = m, g = s.ping }
 local mp = tonumber(cfg.maxPing) or 0
 if p < m and p <= cfg.maxPlayers and (mp <= 0 or s.ping == nil or s.ping <= mp) then good = good + 1 end
 end
@@ -1975,7 +1979,7 @@ if not list or #list == 0 then return nil end
 local function anyFresh(l)
 local n = 0
 for _, s in ipairs(l) do
-if s.id ~= game.JobId and s.p < s.m and not FHK.isSeen(s.id) and not FHK.isBad(s.id) then n = n + 1 end
+if s.id ~= game.JobId and s.p < s.m and not FHK.isSeen(s.id) then n = n + 1 end
 end
 return n >= 3
 end
@@ -1991,7 +1995,7 @@ local lim = cfg.maxPlayers
 local function collect(maxP, relaxSeen)
 local out = {}
 for _, s in ipairs(list) do
-if s.id ~= game.JobId and s.p < s.m and s.p <= maxP and not FHK.isBad(s.id) and (not s.t or os.time() - s.t <= 120)
+if s.id ~= game.JobId and s.p < s.m and s.p <= maxP
 and (hard <= 0 or s.g == nil or s.g <= hard)
 and (relaxSeen or not FHK.isSeen(s.id)) then
 out[#out + 1] = { s = s, r = math.random() }
@@ -2884,7 +2888,6 @@ print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug
 hopping = true
 FHK.hopShow = true
 local function tpTo(sv)
-FHK.lastTarget = (not sv.random) and sv.id or nil
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
 return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 end
@@ -2911,7 +2914,7 @@ if not s then
 s = nextServer
 nextServer = nil
 if s and (s.fromAlt and s.ts and os.time() - s.ts >= RLY.FIND_TTL or os.clock() - nextServerAt > 90) then s = nil end
-if s and not s.fromAlt and s.id and (FHK.isSeen(s.id) or FHK.isBad(s.id)) then s = nil end
+if s and not s.fromAlt and s.id and FHK.isSeen(s.id) then s = nil end
 end
 if not s then
 setStatus("Finding a server...")
@@ -2980,7 +2983,7 @@ local okL, list = pcall(fetchShared)
 local cands = {}
 if okL and type(list) == "table" then
 for i, sv in ipairs(list) do
-if sv.id ~= game.JobId and sv.p < sv.m and not FHK.isSeen(sv.id) and not FHK.isBad(sv.id) then cands[#cands + 1] = { sv = sv, k = sv.p + i * 1e-6 } end
+if sv.id ~= game.JobId and sv.p < sv.m and not FHK.isSeen(sv.id) then cands[#cands + 1] = { sv = sv, k = sv.p + i * 1e-6 } end
 end
 end
 table.sort(cands, function(a, b) return a.k < b.k end)
@@ -2990,7 +2993,6 @@ local sv = cands[i].sv
 FHK.markSeen(sv.id)
 setStatus("Teleport failed, trying lowest player server " .. i .. "/10 (" .. tostring(sv.p) .. " players)")
 tpFailed = false
-FHK.lastTarget = sv.id
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 local t1 = os.clock()
 while hopping and os.clock() - t1 < 1 and not tpBusy do task.wait(0.1) end
@@ -3026,7 +3028,6 @@ hopping = false
 FHK.hopShow = false
 runId = runId + 1
 FHK.noteSaveErr(why)
-FHK.noteFail(why)
 local msg = string.sub(tostring(why or "error"), 1, 40)
 setStatus("Connection problem (" .. msg .. "), rejoining")
 saveCfg()
@@ -3054,13 +3055,12 @@ end
 if srv then
 FHK.markSeen(srv.id)
 setStatus("Rejoining (try " .. n .. ")")
-FHK.lastTarget = srv.id
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
 else
 setStatus("Rejoining any server (try " .. n .. ")")
 pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
 end
-task.wait(FHK.netStreak > 0 and math.min(30, 4 * 2 ^ math.min(FHK.netStreak - 1, 3)) or (n < 4 and 8 or 15))
+task.wait(n < 4 and 8 or 15)
 end
 end)
 end
@@ -3191,7 +3191,6 @@ if cfg.roleMain then RLY.quickCheck() end
 hop()
 return
 end
-if FHK.armFps then pcall(FHK.armFps) end
 if cfg.autoClaimHive and not cfg.roleAlt and RLY.F and RLY.F.ensureHive then pcall(RLY.F.ensureHive, alive) end
 RLY.F.hiveBusy = false
 if not alive() then return end
@@ -3590,18 +3589,6 @@ end
 return nil
 end
 
-function F.fieldZone(pos, margin)
-local z = zoneAt(pos)
-if z or not margin then return z end
-local best, bg = nil, margin
-for _, zz in ipairs(zoneList or {}) do
-if zz.Parent then
-local g = F.zoneGap(zz, pos)
-if g <= bg then best, bg = zz, g end
-end
-end
-return best
-end
 function F.zoneGap(z, pos)
 local rel = z.CFrame:PointToObjectSpace(pos)
 local dx = math.max(math.abs(rel.X) - z.Size.X / 2, 0)
@@ -3980,14 +3967,6 @@ if string.find(squashName(ch.Name), "babylove", 1, true) then return true end
 end
 return false
 end
-local function honeyKind(p, tex, low)
-if low == "treat" or string.find(low, "honey", 1, true) then return "honey" end
-if string.sub(low, 1, 5) == "royal" then return "royal" end
-if string.find(tex, HONEY_ID, 1, true) then return "honey" end
-if string.find(tex, TREAT_ID, 1, true) then return "treat" end
-if F.JELLY_ID and string.find(tex, F.JELLY_ID, 1, true) then return "royal" end
-return nil
-end
 local function kindOf(p)
 local c = F.kindCache[p]
 if c then return c end
@@ -3996,8 +3975,6 @@ local low = squashName(p.Name)
 local k = "ability"
 if isBabyLove(p, tex, low) then
 k = "babylove"
-elseif honeyKind(p, tex, low) then
-k = honeyKind(p, tex, low)
 elseif isRareToken(p) or F.rareItemOf(p) then
 k = "rare"
 elseif F.otherItemOf(p) then
@@ -4149,7 +4126,7 @@ if c ~= nil then return c end
 local k = kindOf(p)
 if k == "babylove" then return false end
 local tex = texOf(p)
-local banned = (k == "honey" or k == "treat" or k == "royal")
+local banned = (k == "honey" or k == "treat")
 local isReward = F.rareItemOf(p) ~= nil or F.otherItemOf(p) ~= nil
 if not isReward then
 for id in string.gmatch(tex, "%d%d%d%d%d+") do
@@ -4281,22 +4258,13 @@ if hrp and hum and hum.HipHeight > 0 then return hum.HipHeight + hrp.Size.Y / 2 
 return 3
 end
 F.FIELD_ONLY = { ["Blueberry"] = true, ["Strawberry"] = true, ["Pineapple"] = true, ["Sunflower Seed"] = true }
-local kidsCache, kidsAt = {}, -1
--- the Collectibles children are re-read at most every 0.1 s instead of on every scan
-local function collectibleKids()
-local now = os.clock()
-if now - kidsAt > 0.1 then
-kidsAt = now
-local folder = workspace:FindFirstChild("Collectibles")
-kidsCache = folder and folder:GetChildren() or {}
-end
-return kidsCache
-end
 local function tokensNear(center, radius, skipHT, maxDy, dropsOnly, noAb)
 local out = {}
 local _, myHrp = parts()
-local myZone = myHrp and F.fieldZone(myHrp.Position, 8)
-for _, c in ipairs(collectibleKids()) do
+local myZone = myHrp and zoneAt(myHrp.Position)
+local folder = workspace:FindFirstChild("Collectibles")
+if not folder then return out end
+for _, c in ipairs(folder:GetChildren()) do
 local p = tokenPart(c)
 if p and p.Parent then
 local pos = p.Position
@@ -4322,7 +4290,7 @@ end
 okTok = okTok and not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat"))
 
 if okTok and k == "babylove" and not F.babyOK then okTok = false end
-if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and F.fieldZone(pos, 8) == myZone end
+if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and zoneAt(pos) == myZone end
 
 do
 local now2 = os.clock()
@@ -4456,17 +4424,8 @@ return out
 end
 -- tween to the far token in one continuous run, flying through every token on the way
 F.ROUTE_REPLAN = 0.1
-F.ROUTE_NEAR = 22 -- pick up tokens this close first, before following the corridor
-F.ROUTE_RARE_BONUS = 6 -- a rare token counts as this many studs closer
-F.ROUTE_CHAIN = 6 -- at most this many nearby pickups in a row, then the corridor again
 -- tween to the far token, re-checking the route every F.ROUTE_REPLAN seconds so tokens that spawn
 -- on the way (or right next to me, during sprouts) are picked up instead of missed
--- PLANNER: every token within F.ROUTE_PLAN_R is a candidate, not only a corridor. Each step picks the
--- candidate with the best value per second (value from F.rtValue: 1-20 = 10, 21+ = 5, other = 3, plain = 1).
--- The current target is kept unless a new one is clearly better, so the route does not zig-zag.
-F.ROUTE_PLAN_R = 70
-F.ROUTE_SWITCH = 1.15
-F.ROUTE_SPEED_EST = 200
 function F.routeFly(tok, abort)
 local speed = F.TOP_SPEED
 local result = "ok"
@@ -4479,7 +4438,7 @@ setNoclip(true)
 pcall(function()
 local deadline = os.clock() + 8
 local done = setmetatable({}, { __mode = "k" })
-local part, planAt = nil, 0
+local part, last, planAt = nil, true, 0
 local gy, gyAt, gyX, gyZ, gyPart
 while true do
 local now = os.clock()
@@ -4491,27 +4450,22 @@ if not hrp then result = "aborted" return end
 
 if not part or not part.Parent or done[part] or now - planAt >= F.ROUTE_REPLAN then
 planAt = now
-local looting = F.inLoot or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0)) or F.sprLooting or F.abilityLocked()
-local here = hrp.Position
-local cands = tokensNear(here, F.ROUTE_PLAN_R, true, 40, nil, looting)
--- the chosen target is always a candidate, even when it is beyond the planner radius
-cands[#cands + 1] = { part = tok.part, pos = tok.part.Position, kind = tok.kind, rare = tok.rare }
-local bestP, bestS, curS = nil, 0, 0
-for _, t in ipairs(cands) do
-local tp = t.part
-if tp.Parent and not done[tp] and not F.isCollecting(tp) then
-local secs = (t.pos - here).Magnitude / F.ROUTE_SPEED_EST + F.RT_DWELL
-local s = F.rtValue(t) / secs
-if tp == part then curS = s end
-if s > bestS then bestP, bestS = tp, s end
+part, last = tok.part, true
+local best, bd = nil, 1e18
+if F.sprFast then
+for _, t in ipairs(tokensNear(hrp.Position, 14, false, 40, nil, false)) do
+if t.part ~= tok.part and not done[t.part] and not F.isCollecting(t.part) then
+local d = (t.pos - hrp.Position).Magnitude
+if d < bd then best, bd = t.part, d end
 end
 end
-if part and part.Parent and not done[part] and curS > 0 and bestS < curS * F.ROUTE_SWITCH then
--- keep the current target
-elseif bestP then
-part = bestP
+end
+if best then
+part, last = best, false
 else
-part = tok.part
+for _, e in ipairs(F.routeWaypoints(tok)) do
+if not done[e.part] and e.part.Parent and not F.isCollecting(e.part) then part, last = e.part, false break end
+end
 end
 end
 
@@ -4533,8 +4487,8 @@ local rot = hrp.CFrame - hrp.CFrame.Position
 if dist <= math.max(step, 1.5) then
 hrp.CFrame = CFrame.new(goal) * rot
 hrp.AssemblyLinearVelocity = Vector3.zero
-if part == tok.part then return end
--- picked up on the way: touch it, then replan right away
+if last then return end
+-- sit on the token for a few frames so the server registers the touch
 for _ = 1, F.ROUTE_DWELL do
 if not part.Parent or F.isCollecting(part) then break end
 local _, h = parts()
@@ -4563,7 +4517,6 @@ if F.curRoute == myRoute then F.curRoute = nil end
 setNoclip(false)
 return result
 end
-
 local function collect(tok, abort)
 local p = tok.part
 local _, hrp = parts()
@@ -4917,6 +4870,7 @@ end
 end
 local best, bd = nil, 1e18
 local bestB, bdB = nil, 1e18
+local others = {}
 local now = os.clock()
 for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly, lootMode)) do
 if lootMode then
@@ -4926,14 +4880,21 @@ if rank <= 20 then
 local sc = rank * 1e8 + fs
 if sc < bd then best, bd = tk, sc end
 else
-local ageB = (fs > 0) and (os.clock() - fs) or 0
-local scB = (tk.pos - hrp.Position).Magnitude - F.AGE_W * ageB
-if scB < bdB then bestB, bdB = tk, scB end
+others[#others + 1] = tk
 end
 else
 local sc = F.rewardScore(tk)
 if sc < bd then best, bd = tk, sc end
 end
+end
+if #others > 0 then
+local entries = {}
+for _, tk in ipairs(others) do
+entries[#entries + 1] = { position = tk.pos, value = 1, rank = F.rankOf(tk), token = tk.part, tk = tk }
+end
+local sorted = FHK.Logic.pickLoot(entries, hrp.Position, F.TOP_SPEED, F.lastOtherPart)
+bestB = sorted[1] and sorted[1].tk or nil
+F.lastOtherPart = bestB and bestB.part or nil
 end
 local t = best or bestB
 F.tok = t
@@ -5351,6 +5312,207 @@ F.babyOK = false
 if not ok then error(did, 0) end
 return did
 end
+-- from BubbleHop (Logic.pickLoot), nearest-first with stickiness; used only for tokens ranked 21+
+FHK.Logic = { LOOT_CLUSTER = 4, LOOT_SWEEP = 0.1, LOOT_SWITCH = 1.3, LOOT_MODE = "nearest", LOOT_TOP_RANK = 20 }
+function FHK.FHK.Logic.pickLoot(tokens, origin, speed, keep)
+	local cell, grid = FHK.Logic.LOOT_CLUSTER, {}
+	local function cellKey(x, z)
+		return (x + 4096) * 8192 + (z + 4096)
+	end
+	for _, entry in ipairs(tokens) do
+		entry.cx, entry.cz = math.floor(entry.position.X / cell), math.floor(entry.position.Z / cell)
+		local key = cellKey(entry.cx, entry.cz)
+		local bucket = grid[key]
+		if not bucket then
+			bucket = {}
+			grid[key] = bucket
+		end
+		bucket[#bucket + 1] = entry
+	end
+	speed = math.max(speed or 0, 1)
+	for _, entry in ipairs(tokens) do
+		local x, z = entry.position.X, entry.position.Z
+		local total, count = 0, 0
+		for dx = -1, 1 do
+			for dz = -1, 1 do
+				for _, other in ipairs(grid[cellKey(entry.cx + dx, entry.cz + dz)] or {}) do
+					local ox, oz = other.position.X - x, other.position.Z - z
+					if ox * ox + oz * oz <= cell * cell then
+						total = total + other.value
+						count = count + 1
+					end
+				end
+			end
+		end
+		local fx, fz = x - origin.X, z - origin.Z
+		entry.distance = math.sqrt(fx * fx + fz * fz)
+		if FHK.Logic.LOOT_MODE == "nearest" then
+			entry.score = 1 / (entry.distance / speed + FHK.Logic.LOOT_SWEEP)
+		else
+			entry.score = total / (entry.distance / speed + count * FHK.Logic.LOOT_SWEEP)
+		end
+		entry.top = (entry.rank or math.huge) <= FHK.Logic.LOOT_TOP_RANK
+	end
+	table.sort(tokens, function(a, b)
+		if a.top ~= b.top then
+			return a.top
+		end
+		if a.top then
+			if a.rank ~= b.rank then
+				return a.rank < b.rank
+			end
+			return a.distance < b.distance
+		end
+		return a.score > b.score
+	end)
+	if keep ~= nil and tokens[1] and not tokens[1].top then
+		for index = 2, #tokens do
+			local entry = tokens[index]
+			if entry.token == keep then
+				if entry.score * FHK.Logic.LOOT_SWITCH >= tokens[1].score then
+					table.remove(tokens, index)
+					table.insert(tokens, 1, entry)
+				end
+				break
+			end
+		end
+	end
+	return tokens
+end
+-- ===== honey conversion at your hive (copied from BubbleHop's App:Convert flow, adapted) =====
+FHK.conv = { pending = false, retry = nil, presses = 0, stop = nil, converting = false }
+FHK.CONVERT = { stall = 15, wait = 480, finish = 30 }
+function FHK.pollen()
+local core = lp:FindFirstChild("CoreStats")
+return core and core:FindFirstChild("Pollen"), core and core:FindFirstChild("Capacity")
+end
+function FHK.bagFull()
+local p, c = FHK.pollen()
+return p ~= nil and c ~= nil and c.Value > 0 and p.Value >= c.Value
+end
+function FHK.stopConversion()
+local C = FHK.conv
+local stop = C.stop
+C.stop, C.converting = nil, false
+if stop then pcall(stop) end
+end
+function FHK.startConvert(hiveRef, hive, phase, platform, pollen, cancelled)
+local C = FHK.conv
+if phase.Value ~= "Idle" then return true end
+local ok, button = pcall(function() return require(game:GetService("ReplicatedStorage").Activatables.Hives).ButtonEffect end)
+if cancelled() or phase.Value ~= "Idle" then return phase.Value ~= "Idle" end
+if not (ok and type(button) == "function") then return false end
+if not pcall(button, lp, platform) then return false end
+local deadline = os.clock() + 3
+while phase.Value == "Idle" and pollen.Value > 0 and not cancelled() and os.clock() < deadline do task.wait(0.1) end
+if phase.Value == "Idle" and pollen.Value > 0 then return false end
+C.stop = function()
+if hiveRef.Value == hive and phase.Value == "ProducingHoney" and pollen.Value > 0 then pcall(button, lp, platform) end
+end
+C.converting = true
+return true
+end
+function FHK.waitConvert(phase, pollen, cancelled)
+local started, lastProgress, remaining = os.clock(), os.clock(), pollen.Value
+while not cancelled() and pollen.Value > 0 and phase.Value ~= "Idle" do
+local now = os.clock()
+if pollen.Value < remaining then lastProgress, remaining = now, pollen.Value end
+if now - lastProgress >= FHK.CONVERT.stall or now - started >= FHK.CONVERT.wait then break end
+task.wait(0.25)
+end
+return true
+end
+function FHK.convertNow(cancelled)
+local C = FHK.conv
+local pollen, capacity = FHK.pollen()
+if not capacity or not pollen or capacity.Value <= 0 then return false end
+if pollen.Value <= 0 then C.pending, C.retry, C.presses = false, nil, 0 return false end
+if not C.pending and pollen.Value < capacity.Value then return false end
+C.pending = true
+if C.retry and os.clock() < C.retry then return false end
+local function postpone(reason)
+if not cancelled() then
+C.retry = os.clock() + 10
+setStatus("Honey conversion " .. reason .. ", retrying in 10s")
+end
+return false
+end
+local hiveRef, spawn = lp:FindFirstChild("Honeycomb"), lp:FindFirstChild("SpawnPos")
+local hive = hiveRef and hiveRef.Value
+local phase = hive and hive:FindFirstChild("Phase")
+local platform = hive and hive:FindFirstChild("Platform")
+platform = platform and platform.Value
+if not phase or not platform or not spawn or not spawn.Value then return postpone("could not find the claimed hive") end
+setStatus("Returning to hive")
+local spos = spawn.Value.Position
+pcall(goTo, spos, 3, cancelled, F.TOP_SPEED)
+local _, hrp = parts()
+if not hrp or Vector3.new(hrp.Position.X - spos.X, 0, hrp.Position.Z - spos.Z).Magnitude > 10 then return postpone("could not reach the hive") end
+if pollen.Value <= 0 then C.pending, C.retry, C.presses = false, nil, 0 return true end
+if not FHK.startConvert(hiveRef, hive, phase, platform, pollen, cancelled) then
+FHK.stopConversion()
+return postpone("did not start at the hive")
+end
+setStatus("Converting honey")
+local finished = FHK.waitConvert(phase, pollen, cancelled)
+FHK.stopConversion()
+if cancelled() or (not finished and pollen.Value > 0) then return false end
+if pollen.Value > 0 then return postpone("stopped with pollen still in the bag") end
+C.pending, C.retry, C.presses = false, nil, 0
+return true
+end
+-- called once per farm loop pass: only when the toggle is on, you are farming, and nothing else needs you
+function FHK.tickConvert()
+if not (cfg.convertHoney and not cfg.roleAlt and cfg.enabled and cfg.farmOn) then return end
+if F.pause or F.dodging or F.lock or (F.lootBusyNow and F.lootBusyNow()) then return end
+if not (FHK.conv.pending or FHK.bagFull()) then return end
+pcall(FHK.convertNow, function() return shuttingDown or not cfg.enabled or not cfg.farmOn or cfg.roleAlt end)
+end
+
+-- ===== alt settings from the main (same PC, through a file per alt) =====
+FHK.ALT_ITEMS = {
+{ key = "farmTokens", label = "Farm tokens" },
+{ key = "sproutSwing", label = "Sprout swing" },
+{ key = "hopSprouts", label = "Hop sprouts" },
+{ key = "hopVic", label = "Hop Vicious" },
+{ key = "hopWindy", label = "Hop Windy" },
+{ key = "hopMondo", label = "Hop Mondo" },
+{ key = "hopBosses", label = "Hop bosses" },
+{ key = "killKing", label = "Kill King Beetle" },
+{ key = "killTunnel", label = "Kill Tunnel Bear" },
+{ key = "convertHoney", label = "Convert honey" },
+}
+FHK.ALT_KEYS = {}
+for _, it in ipairs(FHK.ALT_ITEMS) do FHK.ALT_KEYS[it.key] = true end
+function FHK.altPath(name) return FHK.FOLDER .. "/altset_" .. string.lower(name) .. ".json" end
+function FHK.pushAlt(name)
+if not FHK.canFile then return false end
+local low = string.lower(name)
+cfg.altSet = type(cfg.altSet) == "table" and cfg.altSet or {}
+local payload = { rev = os.time() * 1000 + math.random(0, 999), settings = cfg.altSet[low] or {} }
+local ok = pcall(writefile, FHK.altPath(name), game:GetService("HttpService"):JSONEncode(payload))
+pcall(saveCfg)
+return ok
+end
+function FHK.altApply()
+if not (cfg.roleAlt and FHK.canFile) then return end
+local path = FHK.altPath(lp.Name)
+if not isfile(path) then return end
+local ok, v = pcall(function() return game:GetService("HttpService"):JSONDecode(readfile(path)) end)
+if not ok or type(v) ~= "table" or v.rev == cfg.altSetRev then return end
+for k, val in pairs(type(v.settings) == "table" and v.settings or {}) do
+if FHK.ALT_KEYS[k] and type(val) == type(cfg[k]) then cfg[k] = val end
+end
+cfg.altSetRev = v.rev
+pcall(saveCfg)
+end
+task.spawn(function()
+while not shuttingDown do
+task.wait(3)
+pcall(FHK.altApply)
+end
+end)
+
 function F.sproutUp()
 local fn = genv.__FH_sproutPos
 if not (cfg.hopSprouts and fn) then return false end
@@ -6588,161 +6750,180 @@ F.sprDoneSet = {}
 return true
 end
 
--- per-tool swing memory, kept in a file so it survives server hops:
--- good = the method that last worked for the tool, bad = methods that missed too often and never worked
-local SWING_FILE = FHK.FOLDER .. "/swing_" .. lp.UserId .. ".json"
-local swingDB = {}
 do
-local okR, raw = pcall(function() if FHK.canFile and isfile(SWING_FILE) then return readfile(SWING_FILE) end return nil end)
-if okR and type(raw) == "string" and raw ~= "" then
-local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
-if okD and type(data) == "table" then
-for name, rec in pairs(data) do
-if type(name) == "string" and type(rec) == "table" then
-swingDB[name] = { good = type(rec.good) == "string" and rec.good or nil, bad = type(rec.bad) == "table" and rec.bad or {} }
-end
-end
-end
-end
-end
-local swingDirty, swingSaveAt = false, 0
-local function getRec(name)
-local rec = swingDB[name]
-if not rec then
-rec = { bad = {} }
-swingDB[name] = rec
-end
-rec.bad = rec.bad or {}
-rec.miss = rec.miss or {}
-return rec
-end
-local function saveSwing()
-if not FHK.canFile then return end
-local out = {}
-for name, rec in pairs(swingDB) do
-if rec.good or next(rec.bad) then out[name] = { good = rec.good, bad = rec.bad } end
-end
-pcall(writefile, SWING_FILE, HttpService:JSONEncode(out))
-swingDirty, swingSaveAt = false, os.clock()
-end
-genv.__FH_saveSwing = saveSwing -- lets shutdown (outside this block) save the swing memory
--- saves at most every 2 s, and only when something changed
-task.spawn(function()
-while not shuttingDown do
-task.wait(2)
-if swingDirty and os.clock() - swingSaveAt >= 2 then saveSwing() end
-end
-end)
--- AUTO SWING. Three ways to swing, tried one at a time. A way is working when the swing animation
--- restarts after it fires. After MISSES_TO_ROTATE misses in a row it moves on to the next way.
--- The way that worked last is remembered per tool (swing file) and used first next time.
-local function swingEv(name)
+local SW = {}
+local function ev(name)
 local e = game:GetService("ReplicatedStorage"):FindFirstChild("Events")
 return e and e:FindFirstChild(name)
 end
-local SWING_METHODS = {
-{ key = "activate", fire = function(t) t:Activate() end },
-{ key = "collect", fire = function() local r = swingEv("ToolCollect") if r then r:FireServer() end end },
-{ key = "click", fire = function(t) local c = t:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteEvent") then c:FireServer() end end },
-}
-local FIRE_GAP, JUDGE_AFTER, MISSES_TO_ROTATE = 0.45, 0.25, 2
-local swSt = { m = 1, tool = nil, pending = false, judgeAt = 0, lastFire = 0, misses = 0, snap = nil }
-local function swSnapshot(hum)
-local snap = {}
-if hum then for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do snap[tr] = tr.TimePosition end end
-return snap
+local function envOf(tool)
+local ms = tool:FindFirstChild("ClientScriptMouse")
+if ms and getsenv then
+local ok, e = pcall(getsenv, ms)
+if ok then return e end
 end
--- true when a non-looping animation restarted since the snapshot (looping idles are ignored)
-local function swRestarted(hum, snap)
-if not hum then return false end
+return nil
+end
+local function fakeInput(state)
+return { UserInputType = Enum.UserInputType.MouseButton1, UserInputState = state, Position = Vector3.zero, Delta = Vector3.zero }
+end
+local UIS = game:GetService("UserInputService")
+SW[1] = function(tool) local r = ev("ToolCollect") if r then r:FireServer() end end
+SW[2] = function(tool) local c = tool:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteEvent") then c:FireServer() end end
+SW[3] = function(tool) local c = tool:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteFunction") then c:InvokeServer() end end
+SW[4] = function(tool) local e = envOf(tool) if e and e.collectStart then e.collectStart(lp:GetMouse()) end end
+SW[5] = function(tool)
+local e = envOf(tool)
+if not e then return end
+for _, n in ipairs({ "swing", "hit", "attack", "collect", "click", "activate", "use" }) do
+local f = rawget(e, n)
+if type(f) == "function" then f() end
+end
+end
+SW[6] = function(tool) tool:Activate() end
+SW[7] = function(tool) if firesignal then firesignal(tool.Activated) end end
+SW[8] = function(tool) if firesignal then firesignal(lp:GetMouse().Button1Down) end end
+SW[9] = function(tool) if firesignal then firesignal(lp:GetMouse().Button1Up) end end
+SW[10] = function(tool) if firesignal then firesignal(UIS.InputBegan, fakeInput(Enum.UserInputState.Begin), false) end end
+SW[11] = function(tool) if firesignal then firesignal(UIS.InputEnded, fakeInput(Enum.UserInputState.End), false) end end
+SW[12] = function(tool) tool:Activate() task.wait(0.05) tool:Activate() end
+SW[13] = function(tool) local r = ev("ToolCollect") if r then r:FireServer() r:FireServer() end end
+SW[14] = function(tool) for _, d in ipairs(tool:GetDescendants()) do if d:IsA("RemoteEvent") then d:FireServer() end end end
+SW[15] = function(tool) for _, d in ipairs(tool:GetDescendants()) do if d:IsA("RemoteFunction") then d:InvokeServer() end end end
+SW[16] = function(tool)
+local e = ev("ToolCollect")
+local root = e and e.Parent
+for _, d in ipairs(root and root:GetChildren() or {}) do
+local n = string.lower(d.Name)
+if d:IsA("RemoteEvent") and (string.find(n, "swing") or string.find(n, "hit") or string.find(n, "collect") or string.find(n, "click")) then
+d:FireServer()
+end
+end
+end
+SW[17] = function(tool) local e = envOf(tool) if e and e.collectStart then e.collectStart(lp:GetMouse()) end tool:Activate() end
+SW[18] = function(tool, hum) if hum then hum:EquipTool(tool) end tool:Activate() end
+SW[19] = function(tool, hum) if hum then hum:UnequipTools() hum:EquipTool(tool) end tool:Activate() end
+SW[20] = function(tool) if firesignal then firesignal(tool.Activated) end tool:Activate() end
+SW[21] = function(tool) if firesignal then firesignal(tool.Equipped) end tool:Activate() end
+SW[22] = function(tool) if firesignal then firesignal(lp:GetMouse().Button1Down) firesignal(lp:GetMouse().Button1Up) end end
+SW[23] = function(tool) local c = tool:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteEvent") then c:FireServer(lp:GetMouse().Hit.Position) end end
+SW[24] = function(tool) local r = ev("ToolCollect") if r then r:FireServer(lp:GetMouse().Hit.Position) end end
+SW[25] = function(tool) for _, d in ipairs(tool:GetDescendants()) do if d:IsA("RemoteEvent") then d:FireServer(lp:GetMouse().Hit.Position) end end end
+
+local st = { m = 1, miss = 0, tried = 0, pauseUntil = 0, checkAt = 0, lastTP = setmetatable({}, { __mode = "k" }) }
+-- one swing attempt with the current method; every 0.5s look for the swing animation restarting.
+-- 2 checks in a row without a restart = that method stopped working, try the next one.
+-- 25 methods tried in a row without a success = pause 60s, then start again from method 1.
+F.swingStep = function(tool, hum)
+if not tool then return end
+local now = os.clock()
+if now < st.pauseUntil then return end
+local f = SW[st.m]
+if f then pcall(f, tool, hum) end
+if now < st.checkAt then return end
+st.checkAt = now + 0.5
+local moved = false
+if hum then
 for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do
-if not tr.Looped then
-local was = snap[tr]
-if (was == nil and tr.TimePosition < 0.25) or (was ~= nil and tr.TimePosition < was) then return true end
+local prev = st.lastTP[tr]
+if prev and tr.TimePosition < prev then moved = true end
+st.lastTP[tr] = tr.TimePosition
 end
 end
-return false
-end
-local function swUseTool(name)
-local rec = getRec(name)
-if swSt.tool ~= name then
-swSt.tool = name
-swSt.m, swSt.misses, swSt.pending = 1, 0, false
-for i, mm in ipairs(SWING_METHODS) do if mm.key == rec.good then swSt.m = i end end
-end
-return rec
-end
-local lastEquipTry = 0
-local EQUIP_EVERY = 0.5
-local function swingTick(tool, hum)
-local now = os.clock()
-local rec = swUseTool(tool.Name)
-local m = SWING_METHODS[swSt.m]
-if swSt.pending then
-if now < swSt.judgeAt then return end
-swSt.pending = false
-if swRestarted(hum, swSt.snap) then
-swSt.misses = 0
-if rec.good ~= m.key then rec.good = m.key swingDirty = true end
-F.dbg.swing = "swing ok: " .. m.key
-else
-swSt.misses = swSt.misses + 1
-if swSt.misses >= MISSES_TO_ROTATE then
-swSt.misses = 0
-if rec.good == m.key then rec.good = nil swingDirty = true end
-swSt.m = swSt.m % #SWING_METHODS + 1
-F.dbg.swing = "no swing, trying " .. SWING_METHODS[swSt.m].key
-end
-end
-end
-if now - swSt.lastFire < FIRE_GAP then return end
-swSt.lastFire = now
-swSt.snap = swSnapshot(hum)
-local okF, err = pcall(SWING_METHODS[swSt.m].fire, tool)
-if not okF then F.dbg.swing = "error: " .. tostring(err) end
-swSt.pending, swSt.judgeAt = true, now + JUDGE_AFTER
-end
-task.spawn(function()
-while not shuttingDown do
-if not (on() and cfg.sproutSwing and cfg.hopSprouts) then
-F.dbg.swing = "off (sproutSwing/hopSprouts/farm off)"
-swSt.pending = false
-task.wait(0.5)
-else
-local ok, err = pcall(function()
-local c, hrp, hum = parts()
-if not (c and hrp and hum) then return end
-local fn = genv.__FH_sproutPos
-local pos = fn and fn()
-if not pos then F.dbg.swing = "no sprout found" return end
-if flat(hrp.Position, pos) > 60 then F.dbg.swing = "sprout more than 60 studs away" return end
-local tool = c:FindFirstChildOfClass("Tool")
-if not tool then
-local now = os.clock()
-if now - lastEquipTry >= EQUIP_EVERY then
-lastEquipTry = now
-local bp = lp:FindFirstChild("Backpack")
-local pick
-if bp then
-for _, t in ipairs(bp:GetChildren()) do
-if t:IsA("Tool") then
-if t:FindFirstChild("ClickEvent", true) then pick = t break end
-pick = pick or t
-end
-end
-end
-if pick then hum:EquipTool(pick) F.dbg.swing = "equipped " .. pick.Name
-else F.dbg.swing = "no tool in backpack" end
-end
+if moved then
+st.miss, st.tried = 0, 0
+F.dbg.swing = "method " .. st.m .. " working"
 return
 end
-swingTick(tool, hum)
-end)
-if not ok then F.dbg.swing = "error: " .. tostring(err) end
-task.wait(0.1)
+st.miss = st.miss + 1
+if st.miss < 2 then return end
+st.miss = 0
+st.tried = st.tried + 1
+if st.tried >= 25 then
+st.tried, st.m = 0, 1
+st.pauseUntil = now + 60
+F.dbg.swing = "no method worked after 25 tries, pausing 60s"
+return
+end
+st.m = st.m % 25 + 1
+F.dbg.swing = "method switched to " .. st.m
 end
 end
+
+local swingWarned = {}
+local function swingWarn(key, msg)
+	if swingWarned[key] then return end
+	swingWarned[key] = true
+	warn("[FrostHop swing] " .. msg)
+end
+local function swingClick(tool)
+	return tool:FindFirstChild("ClickEvent", true)
+end
+-- fallback used only when nothing else swung this pass (no ToolCollect, ClickEvent or collectStart):
+-- a virtual left click at the screen centre (same idea as BeeMasterX's Auto Dig), throttled
+local lastVimClick = 0
+local function vimClick()
+	if os.clock() - lastVimClick < 0.2 then return false end
+	lastVimClick = os.clock()
+	local cam = workspace.CurrentCamera
+	if not cam then return false end
+	local vim = game:GetService("VirtualInputManager")
+	local x, y = cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2
+	local ok = pcall(function()
+		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+		task.wait(0.03)
+		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end)
+	return ok
+end
+
+task.spawn(function()
+	while not shuttingDown do
+		task.wait(0.05)
+		if not (on() and cfg.sproutSwing and cfg.hopSprouts) then F.dbg.swing = "off (sproutSwing/hopSprouts/farm off)" end
+		if on() and cfg.sproutSwing and cfg.hopSprouts then
+			local ok, err = pcall(function()
+				local fn = genv.__FH_sproutPos
+				local pos = fn and fn()
+				local c, hrp, hum = parts()
+				if not c then return end
+				if not pos then
+					swingWarn("nopos", "no sprout position found yet")
+					return
+				end
+				if flat(hrp.Position, pos) > 60 then F.dbg.swing = "sprout more than 60 studs away" return end
+
+				local tools = {}
+				for _, t in ipairs(c:GetChildren()) do
+					if t:IsA("Tool") then tools[#tools + 1] = t end
+				end
+				if #tools == 0 then
+					F.dbg.swing = "no tool equipped, equipping one"
+					local bp = lp:FindFirstChild("Backpack")
+					local pick
+					if bp then
+						for _, t in ipairs(bp:GetChildren()) do
+							if t:IsA("Tool") then
+								if swingClick(t) then pick = t break end
+								pick = pick or t
+							end
+						end
+					end
+					if pick then
+						hum:EquipTool(pick)
+					else
+						swingWarn("notool", "no tool equipped or in backpack")
+					end
+					return
+				end
+
+				F.swingStep(tools[1], hum)
+			end)
+			if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
+		end
+	end
 end)
+
 
 F.dodging = false
 F.dodgeIgnore = setmetatable({}, { __mode = "k" })
@@ -6896,6 +7077,7 @@ end
 task.spawn(function()
 while not shuttingDown do
 task.wait()
+FHK.tickConvert()
 if on() and parts() and not F.pause and not F.dodging then
 F.stepping = true
 local ok, err = pcall(step)
@@ -7502,14 +7684,25 @@ saveCfg()
 end
 local function winScale() return uiScale.Scale end
 makeDraggable(header, main, W, H, winScale, nil, savePos)
-makeDraggable(btnDrag, main, W, H, winScale, nil, savePos)
+makeDraggable(btnDrag, main, W, H, winScale, function() setCollapsed(true, true) end, savePos)
 makeDraggable(dotsHandle, main, W, H, winScale, nil, savePos)
 makeDraggable(square, square, 360, 54, function() return 1 end, function() setCollapsed(false, true) end, function()
 cfg.sq.x = square.Position.X.Offset
 cfg.sq.y = square.Position.Y.Offset
 saveCfg()
 end)
-btnClose.MouseButton1Click:Connect(function() setCollapsed(true, true) end)
+btnClose.MouseButton1Click:Connect(function()
+cfg.enabled, cfg.farmOn = false, false
+pcall(saveCfg)
+shuttingDown = true
+pcall(function() local Fx = RLY.F if Fx and Fx.ncConn then Fx.ncConn:Disconnect() Fx.ncConn = nil end end)
+pcall(function() local Fx = RLY.F if Fx and Fx.platform then Fx.platform:Destroy() Fx.platform = nil end end)
+pcall(function()
+local c = lp.Character
+if c then for _, d in ipairs(c:GetDescendants()) do if d:IsA("BasePart") then d.CanCollide = true end end end
+end)
+pcall(function() gui:Destroy() end)
+end)
 
 end
 local pages, wraps, tabs = {}, {}, {}
@@ -8033,6 +8226,7 @@ local pBoss, pPlant
 if not LEAN then
 pBoss = addTab("Bosses", "Bosses", "Mondo Chick hopping")
 pPlant = addTab("Planters", "Planters", "Harvests and replants your planters before each hop")
+FHK.pAltSet = addTab("AltSettings", "Alts", "Main and alt accounts, and alt settings")
 end
 do
 addStatusCard(pMain)
@@ -8109,8 +8303,21 @@ addToggle(cDis, "Alt status and finds", "whEvAlt")
 addToggle(cDis, "15 minute report", "whEvReport")
 end
 local cMain = card(pMain)
+addToggle(cMain, "Convert honey at hive when bag is full", "convertHoney")
 addToggle(cMain, "Don't hop", "dontHop")
 addSlider(cMain, "Alt follow check time", "checkTime", 1, 60, nil, nil, "s")
+addButton(cMain, "Copy settings", function(b)
+local ok, t = pcall(FHK.exportConfig)
+local done = ok and setclipboard and pcall(setclipboard, t)
+b.Text = done and "Settings copied" or "Copy failed"
+task.delay(2, function() b.Text = "Copy settings" end)
+end)
+addButton(cMain, "Paste settings", function(b)
+local okc, t = pcall(getclipboard)
+local ok, res = FHK.importConfig(okc and t or "")
+b.Text = ok and ("Applied " .. tostring(res) .. " settings") or tostring(res)
+task.delay(2, function() b.Text = "Paste settings" end)
+end)
 addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
 local cFarm = card(pMain, "Farming")
 addToggle(cFarm, "Auto farm (walk / tween)", "farmOn")
@@ -8125,7 +8332,7 @@ end)
 addStat(cFarm, "Tokens (session)", function() return fmt(cfg.session.tokens or 0) end)
 addStat(cFarm, "Kills (session)", function() return fmt(cfg.session.kills or 0) end)
 do
-local cAcc = card(pMain, "Accounts")
+local cAcc = card(FHK.pAltSet, "Accounts")
 local accRows = {}
 for i = 1, 8 do
 local r = row(cAcc, 46)
@@ -8443,7 +8650,7 @@ end
 end
 end
 end
-buildAltCard(pMain)
+buildAltCard(FHK.pAltSet)
 footer(pMain)
 end
 do
@@ -8720,6 +8927,53 @@ footer(pPlant)
 end
 ;(function()
 section("OPTIONS")
+local cAltNote = card(FHK.pAltSet, "This account")
+addNote(cAltNote, LEAN and "This is an alt account. Its settings are changed from the main account's Alts tab." or "Main account: pick an alt below, then tap a setting to change it on that alt.", 46)
+if not LEAN then
+local cA = card(FHK.pAltSet, "Alt settings")
+addNote(cA, "Pick an alt, then tap a setting to turn it on or off on that alt. It reaches alts on this PC within about 3 seconds. Settings you have not set stay as the alt has them.", 60)
+local sel, selBtn, rows = 1, nil, {}
+local function curAlt()
+local list = RLY.alts()
+if #list == 0 then return nil end
+if sel > #list then sel = 1 end
+return list[sel]
+end
+local function refreshAlts()
+local a = curAlt()
+if selBtn then selBtn.Text = a and ("Alt: " .. tostring(a.name)) or "No alts configured" end
+for _, r in ipairs(rows) do
+local set = a and cfg.altSet and cfg.altSet[string.lower(a.name)]
+local v = set and set[r.key]
+r.btn.Text = r.label .. ": " .. (v == nil and "not set" or (v and "ON" or "OFF"))
+end
+end
+selBtn = addButton(cA, "Alt: none", function()
+local list = RLY.alts()
+if #list > 0 then sel = sel % #list + 1 end
+refreshAlts()
+end)
+for _, it in ipairs(FHK.ALT_ITEMS) do
+local btn = addButton(cA, it.label .. ": not set", function()
+local a = curAlt()
+if not a then return end
+local low = string.lower(a.name)
+cfg.altSet = type(cfg.altSet) == "table" and cfg.altSet or {}
+cfg.altSet[low] = type(cfg.altSet[low]) == "table" and cfg.altSet[low] or {}
+local cur = cfg.altSet[low][it.key]
+cfg.altSet[low][it.key] = (cur ~= true)
+FHK.pushAlt(a.name)
+refreshAlts()
+end)
+rows[#rows + 1] = { key = it.key, label = it.label, btn = btn }
+end
+task.spawn(function()
+while not shuttingDown do
+task.wait(1)
+pcall(refreshAlts)
+end
+end)
+end
 local pSet = addTab("Settings", "Settings", LEAN and "Server limits, panel and FPS booster" or "Movement, panel, server limits and FPS booster")
 
 local cServer = card(pSet, "Server")
@@ -8751,69 +9005,16 @@ local alive = true
 local claims = setmetatable({}, { __mode = "k" })
 local forced = setmetatable({}, { __mode = "k" })
 
-local function readProp(o, p) return o[p] end
-local function writeProp(o, p, v) o[p] = v end
-local function isGone(o) return o.Parent == nil end
-local FPS_KEYS = { "fpsHideBees", "fpsDestroyTextures", "fpsDestroyDecor", "fpsBoost", "fpsHidePlayers", "fpsHideTokens", "fpsHideMarks", "fpsHideEffects" }
--- false until a find on this server arms the boosters (or at once when fpsOnlyOnFind is off)
-local fpsArmed = false
-local function anyBoostOn()
-if not fpsArmed then return false end
-for _, k in ipairs(FPS_KEYS) do if cfg[k] then return true end end
-return false
-end
--- values kept forced on claimed objects, because the game sometimes turns effects or parts back on
-local FORCED = { LocalTransparencyModifier = 1, Transparency = 1, Enabled = false }
-local forcedList, forcedSet, forcedCur = {}, {}, 1
-
 local function claim(obj, prop, value, key)
+pcall(function()
 local props = claims[obj]
 if not props then props = {} claims[obj] = props end
 local c = props[prop]
-if not c then
-local ok, old = pcall(readProp, obj, prop)
-if not ok then return end
-c = { old = old, keys = {} }
-props[prop] = c
-end
+if not c then c = { old = obj[prop], keys = {} } props[prop] = c end
 c.keys[key] = true
-if FORCED[prop] ~= nil and not forcedSet[obj] then
-forcedSet[obj] = true
-forcedList[#forcedList + 1] = obj
-end
-if FORCED[prop] ~= nil and not c.watched then
-c.watched = true
--- forceBatch re-applies FORCED values; no per-object signal connection (that was the cost)
-end
-local okc, cur = pcall(readProp, obj, prop)
-if okc and cur ~= value then pcall(writeProp, obj, prop, value) end
-end
-
--- re-applies forced values in small time slices, so it never causes a frame spike
-local function forceBatch(budget)
-local t0 = os.clock()
-while #forcedList > 0 do
-if forcedCur > #forcedList then forcedCur = 1 end
-local obj = forcedList[forcedCur]
-local props = claims[obj]
-local okG, gone = pcall(isGone, obj)
-if (not props) or next(props) == nil or (okG and gone) then
-local last = #forcedList
-forcedList[forcedCur] = forcedList[last]
-forcedList[last] = nil
-forcedSet[obj] = nil
-else
-for prop in pairs(props) do
-local want = FORCED[prop]
-if want ~= nil then
-local okR, cur = pcall(readProp, obj, prop)
-if okR and cur ~= want then pcall(writeProp, obj, prop, want) end
-end
-end
-forcedCur = forcedCur + 1
-end
-if os.clock() - t0 > budget then return end
-end
+obj[prop] = value
+if prop == "LocalTransparencyModifier" or prop == "Transparency" or prop == "Enabled" then forced[obj] = true end
+end)
 end
 
 local function release(key)
@@ -8822,7 +9023,7 @@ for prop, c in pairs(props) do
 if c.keys[key] then
 c.keys[key] = nil
 if next(c.keys) == nil then
-pcall(writeProp, obj, prop, c.old)
+pcall(function() obj[prop] = c.old end)
 props[prop] = nil
 end
 end
@@ -8848,17 +9049,8 @@ claim(d, "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None, key)
 end
 end
 
-local wsCache, wsCacheAt = {}, 0
-local function cachedWorkspaceChild(name)
-local now = os.clock()
-if now - wsCacheAt > 1 then wsCache, wsCacheAt = {}, now end
-local f = wsCache[name]
-if f == nil then f = workspace:FindFirstChild(name) or false wsCache[name] = f end
-return f or nil
-end
 local function inFolder(d, parent, name)
-local f
-if parent == workspace then f = cachedWorkspaceChild(name) else f = parent and parent:FindFirstChild(name) end
+local f = parent and parent:FindFirstChild(name)
 return f ~= nil and (d == f or d:IsDescendantOf(f))
 end
 
@@ -8867,7 +9059,7 @@ return inFolder(d, workspace, "Collectibles") or inFolder(d, workspace.CurrentCa
 end
 
 local function isMark(d)
-local root = cachedWorkspaceChild("Particles")
+local root = workspace:FindFirstChild("Particles")
 if not (root and d:IsDescendantOf(root)) then return false end
 while d and d ~= root do
 local n = string.lower(d.Name)
@@ -8983,6 +9175,7 @@ claim(d, "Haze", 0, "fpsBoost")
 elseif d:IsA("BasePart") and not d:IsA("Terrain") then
 claim(d, "CastShadow", false, "fpsBoost")
 claim(d, "Reflectance", 0, "fpsBoost")
+claim(d, "Material", Enum.Material.SmoothPlastic, "fpsBoost")
 if d:IsA("MeshPart") then claim(d, "RenderFidelity", Enum.RenderFidelity.Performance, "fpsBoost") end
 end
 end,
@@ -9009,9 +9202,9 @@ local function hideFx(d)
 claim(d, "Enabled", false, "fpsHideEffects")
 fxSet[d] = true
 end
-local function dispatch(d, only, topArg)
+local function dispatch(d, only)
 if not alive or not d.Parent then return end
-local top = topArg or topOf(d)
+local top = topOf(d)
 if not top then
 if want("fpsBoost", only) and d:IsDescendantOf(Lighting) then pcall(handlers.fpsBoost, d) end
 return
@@ -9022,7 +9215,7 @@ if want("fpsHideEffects", only) and isEffect(d) then pcall(hideFx, d) end
 local tn = top.Name
 if tn == "Decorations" then
 if want("fpsDestroyDecor", only) then pcall(F2_decor, d) end
-if not d.Parent then return end
+return
 elseif tn == "Bees" then
 if want("fpsHideBees", only) then pcall(hide, d, "fpsHideBees") end
 if want("fpsBoost", only) then pcall(boostEffectOnly, d) end
@@ -9064,10 +9257,10 @@ claim(terrain, prop, 0, "fpsBoost")
 end
 end
 -- same settings change as before, but applied once the character has stood still for about a second,
--- so the mesh/quality reload does not hitch movement. Still applied after 5 s at most.
+-- so the mesh/quality reload does not hitch movement. Still applied after 20 s at most.
 task.spawn(function()
 local stillFor, waited = 0, 0
-while cfg.fpsBoost and not shuttingDown and waited < 5 do
+while cfg.fpsBoost and not shuttingDown and waited < 20 do
 local c = lp.Character
 local hum = c and c:FindFirstChildOfClass("Humanoid")
 if hum and hum.MoveDirection.Magnitude < 0.1 then stillFor = stillFor + 0.25 else stillFor = 0 end
@@ -9076,155 +9269,55 @@ waited = waited + 0.25
 task.wait(0.25)
 end
 if not cfg.fpsBoost or shuttingDown then return end
-if terrain then
-pcall(function() claim(terrain, "Decoration", false, "fpsBoost") end)
-pcall(function() if sethiddenproperty then sethiddenproperty(terrain, "Decoration", false) end end)
-end
 pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
 pcall(function() claim(settings().Rendering, "MeshPartDetailLevel", Enum.MeshPartDetailLevel.Level04, "fpsBoost") end)
 pcall(function() claim(UserSettings():GetService("UserGameSettings"), "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1, "fpsBoost") end)
 end)
+if terrain then
+pcall(function() claim(terrain, "Decoration", false, "fpsBoost") end)
+pcall(function() if sethiddenproperty then sethiddenproperty(terrain, "Decoration", false) end end)
+end
 end
 
 local running = {}
-local SCOPED = { fpsHideMarks = "Particles", fpsHideBees = "Bees", fpsHideTokens = "Collectibles", fpsDestroyDecor = "Decorations" }
-local SWEEP_BUDGET = 0.0045 -- seconds of work per frame; long jobs are spread over frames
-local sweepId = 0
-
--- instance classes the booster can act on. Cached per ClassName, so each class is checked once.
-local relClassCache = {}
-local function relevant(d)
-local cn = d.ClassName
-local r = relClassCache[cn]
-if r == nil then
-r = d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
-or d:IsA("SpecialMesh") or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
-or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Light")
-or d:IsA("Highlight") or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("ImageLabel")
-or d:IsA("ImageButton") or d:IsA("Humanoid") or d:IsA("Atmosphere") or d:IsA("Clouds") or d:IsA("PostEffect")
-relClassCache[cn] = r
-end
-return r
-end
-
--- walks the roots with an explicit stack (no full descendant list), calling visit() on relevant
--- instances with their top-level folder. Work is capped per frame; keepGoing() is checked after each pause.
-local function walkBudgeted(roots, visit, keepGoing)
-local stack, tops, n = {}, {}, 0
-for _, r in ipairs(roots) do
-for _, c in ipairs(r:GetChildren()) do
-n = n + 1
-stack[n] = c
-tops[n] = (r == workspace) and c or r
-end
-end
-local t0 = os.clock()
-while n > 0 do
-local d, top = stack[n], tops[n]
-stack[n], tops[n] = nil, nil
-n = n - 1
-if d.Parent then
-if relevant(d) then pcall(visit, d, top) end
-if d.Parent then
-local kids = d:GetChildren()
-for i = 1, #kids do
-n = n + 1
-stack[n] = kids[i]
-tops[n] = top
-end
-end
-end
-if os.clock() - t0 > SWEEP_BUDGET then
-task.wait()
-if not keepGoing() then return end
-t0 = os.clock()
-end
-end
-end
-
--- the instances each booster needs: scoped folders when only scoped boosters are on,
--- other players' characters for Hide players, otherwise the whole workspace
-local function sweepRoots()
-local roots, seen, scopedOnly = {}, {}, true
-local function add(inst) if inst and not seen[inst] then seen[inst] = true roots[#roots + 1] = inst end end
-for _, k in ipairs(FPS_KEYS) do
-if cfg[k] then
-if SCOPED[k] then
-add(cachedWorkspaceChild(SCOPED[k]))
-if k == "fpsHideTokens" then add(workspace.CurrentCamera) end
-elseif k == "fpsHidePlayers" then
-for _, p in ipairs(Players:GetPlayers()) do
-if p ~= lp and p.Character then add(p.Character) end
-end
-else
-scopedOnly = false
-end
-end
-end
-if not scopedOnly then return { workspace } end
-return roots
-end
-
-local function runSweep()
-sweepId = sweepId + 1
-local id = sweepId
-local roots = sweepRoots()
-task.spawn(function()
-walkBudgeted(roots, function(d, top) dispatch(d, nil, top) end, function()
-return id == sweepId and alive and not shuttingDown and anyBoostOn()
-end)
-end)
-end
-
--- instances added after the sweep (spawned tokens, bees, particles, parts) are queued and handled in small batches
-local queue, queued = {}, false
-local function drain()
-local batch = queue
-queue, queued = {}, false
-local t0 = os.clock()
-for _, d in ipairs(batch) do
-if not alive then return end
-pcall(dispatch, d)
-if os.clock() - t0 > SWEEP_BUDGET then
-task.wait()
-t0 = os.clock()
-end
-end
-end
-local function onAdded(d)
-if not relevant(d) or not anyBoostOn() then return end
-queue[#queue + 1] = d
-if not queued then
-queued = true
-task.defer(drain)
-end
-end
-
--- a DescendantAdded listener exists only while a booster that needs it is on, so with boosters off there is no listener at all
-local watchers = {}
-local function refreshWatchers()
-local want = {}
-if anyBoostOn() then
-for _, r in ipairs(sweepRoots()) do want[r] = true end
-end
-if fpsArmed and cfg.fpsBoost then want[Lighting] = true end
-for r, c in pairs(watchers) do
-if not want[r] then
-pcall(function() c:Disconnect() end)
-watchers[r] = nil
-end
-end
-for r in pairs(want) do
-if not watchers[r] then
-watchers[r] = r.DescendantAdded:Connect(onAdded)
-end
-end
-end
-
 local function applyKeys(keys)
-if keys.fpsBoost then boostWorld() end
-runSweep()
-refreshWatchers()
+local jobs, only = {}, {}
+for k in pairs(keys) do
+running[k] = (running[k] or 0) + 1
+jobs[k], only[k] = running[k], true
+end
+task.spawn(function()
+if only.fpsBoost then boostWorld() end
+local t0 = os.clock()
+local scoped = { fpsHideMarks = "Particles", fpsHideBees = "Bees", fpsHideTokens = "Collectibles" }
+local roots, allScoped = {}, true
+for k in pairs(only) do
+if scoped[k] then
+local f = workspace:FindFirstChild(scoped[k])
+if f then roots[#roots + 1] = f end
+else
+allScoped = false
+end
+end
+if allScoped and #roots > 0 then else roots = { workspace } end
+local budget = 0.012
+local list = {}
+for _, root in ipairs(roots) do
+for _, d in ipairs(root:GetDescendants()) do list[#list + 1] = d end
+end
+for _, d in ipairs(list) do
+dispatch(d, only)
+if os.clock() - t0 > budget then
+task.wait()
+t0 = os.clock()
+if not alive then return end
+for k, j in pairs(jobs) do
+if not cfg[k] or running[k] ~= j then only[k], jobs[k] = nil, nil end
+end
+if next(only) == nil then return end
+end
+end
+end)
 end
 local function apply(key) applyKeys({ [key] = true }) end
 
@@ -9286,6 +9379,264 @@ end
 RLY.F.buildRare()
 addNote(RLY.F.cRare, "Tokens are matched by their name / string attributes. Use Test token detection to see what your tokens are called.", 44)
 end
+local cTheme = card(pSet, "Theme")
+FHK.THEMES = {
+{ name = "FrostHop", p = { bg = Color3.fromHex("#080D18"), side = Color3.fromHex("#0B1220"), card = Color3.fromHex("#111D2D"), sel = Color3.fromHex("#1A3452"), line = Color3.fromHex("#2B4968"), acc = Color3.fromHex("#69D9FF"), text = Color3.fromHex("#E5F8FF"), dim = Color3.fromHex("#91A5C2"), faint = Color3.fromHex("#5C7291"), deep = Color3.fromHex("#0A1424"), ice = Color3.fromHex("#BDEBFF") } },
+{ name = "VoidHop", bg = "#0A0A12", acc = "#7B5CFF", hi = "#C9B8FF" },
+{ name = "ZeroHop", bg = "#0E0E0E", acc = "#FF3B3B", hi = "#FFD0D0" },
+{ name = "SpectreHop", bg = "#0C1A1A", acc = "#39FFB6", hi = "#A8FFE0" },
+{ name = "RiftHop", bg = "#120A1F", acc = "#FF2E9A", hi = "#7AD7FF" },
+{ name = "CipherHop", bg = "#071A0E", acc = "#00FF7F", hi = "#B8FFD1" },
+{ name = "ReactorHop", bg = "#0F1A0C", acc = "#A6FF00", hi = "#FFD60A" },
+{ name = "NullHop", bg = "#05070A", acc = "#3DDBFF", hi = "#9AA7B5" },
+{ name = "TempestHop", bg = "#0A1622", acc = "#2D6CDF", hi = "#8EB8FF" },
+{ name = "WarpHop", bg = "#0B0F2A", acc = "#5E7BFF", hi = "#B4C6FF" },
+{ name = "VenomHop", bg = "#0B1A08", acc = "#7CFF00", hi = "#2D5A00" },
+{ name = "RaidHop", bg = "#1A0B1F", acc = "#B026FF", hi = "#E6B3FF" },
+{ name = "NovaCoreHop", bg = "#0A0A0F", acc = "#FF6A00", hi = "#00D4FF" },
+{ name = "EclipseHop", bg = "#050505", acc = "#FF7A00", hi = "#1A1A1A" },
+{ name = "BloodHop", bg = "#140404", acc = "#C0102A", hi = "#FFB3B8" },
+{ name = "OniHop", bg = "#0F0B12", acc = "#E63946", hi = "#F1C0C4" },
+{ name = "HexHop", bg = "#0B0F0B", acc = "#39D353", hi = "#C6F6D5" },
+{ name = "ByteHop", bg = "#0A0F1E", acc = "#4CC9F0", hi = "#D6F4FF" },
+{ name = "ShogunHop", bg = "#0F0F14", acc = "#B4162B", hi = "#E8E2E8" },
+{ name = "SamuraiHop", bg = "#0A0A0A", acc = "#D4AF37", hi = "#F5F0E1" },
+{ name = "ReaperHop", bg = "#0A0609", acc = "#7A1FA2", hi = "#E1BEE7" },
+{ name = "HellHop", bg = "#120303", acc = "#FF4500", hi = "#FFD2B8" },
+{ name = "DemonHop", bg = "#0E0005", acc = "#D81B60", hi = "#F8BBD0" },
+{ name = "ViperHop", bg = "#061209", acc = "#A3E635", hi = "#ECFCCB" },
+{ name = "CobraHop", bg = "#0B1A14", acc = "#14B8A6", hi = "#CCFBF1" },
+{ name = "DragonHop", bg = "#0A1404", acc = "#E0A100", hi = "#FFF8E1" },
+{ name = "KrakenHop", bg = "#04111B", acc = "#1E88E5", hi = "#BBDEFB" },
+{ name = "YakuzaHop", bg = "#0B0B0B", acc = "#E53935", hi = "#FFCDD2" },
+{ name = "ArcadeHop", bg = "#0F0520", acc = "#FF00AA", hi = "#00F0FF" },
+{ name = "HoloHop", bg = "#0E1420", acc = "#B388FF", hi = "#E3F2FD" },
+{ name = "DataHop", bg = "#071018", acc = "#38BDF8", hi = "#E0F2FE" },
+{ name = "NeuroHop", bg = "#0A0814", acc = "#F472B6", hi = "#FCE7F3" },
+{ name = "Capsulehop", bg = "#0f172a", acc = "#22d3ee", hi = "#e2e8f0" },
+{ name = "Gelhop", bg = "#0b1220", acc = "#60a5fa", hi = "#f1f5f9" },
+{ name = "Lagoonhop", bg = "#042f2e", acc = "#2dd4bf", hi = "#ccfbf1" },
+{ name = "Aurahop", bg = "#1e1b4b", acc = "#34d399", hi = "#eef2ff" },
+{ name = "Opalhop", bg = "#0b1020", acc = "#f0abfc", hi = "#f8fafc" },
+{ name = "Dothop", bg = "#4c2fe0", acc = "#9b5cff", hi = "#ffffff" },
+{ name = "Dewhop", bg = "#0c4a6e", acc = "#ffffff", hi = "#ecfeff" },
+{ name = "Prismhop", bg = "#0c0a22", acc = "#6bd6ff", hi = "#f2f5ff" },
+}
+for _, t in ipairs(FHK.THEMES) do
+if not t.p then
+t.p = nil
+end
+end
+function FHK.themePalette(t)
+if t.p then return t.p end
+local white, black = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+local bg, acc = Color3.fromHex(t.bg), Color3.fromHex(t.acc)
+local text = Color3.fromHex(t.hi):Lerp(white, 0.2)
+return {
+bg = bg, side = bg:Lerp(acc, 0.05), card = bg:Lerp(acc, 0.09), sel = bg:Lerp(acc, 0.28), line = bg:Lerp(acc, 0.4),
+acc = acc, text = text, dim = text:Lerp(bg, 0.35), faint = text:Lerp(bg, 0.55), deep = bg:Lerp(black, 0.4), ice = acc:Lerp(white, 0.5),
+}
+end
+function FHK.applyDotBg(on)
+local old = main:FindFirstChild("DotBg")
+if old then old:Destroy() end
+main.BackgroundTransparency = on and 1 or 0
+for _, d in ipairs(main:GetDescendants()) do
+if d:IsA("GuiObject") then
+local orig = d:GetAttribute("fhDotOrig")
+if on and (d.BackgroundColor3 == C.card or d.BackgroundColor3 == C.side) then
+if orig == nil then d:SetAttribute("fhDotOrig", d.BackgroundTransparency) end
+d.BackgroundTransparency = 0.8
+elseif (not on) and orig ~= nil then
+d.BackgroundTransparency = orig
+d:SetAttribute("fhDotOrig", nil)
+end
+if d:IsA("TextButton") then
+local g = d:FindFirstChild("DotBtnGrad")
+if on and d.BackgroundColor3 == C.acc and not g then
+d.BackgroundColor3 = Color3.new(1, 1, 1)
+new("UIGradient", { Name = "DotBtnGrad", Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, Color3.fromHex("#7b5cff")),
+ColorSequenceKeypoint.new(1, Color3.fromHex("#ff7ab6")),
+}) }, d)
+elseif (not on) and g then
+g:Destroy()
+d.BackgroundColor3 = C.acc
+end
+end
+end
+end
+if on then
+local bgF = new("Frame", { Name = "DotBg", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 0 }, main)
+U.round(bgF, 20)
+new("UIGradient", { Rotation = 135, Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, Color3.fromHex("#4c2fe0")),
+ColorSequenceKeypoint.new(0.55, Color3.fromHex("#9b5cff")),
+ColorSequenceKeypoint.new(1, Color3.fromHex("#ff7ab6")),
+}) }, bgF)
+local cols = { Color3.new(1, 1, 1), Color3.fromHex("#ffd6f0"), Color3.fromHex("#c4b5fd") }
+for x = 0, W, 28 do
+for y = 0, H, 28 do
+local k = (math.floor((x + y) / 28) % 3) + 1
+local dot = new("Frame", { Size = UDim2.fromOffset(3, 3), Position = UDim2.fromOffset(x + 12, y + 12), BackgroundColor3 = cols[k], BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 0 }, bgF)
+U.round(dot, 2)
+end
+end
+end
+end
+FHK.LOGO_GLYPH = {
+["VoidHop"]="◉", ["ZeroHop"]="⊘", ["SpectreHop"]="☾", ["GhostHop"]="◌", ["RiftHop"]="✦", ["CipherHop"]="⌬",
+["ChromeHop"]="⬢", ["ReactorHop"]="☢", ["NullHop"]="∅", ["KineticHop"]="⚡", ["OverdriveHop"]="✹", ["BlackoutHop"]="●",
+["TempestHop"]="☁", ["WarpHop"]="✧", ["HaloHop"]="◎", ["VenomHop"]="☣", ["RaidHop"]="⚔", ["ApexHop"]="▲",
+["NovaCoreHop"]="✺", ["EclipseHop"]="◐", ["BloodHop"]="♦", ["OniHop"]="☗", ["KarmaHop"]="☯", ["HexHop"]="⬡",
+["ByteHop"]="⎔", ["RogueHop"]="♠", ["ShogunHop"]="♜", ["SamuraiHop"]="✠", ["NinjaHop"]="✴", ["WraithHop"]="☄",
+["ReaperHop"]="☠", ["HellHop"]="♨", ["DemonHop"]="♆", ["ViperHop"]="⚚", ["CobraHop"]="⌘", ["FalconHop"]="➤",
+["RavenHop"]="🦇", ["WolfHop"]="☽", ["TigerHop"]="⚑", ["DragonHop"]="♞", ["KrakenHop"]="⎈", ["YakuzaHop"]="✪",
+["MafiaHop"]="♛", ["ArcadeHop"]="▣", ["RetroHop"]="◈", ["HoloHop"]="◇", ["DataHop"]="⌗", ["CodeHop"]="⌥",
+["NeuroHop"]="✱", ["MechaHop"]="⚙", ["Pillhop"]="◯", ["Capsulehop"]="◖", ["Lozenghop"]="◊", ["Pebblehop"]="⬤",
+["Bloomhop"]="✿", ["Dewhop"]="❋", ["Marblehop"]="◍", ["Jellyhop"]="⬟", ["Gummyhop"]="✧", ["Sorbethop"]="❂",
+["Mochihop"]="◕", ["Pearlhop"]="❍", ["Lollyhop"]="✽", ["Bouncehop"]="⟡", ["Gelhop"]="⌾", ["Softhop"]="◡",
+["Plushhop"]="♡", ["Cloudhop"]="☁", ["Snowcaphop"]="❄", ["Lagoonhop"]="≋", ["Aurahop"]="⁂", ["Sprinklehop"]="✳",
+["Ripplehop"]="≈", ["Breezehop"]="⌇", ["Fizzhop"]="✷", ["Foamhop"]="∴", ["Tapiohop"]="◔", ["Peachhop"]="♀",
+["Lilachop"]="❃", ["Opalhop"]="⬘", ["Dothop"]="⁙", ["Prismhop"]="◆",
+}
+function FHK.applyLogo(name)
+local glyph = FHK.LOGO_GLYPH[name]
+for _, c in ipairs(gui:GetDescendants()) do
+if c.Name == "FrostHopCrystal" then
+local box = c.Parent
+local lbl = box:FindFirstChild("ThemeLogo")
+if name == "FrostHop" or not glyph then
+c.Visible = true
+if lbl then lbl:Destroy() end
+else
+c.Visible = false
+if not lbl then
+lbl = new("TextLabel", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Font = Enum.Font.GothamBold, TextScaled = true, ZIndex = box.ZIndex + 2 }, box)
+end
+lbl.Text = glyph
+lbl.TextColor3 = C.acc
+end
+end
+end
+end
+function FHK.applyTheme(idx)
+local t = FHK.THEMES[idx] or FHK.THEMES[1]
+local nc = FHK.themePalette(t)
+local old = {}
+for k, v in pairs(C) do old[k] = v end
+local oldName = FHK.UI_NAME
+FHK.UI_NAME = t.name
+local swaps = {}
+for k, v in pairs(nc) do
+if old[k] then swaps[#swaps + 1] = { old[k], v } end
+end
+local function remap(c)
+for _, sw in ipairs(swaps) do
+if c == sw[1] then return sw[2] end
+end
+return nil
+end
+for _, d in ipairs(gui:GetDescendants()) do
+if d:IsA("GuiObject") then
+local nb = remap(d.BackgroundColor3)
+if nb then d.BackgroundColor3 = nb end
+end
+if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
+local nt = remap(d.TextColor3)
+if nt then d.TextColor3 = nt end
+if d.Text == oldName then d.Text = t.name end
+end
+if d:IsA("UIStroke") then
+local ns = remap(d.Color)
+if ns then d.Color = ns end
+end
+if d:IsA("ImageLabel") or d:IsA("ImageButton") then
+local ni = remap(d.ImageColor3)
+if ni then d.ImageColor3 = ni end
+end
+end
+for k, v in pairs(nc) do C[k] = v end
+C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
+FHK.applyDotBg(FHK.UI_NAME == "Dothop")
+FHK.applyLogo(FHK.UI_NAME)
+end
+local themeBtn = addButton(cTheme, "Theme: " .. FHK.THEMES[cfg.themeIdx or 1].name, function(b)
+cfg.themeIdx = (cfg.themeIdx or 1) % #FHK.THEMES + 1
+pcall(saveCfg)
+FHK.applyTheme(cfg.themeIdx)
+b.Text = "Theme: " .. FHK.UI_NAME
+end)
+addNote(cTheme, "Tap to cycle through 21 themes. Each one changes the name in the sidebar and the Discord messages, and the colors.", 46)
+if (cfg.themeIdx or 1) > 1 then FHK.applyTheme(cfg.themeIdx) end
+FHK.UI_STYLES = {
+{ name = "FrostHop", r = 10, round = true }, { name = "VoidHop", r = 2, round = false }, { name = "ZeroHop", r = 0, round = false },
+{ name = "SpectreHop", r = 16, round = true }, { name = "GhostHop", r = 14, round = true }, { name = "RiftHop", r = 4, round = false },
+{ name = "CipherHop", r = 2, round = false }, { name = "ChromeHop", r = 8, round = true }, { name = "ReactorHop", r = 6, round = false },
+{ name = "NullHop", r = 0, round = false }, { name = "KineticHop", r = 12, round = true }, { name = "OverdriveHop", r = 4, round = false },
+{ name = "BlackoutHop", r = 0, round = false }, { name = "TempestHop", r = 12, round = true }, { name = "WarpHop", r = 18, round = true },
+{ name = "HaloHop", r = 16, round = true }, { name = "VenomHop", r = 4, round = false }, { name = "RaidHop", r = 2, round = false },
+{ name = "ApexHop", r = 6, round = false }, { name = "NovaCoreHop", r = 14, round = true }, { name = "EclipseHop", r = 10, round = true },
+{ name = "BloodHop", r = 0, round = false },
+{ name = "OniHop", r = 4, round = false },
+{ name = "KarmaHop", r = 12, round = true },
+{ name = "HexHop", r = 2, round = false },
+{ name = "ByteHop", r = 8, round = true },
+{ name = "RogueHop", r = 0, round = false },
+{ name = "ShogunHop", r = 6, round = true },
+{ name = "SamuraiHop", r = 10, round = true },
+{ name = "NinjaHop", r = 2, round = false },
+{ name = "WraithHop", r = 18, round = true },
+{ name = "ReaperHop", r = 4, round = false },
+{ name = "HellHop", r = 8, round = true },
+{ name = "DemonHop", r = 14, round = true },
+{ name = "ViperHop", r = 6, round = false },
+{ name = "CobraHop", r = 10, round = true },
+{ name = "FalconHop", r = 4, round = false },
+{ name = "RavenHop", r = 0, round = false },
+{ name = "WolfHop", r = 12, round = true },
+{ name = "TigerHop", r = 12, round = true },
+{ name = "DragonHop", r = 16, round = true },
+{ name = "KrakenHop", r = 14, round = true },
+{ name = "YakuzaHop", r = 0, round = false },
+{ name = "MafiaHop", r = 2, round = false },
+{ name = "ArcadeHop", r = 10, round = true },
+{ name = "RetroHop", r = 16, round = true },
+{ name = "HoloHop", r = 12, round = true },
+{ name = "DataHop", r = 4, round = false },
+{ name = "CodeHop", r = 6, round = true },
+{ name = "NeuroHop", r = 12, round = true },
+{ name = "MechaHop", r = 0, round = false },
+}
+-- Roblox can apply corner radius and round/square shapes. Dashed borders, pattern backgrounds, angled corners,
+-- icon tabs and pulsing dots are stored in the style table but not drawn (Roblox UIStroke has no dashes, and
+-- the other effects need image assets).
+function FHK.applyStyle(idx)
+local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
+for _, d in ipairs(gui:GetDescendants()) do
+if d:IsA("UICorner") then
+local base = d:GetAttribute("fhBase")
+if not base then
+base = tostring(d.CornerRadius.Scale) .. "," .. tostring(d.CornerRadius.Offset)
+d:SetAttribute("fhBase", base)
+end
+local sc, of = string.match(base, "^([%d%.]+),(%-?[%d%.]+)$")
+sc, of = tonumber(sc) or 0, tonumber(of) or 0
+if sc >= 0.5 then
+if st.round then d.CornerRadius = UDim.new(sc, 0) else d.CornerRadius = UDim.new(0, 4) end
+else
+d.CornerRadius = UDim.new(0, math.floor(of * st.r / 10 + 0.5))
+end
+end
+end
+end
+local styleBtn = addButton(cTheme, "Style: " .. FHK.UI_STYLES[cfg.uiStyleIdx or 1].name, function(b)
+cfg.uiStyleIdx = (cfg.uiStyleIdx or 1) % #FHK.UI_STYLES + 1
+pcall(saveCfg)
+FHK.applyStyle(cfg.uiStyleIdx)
+b.Text = "Style: " .. FHK.UI_STYLES[cfg.uiStyleIdx].name
+end)
+if (cfg.uiStyleIdx or 1) > 1 then FHK.applyStyle(cfg.uiStyleIdx) end
 local cPanel = card(pSet, "Panel")
 if not LEAN then addToggle(cPanel, "Pop-ups for kills", "popups") end
 addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
@@ -9322,47 +9673,63 @@ for _, item in ipairs(list) do
 local key = item[2]
 addToggle(cFps, item[1], key, function(on)
 if on then
-if fpsArmed or not cfg.fpsOnlyOnFind then apply(key) end
+apply(key)
 else
 running[key] = (running[key] or 0) + 1
 release(key)
-refreshWatchers()
 end
 end)
 end
 footer(pSet)
 
+local queue, queued = {}, false
+local function drain()
+local batch = queue
+queue, queued = {}, false
+local t0 = os.clock()
+for _, d in ipairs(batch) do
+dispatch(d)
+if os.clock() - t0 > 0.002 then
+task.wait()
+t0 = os.clock()
+end
+end
+end
+local function onAdded(d)
+queue[#queue + 1] = d
+if not queued then
+queued = true
+task.defer(drain)
+end
+end
+conns[#conns + 1] = workspace.DescendantAdded:Connect(onAdded)
+conns[#conns + 1] = Lighting.DescendantAdded:Connect(function(d) handle(d, "fpsBoost") end)
 task.spawn(function()
-local nextRefresh = 0
 while alive and not shuttingDown do
 task.wait(0.5)
-forceBatch(0.002)
-local now = os.clock()
-if now >= nextRefresh then
-nextRefresh = now + 5
-pcall(refreshWatchers)
+if cfg.fpsHideEffects then
+for fx in pairs(fxSet) do
+if fx.Parent == nil then
+fxSet[fx] = nil
+elseif fx.Enabled then
+pcall(function() fx.Enabled = false end)
+end
+end
 end
 end
 end)
-
 conns[#conns + 1] = { Disconnect = function()
 alive = false
-for _, c in pairs(watchers) do pcall(function() c:Disconnect() end) end
-for r in pairs(watchers) do watchers[r] = nil end
 for key in pairs(handlers) do release(key) end
 end }
 
-local function armFps()
-if fpsArmed then return end
-local keys, any = {}, false
+do
+local startKeys, anyKey = {}, false
 for _, item in ipairs(list) do
-if cfg[item[2]] then keys[item[2]] = true any = true end
+if cfg[item[2]] then startKeys[item[2]], anyKey = true, true end
 end
-if any then fpsArmed = true applyKeys(keys) end
+if anyKey then applyKeys(startKeys) end
 end
-FHK.armFps = armFps
--- with fpsOnlyOnFind on, saved FPS settings wait until startRun sees a find on this server
-if not cfg.fpsOnlyOnFind then armFps() end
 
 task.spawn(function()
 local function isGone(o) return o.Parent == nil end
@@ -9371,7 +9738,7 @@ local lastPlayerSweep, lastMeSweep, lastFlowerSweep = 0, 0, 0
 while alive and not shuttingDown do
 task.wait(2)
 local nowH = os.clock()
-if fpsArmed and cfg.fpsHidePlayers and nowH - lastPlayerSweep > 6 then
+if cfg.fpsHidePlayers and nowH - lastPlayerSweep > 6 then
 lastPlayerSweep = nowH
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp and p.Character then
@@ -9381,6 +9748,26 @@ end
 end
 end
 end
+for obj in pairs(forced) do
+local props = claims[obj]
+local ok, gone = pcall(isGone, obj)
+if not props then
+forced[obj] = nil
+elseif ok and gone then
+for prop, c in pairs(props) do pcall(function() obj[prop] = c.old end) end
+claims[obj] = nil
+forced[obj] = nil
+else
+for prop in pairs(props) do
+if prop == "LocalTransparencyModifier" or prop == "Transparency" then
+pcall(force, obj, prop, 1)
+elseif prop == "Enabled" then
+pcall(force, obj, prop, false)
+end
+end
+end
+end
+
 local me = lp.Character
 if me and nowH - lastMeSweep > 10 then
 lastMeSweep = nowH
@@ -9397,11 +9784,15 @@ end
 end
 end
 
-if fpsArmed and cfg.fpsDestroyTextures and nowH - lastFlowerSweep > 20 then
+if cfg.fpsDestroyTextures and nowH - lastFlowerSweep > 20 then
 lastFlowerSweep = nowH
-local fl = cachedWorkspaceChild("Flowers")
+local fl = workspace:FindFirstChild("Flowers")
 if fl then
-walkBudgeted({ fl }, function(d) pcall(handlers.fpsDestroyTextures, d) end, function() return alive and cfg.fpsDestroyTextures end)
+for i, d in ipairs(fl:GetDescendants()) do
+if not (alive and cfg.fpsDestroyTextures) then break end
+pcall(handlers.fpsDestroyTextures, d)
+if i % 1500 == 0 then task.wait() end
+end
 end
 end
 end
@@ -9415,7 +9806,6 @@ stopRun()
 for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 pcall(function() gui:Destroy() end)
 pcall(saveCfg)
-pcall(function() if genv.__FH_saveSwing then genv.__FH_saveSwing() end end)
 pcall(saveRewards)
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown == shutdown then genv.__FROSTHOP = nil end
 end
@@ -9552,9 +9942,9 @@ return {
 title = string.upper(tostring(title)),
 description = WH.block(rows),
 color = color,
-author = { name = "FrostHop", icon_url = WH.avatar() },
+author = { name = FHK.UI_NAME, icon_url = WH.avatar() },
 thumbnail = { url = WH.avatar() },
-footer = { text = "FrostHop" },
+footer = { text = FHK.UI_NAME },
 }
 end
 
@@ -9571,7 +9961,7 @@ end
 
 function WH.post(payload)
 local req = FHK.httpRequest
-payload.username = "FrostHop"
+payload.username = FHK.UI_NAME
 payload.avatar_url = WH.avatar()
 if not req then return false, "no HTTP", 0 end
 local ok, res = pcall(req, {
@@ -9647,7 +10037,7 @@ for _, r in ipairs(WH.common()) do rows[#rows + 1] = r end
 local embed = WH.embed(title, rows, color)
 if url then embed.url = url end
 local payload = {
-username = "FrostHop",
+username = FHK.UI_NAME,
 embeds = { embed },
 allowed_mentions = { parse = {}, users = id and { id } or nil },
 }
@@ -9757,7 +10147,7 @@ function WH.test()
 if cfg.whEnabled ~= true then WH.status = "Turn the webhook on first" return end
 if not WH.urlOk() then WH.status = "Invalid webhook URL" return end
 WH.enqueue({
-username = "FrostHop",
+username = FHK.UI_NAME,
 embeds = { WH.embed("Webhook test", {
 "FrostHop test message",
 { "User", lp.Name },
@@ -9784,7 +10174,7 @@ WH.testing = true
 say("Sending...")
 task.spawn(function()
 local ok, a, b = WH.post({
-username = "FrostHop",
+username = FHK.UI_NAME,
 embeds = { WH.embed("Webhook test", {
 "FrostHop test message",
 { "User", lp.Name },
@@ -9990,7 +10380,7 @@ local mr = {
 }
 
 WH.enqueue({
-username = "FrostHop",
+username = FHK.UI_NAME,
 embeds = {
 WH.embed("15 min report  |  Rewards", rr, WH.CYAN),
 WH.embed("15 min report  |  Kills", kr, WH.BLUE),
