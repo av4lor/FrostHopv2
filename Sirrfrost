@@ -8755,7 +8755,10 @@ local function readProp(o, p) return o[p] end
 local function writeProp(o, p, v) o[p] = v end
 local function isGone(o) return o.Parent == nil end
 local FPS_KEYS = { "fpsHideBees", "fpsDestroyTextures", "fpsDestroyDecor", "fpsBoost", "fpsHidePlayers", "fpsHideTokens", "fpsHideMarks", "fpsHideEffects" }
+-- false until a find on this server arms the boosters (or at once when fpsOnlyOnFind is off)
+local fpsArmed = false
 local function anyBoostOn()
+if not fpsArmed then return false end
 for _, k in ipairs(FPS_KEYS) do if cfg[k] then return true end end
 return false
 end
@@ -9204,7 +9207,7 @@ local want = {}
 if anyBoostOn() then
 for _, r in ipairs(sweepRoots()) do want[r] = true end
 end
-if cfg.fpsBoost then want[Lighting] = true end
+if fpsArmed and cfg.fpsBoost then want[Lighting] = true end
 for r, c in pairs(watchers) do
 if not want[r] then
 pcall(function() c:Disconnect() end)
@@ -9319,7 +9322,7 @@ for _, item in ipairs(list) do
 local key = item[2]
 addToggle(cFps, item[1], key, function(on)
 if on then
-apply(key)
+if fpsArmed or not cfg.fpsOnlyOnFind then apply(key) end
 else
 running[key] = (running[key] or 0) + 1
 release(key)
@@ -9349,7 +9352,6 @@ for r in pairs(watchers) do watchers[r] = nil end
 for key in pairs(handlers) do release(key) end
 end }
 
-local fpsArmed = false
 local function armFps()
 if fpsArmed then return end
 local keys, any = {}, false
@@ -9369,7 +9371,7 @@ local lastPlayerSweep, lastMeSweep, lastFlowerSweep = 0, 0, 0
 while alive and not shuttingDown do
 task.wait(2)
 local nowH = os.clock()
-if cfg.fpsHidePlayers and nowH - lastPlayerSweep > 6 then
+if fpsArmed and cfg.fpsHidePlayers and nowH - lastPlayerSweep > 6 then
 lastPlayerSweep = nowH
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= lp and p.Character then
@@ -9395,7 +9397,7 @@ end
 end
 end
 
-if cfg.fpsDestroyTextures and nowH - lastFlowerSweep > 20 then
+if fpsArmed and cfg.fpsDestroyTextures and nowH - lastFlowerSweep > 20 then
 lastFlowerSweep = nowH
 local fl = cachedWorkspaceChild("Flowers")
 if fl then
