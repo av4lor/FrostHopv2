@@ -373,6 +373,13 @@ do local okS, sd = pcall(function() local sp = FHK.readPath(FHK.SEEN_FILE, FHK.O
 if okS and type(sd) == "table" then seenNow = sd end end
 local noRejoinSec = math.max(tonumber(cfg.seenMins) or 5, 5) * 60
 local now, best = os.time(), nil
+local KRANK = { sprout = 4, vic = 3, windy = 2, boss = 1 }
+local function betterFind(c, b)
+if not b then return true end
+local rc, rb = KRANK[c.kind] or 0, KRANK[b.kind] or 0
+if rc ~= rb then return rc > rb end
+return (c.ts or 0) < (b.ts or 0)
+end
 for _, fp in ipairs(files) do
 local p = string.gsub(tostring(fp), "\\", "/")
 local nm = string.match(p, "(lf_[%w_]+)%.json$")
@@ -381,14 +388,19 @@ local okR, d = pcall(function() return HttpService:JSONDecode(readfile(fp)) end)
 if okR and type(d) == "table" then
 for _, f in pairs(d) do
 if type(f) == "table" and type(f.job) == "string" and type(f.ts) == "number" and tonumber(f.place) == BSS_PLACE
-and now - f.ts <= 90 and f.job ~= game.JobId and not (type(joined[f.job]) == "number" and now - joined[f.job] < noRejoinSec)
+and now - f.ts <= (FHK.FIND_TTL or 180) and f.job ~= game.JobId and not (type(joined[f.job]) == "number" and now - joined[f.job] < noRejoinSec)
 and not (type(seenNow[f.job]) == "number" and now - seenNow[f.job] < noRejoinSec and seenNow[f.job] >= f.ts)
 and (not earlyTried[f.job] or os.clock() - earlyTried[f.job] >= 6) then
-if not best or f.ts > best.ts then best = f end
+if betterFind(f, best) then best = f end
 end
 end
 end
 end
+end
+local rj = FHK.takeBest and FHK.takeBest()
+if rj and rj.id and rj.id ~= game.JobId and not (earlyTried[rj.id] and os.clock() - earlyTried[rj.id] < 6) then
+local c = { job = rj.id, ts = rj.ts, kind = rj.kind }
+if betterFind(c, best) then best = c end
 end
 if best and not (cfg.followJob == best.job and os.time() - (tonumber(cfg.followAt) or 0) < 8) then
 earlyTried[best.job] = os.clock()
@@ -434,14 +446,14 @@ if ok3 and b then return b end
 return nil
 end
 while not shuttingDown do
-task.wait(1)
+task.wait(0.5)
 local ready = game:IsLoaded() and workspace:FindFirstChild("Monsters") and workspace:FindFirstChild("FlowerZones")
 and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
 if ready then return end
 if not cfg.enabled then
 t0, errSince = os.clock(), nil
 else
-if os.clock() - t0 >= 1.5 then pcall(earlyFollow) end
+if os.clock() - t0 >= 0.5 then pcall(earlyFollow) end
 if loadingError() then errSince = errSince or os.clock() else errSince = nil end
 local stuckFor = tonumber(cfg.loadStuck) or 20
 local isStuck = stuckFor > 0 and os.clock() - t0 > stuckFor
@@ -459,7 +471,7 @@ errSince, t0 = nil, os.clock()
 end
 pcall(TeleportService.TeleportCancel, TeleportService)
 task.wait(0.2)
-if cfg.followJob ~= "" and os.time() - (tonumber(cfg.followAt) or 0) < 180 then
+if cfg.followJob ~= "" and os.time() - (tonumber(cfg.followAt) or 0) < 300 then
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, cfg.followJob, lp)
 else
 pcall(TeleportService.Teleport, TeleportService, BSS_PLACE, lp)
@@ -1078,6 +1090,7 @@ function PLT.onHarvest(e)
 local N = e.nectar
 if N and e.P then PLT.addNectar(N, 0.4 * e.P.hours * PLT.mult(e.P, N) * math.clamp((e.pct or 100) / 100, 0.1, 1)) end
 cfg.planterTimes[tostring(e.id)] = nil
+if PLT.ledger and PLT.ledger.items then PLT.ledger.items[tostring(e.id)] = nil end
 end
 
 
@@ -1254,6 +1267,11 @@ ent.nectar = ent.field and PLT.nectarOfField(ent.field) or nil
 return ent
 end
 
+PLT.ledger = { job = game.JobId, items = {} }
+function PLT.inGame(id)
+for _, e in ipairs(PLT.entries(true)) do if e.id == id and not e.ledger then return true end end
+return false
+end
 function PLT.entries(force)
 local now = os.clock()
 if not force and PLT._ec and now - (PLT._ecAt or 0) < 0.5 then return PLT._ec end
@@ -1282,6 +1300,19 @@ if (m:IsA("Model") or m:IsA("BasePart")) and PLT.ownerOf(m, root) == true then
 local g = PLT.growthOf(m)
 list[#list + 1] = finish({ key = "pl:" .. m:GetFullName(), id = m, type = m.Name, pct = g or 0, unknownPct = g == nil, _m = m })
 end
+end
+end
+end
+local led = PLT.ledger
+if led and led.job == game.JobId then
+local have = {}
+for _, e in ipairs(list) do have[tostring(e.id)] = true end
+for _, L in pairs(led.items) do
+if not have[tostring(L.id)] then
+local hours = L.P and L.P.hours or 1
+local pct = math.clamp((os.time() - L.at) / (math.max(hours, 0.1) * 3600) * 100, 0, 100)
+list[#list + 1] = { key = "pl:" .. tostring(L.id), id = L.id, type = L.type, pct = pct, P = L.P, name = L.P and L.P.name or L.type,
+pos = L.pos, field = L.field, nectar = L.field and PLT.nectarOfField(L.field) or nil, ledger = true }
 end
 end
 end
@@ -2087,8 +2118,9 @@ DEFAULT_URL = "https://ntfy.sh",
 dbg = { pub = "-", poll = "-", got = 0 },
 }
 do
-local ONLINE_FOR, FIND_TTL = 300, 90
+local ONLINE_FOR, FIND_TTL = 300, 180
 RLY.FIND_TTL = FIND_TTL
+FHK.FIND_TTL = FIND_TTL
 local KEY_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 local function trim(s) return (string.gsub(tostring(s or ""), "^%s*(.-)%s*$", "%1")) end
 RLY.trim = trim
@@ -2292,7 +2324,7 @@ elseif FHK.isSeen(f.job) and (FHK.seenAt(f.job) or 0) >= (f.ts or 0) then
 -- no-rejoin window: only rejoin if an alt found something there after we last left it
 elseif RLY.bossHere() and f.kind ~= "sprout" and f.kind ~= "vic" then
 -- boss server: ignore this find
-elseif not best or rankOf(f) > rankOf(best) or (rankOf(f) == rankOf(best) and f.ts > best.ts) then
+elseif not best or rankOf(f) > rankOf(best) or (rankOf(f) == rankOf(best) and f.ts < best.ts) then
 best = f
 end
 end
@@ -2301,6 +2333,7 @@ return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind, ts
 end
 
 
+FHK.takeBest = function() return RLY.takeJob() end
 -- re-read the alt finds from the local files (bypassing the 0.6s cache) and queue the ones we can join
 function RLY.refreshFinds()
 if not (cfg.roleMain and RLY.finds) then return end
@@ -2329,6 +2362,17 @@ local f = RLY.takeJob()
 if f then return f end
 task.wait()
 end
+local anyOn = false
+for _, st in pairs(RLY.states or {}) do if st.online then anyOn = true end end
+if anyOn then
+local t0 = os.clock()
+repeat
+task.wait(0.25)
+RLY.refreshFinds()
+local f2 = RLY.takeJob()
+if f2 then return f2 end
+until os.clock() - t0 >= 2
+end
 return nil
 end
 
@@ -2346,7 +2390,7 @@ if RLY.bossHere() and f.kind ~= "sprout" and f.kind ~= "vic" then return false e
 if not s or not s.fromAlt then return true end
 if f.id == s.id then return false end
 if rankOf(f) ~= rankOf(s) then return rankOf(f) > rankOf(s) end
-return (f.ts or 0) > (s.ts or 0)
+return (f.ts or 0) < (s.ts or 0)
 end
 function RLY.hasFind()
 local now = os.time()
@@ -2708,7 +2752,7 @@ local sig = stateName() .. "|" .. (RLY.myFind and RLY.myFind.id or "")
 if sig ~= S.sig and clk - S.lastHb >= 20 then S.sig = sig RLY.kick = true end
 end
 if cfg.roleMain then
-if clk - S.lastPoll >= (wsConn and 10 or POLL_MAIN) * S.pace then
+if clk - S.lastPoll >= (wsConn and 3 or POLL_MAIN) * S.pace then
 S.lastPoll = clk
 local r = readNow(base, topic)
 RLY.polled = true
@@ -3181,7 +3225,7 @@ task.wait(0.3)
 rescanSprouts()
 if not alive() then return end
 local r = scan()
-local followed = cfg.followJob ~= "" and cfg.followJob == game.JobId and os.time() - (tonumber(cfg.followAt) or 0) < 180
+local followed = cfg.followJob ~= "" and cfg.followJob == game.JobId and os.time() - (tonumber(cfg.followAt) or 0) < 300
 if cfg.roleMain then pcall(RLY.markJoined, game.JobId) end
 if followed and cfg.roleMain then
 cfg.stats.altJoins = (tonumber(cfg.stats.altJoins) or 0) + 1
@@ -3190,10 +3234,10 @@ saveCfg()
 end
 if cfg.followJob ~= "" then cfg.followJob, cfg.followAt = "", 0 saveCfg() end
 local checkSecs = math.max(1, tonumber(cfg.checkTime) or 5)
-if followed then checkSecs = math.max(checkSecs, 5) setStatus("In the alt's server, looking for the find") end
+if followed then setStatus("In the alt's server, looking for the find") end
 
 local arriveAt = os.clock()
-local deadline = followed and (os.clock() + checkSecs) or (os.clock() + 1.2)
+local deadline = (followed or cfg.roleMain) and (os.clock() + checkSecs) or (os.clock() + 1.2)
 local badSeen = 0
 while alive() and not (r.vic or r.windy or r.spr or r.mondo or r.boss) and os.clock() < deadline do
 if cfg.roleMain and not followed and RLY.hasFind() then
@@ -3785,10 +3829,10 @@ F.RARE_ITEMS = {
 { "Choose-A-Mythic Egg", "rareChooseAMythicEgg" },
 { "Ticket", "rareTicket" }, { "Tropical Drink", "rareTropicalDrink" }, { "Smooth Dice", "rareSmoothDice" }, { "Loaded Dice", "rareLoadedDice" },
 { "Moon Charm", "rareMoonCharm" }, { "Blueberry", "rareBlueberry" }, { "Strawberry", "rareStrawberry" }, { "Pineapple", "rarePineapple" }, { "Sunflower Seed", "rareSunflowerSeed" },
-{ "Robo Pass", "rareRoboPass" }, { "Voucher", "rareVoucher" }, { "Soft Wax", "rareSoftWax" }, { "Hard Wax", "rareHardWax" }, { "Caustic Wax", "rareCausticWax" }, { "Swirled Wax", "rareSwirledWax" },
+{ "Robo Pass", "rareRoboPass" }, { "Voucher", "rareVoucher" }, { "Hard Wax", "rareHardWax" }, { "Caustic Wax", "rareCausticWax" }, { "Swirled Wax", "rareSwirledWax" },
 }
 
-F.OTHER_ITEMS = {}
+F.OTHER_ITEMS = { { "Soft Wax", "" }, { "Honeysuckle", "" } }
 F.OTHER_WALK = 75
 F.otherCache = setmetatable({}, { __mode = "k" })
 function F.otherItemOf(p)
@@ -4322,7 +4366,11 @@ F.fyCache[p] = { y = fy or false, x = pos.X, z = pos.Z, at = nowF }
 end
 if fy and pos.Y - fy > 12 then okTok = false end
 end
-okTok = okTok and not (skipHT and (k == "honey" or k == "treat"))
+okTok = okTok and not (k == "honey" or k == "treat")
+if okTok and k ~= "rare" and k ~= "other" then
+local nmJ = squashName(p.Name)
+if string.find(nmJ, "royal", 1, true) or string.find(nmJ, "jelly", 1, true) then okTok = false end
+end
 if okTok and F.inMondoZone(pos) and F.rankOf({ part = p, kind = k, pos = pos }) > 20 then okTok = false end
 
 if okTok and k == "babylove" and (not F.babyOK or F.vicAlive()) then okTok = false end
@@ -6344,7 +6392,7 @@ if hres ~= "ok" and not F.planterTp(e.pos + Vector3.new(0, 4, 0)) then block(e.k
 end
 local ev = ReplicatedStorage:FindFirstChild("Events")
 local collect = ev and ev:FindFirstChild("PlanterModelCollect")
-local function gone() return not PLT.has(e.id) end
+local function gone() return not PLT.inGame(e.id) end
 if collect then pcall(function() collect:FireServer(e.id) end) end
 local t0 = os.clock()
 while aliveFn() and os.clock() - t0 < 4 and not gone() do task.wait(0.25) end
@@ -6366,9 +6414,13 @@ F.planters = F.planters + 1
 F.planterNote = "harvested " .. e.name .. (e.field and (" in " .. e.field) or "")
 if cfg.planterMethod == "Manual" and e.P and e.field then F.replant = { P = e.P, field = e.field } end
 if e.pos then
+local fzH = workspace:FindFirstChild("FlowerZones")
+local znH = e.field and fzH and fzH:FindFirstChild(e.field)
+local cH = (znH and znH:IsA("BasePart")) and znH.Position or e.pos
+local rH = (znH and znH:IsA("BasePart")) and (math.max(znH.Size.X, znH.Size.Z) / 2 + 8) or 40
 local t1 = os.clock()
-while aliveFn() and os.clock() - t1 < 6 do
-if not sweep(e.pos, 40, false, nil) then task.wait(0.2) end
+while aliveFn() and os.clock() - t1 < 8 do
+if not sweep(cH, rH, false, nil) then task.wait(0.2) end
 end
 end
 saveCfg()
@@ -6418,6 +6470,10 @@ F.plFail = F.plFail or {}
 F.plFail[c.P.name] = nil
 if c.field then cfg.fieldPlanted = cfg.fieldPlanted or {} cfg.fieldPlanted[PLT.sq(c.field)] = os.time() end
 if placed then cfg.planterTimes[tostring(placed.id)] = os.time() end
+if PLT.ledger.job ~= game.JobId then PLT.ledger = { job = game.JobId, items = {} } end
+local lid = placed and placed.id or ("ledger" .. tostring(math.floor(os.clock() * 1000)))
+PLT.ledger.items[tostring(lid)] = { id = lid, type = c.P.name, P = c.P, field = c.field, pos = zone.Position, at = os.time() }
+cfg.planterTimes[tostring(lid)] = os.time()
 if c.cycle then
 cfg.planterCycle = (tonumber(cfg.planterCycle) or 1) + 1
 cfg.fieldCycle = (tonumber(cfg.fieldCycle) or 1) + 1
@@ -8709,7 +8765,9 @@ if (rewards.earned[k] or 0) <= 0 then d.row.Visible = false end
 end
 end
 do
-local cDis = card(pMain, "Discord")
+local cChk = card(FHK.pAltSet, "Alt finds")
+addSlider(cChk, "Alt follow check time", "checkTime", 1, 60, nil, nil, "s")
+local cDis = card(FHK.pAltSet, "Discord")
 addNote(cDis, "Sends finds, kills, server changes, alt status and a dashboard report every 15 minutes. Paste a standard webhook URL (channel settings, Integrations, Webhooks). The user ID is only used for pings.", 60)
 addToggle(cDis, "Discord webhook", "whEnabled")
 addTextBox(cDis, "Webhook URL", "whUrl", "https://discord.com/api/webhooks/...")
@@ -8733,7 +8791,6 @@ end
 local cMain = card(pMain)
 addToggle(cMain, "Convert honey at hive when bag is full", "convertHoney")
 addToggle(cMain, "Don't hop", "dontHop")
-addSlider(cMain, "Alt follow check time", "checkTime", 1, 60, nil, nil, "s")
 addButton(cMain, "Copy settings", function(b)
 local ok, t = pcall(FHK.exportConfig)
 local done = ok and setclipboard and pcall(setclipboard, t)
