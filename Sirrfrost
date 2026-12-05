@@ -2287,12 +2287,37 @@ end
 if id and id ~= "" then RLY.autoRoom = string.lower(hashKey("frosthop|" .. id)) end
 end
 -- the BubbleHop room key (same rule as BubbleHop's personal key), or nil when none is pasted
-function RLY.bubbleKey()
-local k = string.lower(RLY.trim(cfg.roomKey))
-if #k >= 24 and #k <= 80 and string.find(k, "^[a-z0-9_]+$") then return k end
-return nil
+-- The room key works like BubbleHop's: a valid override file wins, otherwise the personal key file is used,
+-- and when there is none a new bh_ key is made and saved in the same BubbleHop folder.
+local BH_FOLDER = "BubbleHop"
+local function bhValid(k) return type(k) == "string" and #k >= 24 and #k <= 80 and string.find(k, "^[a-z0-9_]+$") ~= nil end
+RLY.bhValid = bhValid
+local function bhRead(path)
+local ok, v = pcall(function() if isfile(path) then return readfile(path) end return nil end)
+if ok and type(v) == "string" then return (string.lower((string.gsub(v, "%s", "")))) end
+return ""
 end
--- same-PC pairing still works without a key, using the automatic room
+-- BubbleHop's key generator (same format as BubbleHop's PersonalRoomKey). Only used by the Auto button when no key exists yet.
+function RLY.makeKey()
+return "bh_" .. lp.UserId .. "_" .. (string.gsub(HttpService:GenerateGUID(false), "%-", ""):lower()):sub(1, 24)
+end
+function RLY.bubbleKey()
+if not (FHK.canFile and isfile and readfile and writefile) then return nil end
+if not isfolder(BH_FOLDER) then pcall(makefolder, BH_FOLDER) end
+local override = BH_FOLDER .. "/room_override_" .. lp.UserId .. ".txt"
+local ov = bhRead(override)
+if bhValid(ov) then return ov end
+local personal = BH_FOLDER .. "/room_" .. lp.UserId .. ".txt"
+local pk = bhRead(personal)
+if not bhValid(pk) then return nil end
+return pk
+end
+-- Sets (or with an empty key, clears) BubbleHop's override file, the same file BubbleHop's "Use existing room key" writes.
+function RLY.setOverride(k)
+if not (FHK.canFile and writefile) then return false end
+if not isfolder(BH_FOLDER) then pcall(makefolder, BH_FOLDER) end
+return pcall(writefile, BH_FOLDER .. "/room_override_" .. lp.UserId .. ".txt", k or "")
+end
 function RLY.room()
 return RLY.bubbleKey() or RLY.autoRoom
 end
@@ -9361,20 +9386,15 @@ end)
 keyBox = addTextBox(cAlt, "Paste key", "roomKey", "Room key", function(text)
 local k = string.lower(RLY.trim(text))
 if k == "" then
-cfg.roomKey = ""
-lastGood = ""
-keyNote.Text = "No key set: accounts on the same PC still pair automatically."
-elseif #k >= 24 and #k <= 80 and string.find(k, "^[a-z0-9_]+$") then
-cfg.roomKey = k
-lastGood = k
-keyBox.Text = k
-keyNote.Text = "Linked to room " .. string.sub(k, 1, 12) .. "..."
+RLY.setOverride("")
+keyNote.Text = "Override cleared: using this PC's BubbleHop room key."
+elseif RLY.bhValid(k) then
+RLY.setOverride(k)
+keyNote.Text = "Using room " .. string.sub(k, 1, 12) .. "..."
 else
-cfg.roomKey = lastGood
-keyBox.Text = lastGood
-keyNote.Text = "Paste a room key (24-80 letters, numbers or _)."
+keyNote.Text = "Paste a valid room key (24-80 letters, numbers or _)."
 end
-saveCfg()
+keyBox.Text = ""
 end)
 keyNote = addNote(cAlt, "Paste the same room key into the Paste key box on the main and every alt. Accounts on the same PC also pair without it.", 64)
 local applyRole
@@ -9931,22 +9951,46 @@ footer(pVic)
 local cKey = card(pSet, "Room key")
 local keyShow = addNote(cKey, "Current key: " .. (RLY.bubbleKey() or "not set"), 24)
 addNote(cKey, "Paste this room key into the Paste key box on the main and every alt. The same key everywhere.", 56)
--- Dashboard (BubbleHop's dashboard, approved by Bubble for this script): a random code per PC, saved in the FrostHop folder.
-FHK.dashCode = function()
-local path = FHK.FOLDER .. "/dashcode.txt"
-local code = FHK.canFile and isfile(path) and string.match(readfile(path) or "", "^(%x+)$") or nil
-if not code or #code < 16 then
-code = string.gsub(HttpService:GenerateGUID(false), "%-", ""):lower():sub(1, 24)
-if FHK.canFile then pcall(writefile, path, code) end
+addButton(cKey, "Copy room key", function()
+local k = RLY.bubbleKey()
+if k and setclipboard then pcall(setclipboard, k) end
+setStatus(k and "Room key copied" or "No room key yet")
+end)
+addButton(cKey, "Auto room key", function()
+if not (FHK.canFile and writefile) then setStatus("Can't read BubbleHop files here") return end
+if not isfolder("BubbleHop") then pcall(makefolder, "BubbleHop") end
+local personal = "BubbleHop/room_" .. lp.UserId .. ".txt"
+local pk = RLY.bubbleKey()
+if not pk then
+pk = RLY.makeKey()
+pcall(writefile, personal, pk)
 end
-return code
+RLY.setOverride("")
+keyShow.Text = "Current key: " .. (RLY.bubbleKey() or "not set")
+setStatus("Connected to BubbleHop key")
+end)
+-- Dashboard (BubbleHop's dashboard, approved by Bubble for this script): a random code per PC, saved in the FrostHop folder.
+-- BubbleHop's dashboard code (BubbleHop/dashcode.txt). FrostHop only reads it, it never makes one.
+FHK.dashCode = function()
+if FHK.canFile and isfile("BubbleHop/dashcode.txt") then
+local okR, v = pcall(readfile, "BubbleHop/dashcode.txt")
+local code = okR and type(v) == "string" and string.match(v, "^%s*([a-z0-9]+)%s*$") or nil
+if code and #code >= 8 and #code <= 32 then return code end
+end
+return nil
 end
 local cDash = card(pSet, "Dashboard")
-addNote(cDash, "Your dashboard code is random and saved on this PC only. Copy the link to open your dashboard in a browser.", 44)
+addNote(cDash, "The dashboard code comes from BubbleHop. Open BubbleHop once on this PC to make it.", 44)
+addNote(cDash, "Code: " .. (FHK.dashCode() or "not set yet"), 24)
+addButton(cDash, "Copy dashboard code", function()
+local c = FHK.dashCode()
+if c and setclipboard then pcall(setclipboard, c) end
+setStatus(c and "Dashboard code copied" or "No dashboard code yet")
+end)
 addButton(cDash, "Copy dashboard link", function()
-local link = "https://dashboard.bubblevichop.party/dash?code=" .. FHK.dashCode()
-if setclipboard then pcall(setclipboard, link) end
-setStatus("Dashboard link copied")
+local c = FHK.dashCode()
+if c and setclipboard then pcall(setclipboard, "https://dashboard.bubblevichop.party/dash?code=" .. c) end
+setStatus(c and "Dashboard link copied" or "No dashboard code yet")
 end)
 
 do
