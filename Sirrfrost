@@ -331,9 +331,10 @@ return math.max(0, math.floor(t))
 end
 FHK.fmtSession = function(sec)
 sec = math.max(0, math.floor(sec))
-if sec < 60 then return sec .. " seconds" end
-if sec < 3600 then return (sec // 60) .. " mins" end
-return (sec // 3600) .. " hours"
+local h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
+if h > 0 then return h .. "h " .. m .. "m " .. s .. "s" end
+if m > 0 then return m .. "m " .. s .. "s" end
+return s .. "s"
 end
 local function saveCfg()
 FHK.sessionSync()
@@ -4436,6 +4437,16 @@ return math.clamp(F.MIN_SPEED + math.floor(dist / 5) * 5, F.MIN_SPEED, F.TOP_SPE
 end
 F.RARE_SPEED = 300 -- rank 1-20: straight fast tween, no route
 F.ROUTE_DWELL = 4
+-- the on-the-way route and the nearby pickup must not take these, even when the main collector would skip them
+function F.unwantedRoute(t)
+local k = t.kind
+if k == "ability" or k == "honey" or k == "treat" or k == "royaljelly" then return true end
+local tex = texOf(t.part) or ""
+if string.find(tex, F.JELLY_ID, 1, true) or string.find(tex, HONEY_ID, 1, true) or string.find(tex, TREAT_ID, 1, true) then return true end
+local nm = string.lower(t.part.Name)
+return string.find(nm, "royal", 1, true) ~= nil or string.find(nm, "jelly", 1, true) ~= nil
+or string.find(nm, "honey", 1, true) ~= nil or string.find(nm, "treat", 1, true) ~= nil
+end
 -- tokens that sit near the straight line between me and the target, nearest first
 function F.routeWaypoints(tok)
 local _, hrp = parts()
@@ -4448,7 +4459,7 @@ local dir = ab.Unit
 local out = {}
 local looting = F.inLoot or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0)) or F.sprLooting or F.abilityLocked()
 for _, t in ipairs(tokensNear((a + b) / 2, len / 2 + F.ROUTE_WIDTH, false, 40, nil, looting)) do
-if t.part ~= tok.part and not (looting and (t.kind == "ability" or t.kind == "damage")) then
+if t.part ~= tok.part and not F.unwantedRoute(t) and not (looting and (t.kind == "ability" or t.kind == "damage")) then
 local rel = Vector3.new(t.pos.X - a.X, 0, t.pos.Z - a.Z)
 local along = rel:Dot(dir)
 local side = (rel - dir * along).Magnitude
@@ -4493,7 +4504,7 @@ part, last = tok.part, true
 local best, bd = nil, 1e18
 if F.sprFast then
 for _, t in ipairs(tokensNear(hrp.Position, 14, false, 40, nil, false)) do
-if t.part ~= tok.part and not done[t.part] and not F.isCollecting(t.part) then
+if t.part ~= tok.part and not done[t.part] and not F.isCollecting(t.part) and not F.unwantedRoute(t) then
 local d = (t.pos - hrp.Position).Magnitude
 if d < bd then best, bd = t.part, d end
 end
@@ -8241,13 +8252,11 @@ minus.MouseButton1Click:Connect(function() bump(-1) end)
 end
 local sliderRefresh = {}
 FHK.sliderBars = FHK.sliderBars or {}
--- Slider bars follow the selected style: Prismatichop gets chamfered ends, round styles keep the pill,
--- square styles get a small corner radius from the style's r value. Safe to call before UI_STYLES exists.
+-- slider bars follow the selected style: round styles keep the pill, square styles get the style's small radius
 function FHK.restyleSliders()
 local st = (FHK.UI_STYLES and FHK.UI_STYLES[cfg.uiStyleIdx or 1]) or { r = 10, round = true }
-local ch = FHK.UI_NAME == "Prismatichop" or st.name == "Prismatichop"
 local sq = math.min(7, math.floor((st.r or 0) * 0.5 + 0.5))
-local rad = ch and UDim.new(0, 0) or ((st.round) and UDim.new(0.5, 0) or UDim.new(0, sq))
+local rad = st.round and UDim.new(0.5, 0) or UDim.new(0, sq)
 for _, b in ipairs(FHK.sliderBars) do
 for _, o in ipairs({ b.track, b.fill }) do
 local uc = o:FindFirstChildOfClass("UICorner")
@@ -8255,11 +8264,9 @@ if uc then uc.CornerRadius = rad end
 o.BackgroundTransparency = 0
 o.ClipsDescendants = false
 end
-b.trackStroke.Enabled = not ch
-b.trackGlow.Visible = not ch
-b.fillGlow.Visible = not ch
-for _, cp in ipairs(b.trackCaps) do cp.Visible = ch cp.BackgroundColor3 = C.card end
-for _, cp in ipairs(b.fillCaps) do cp.Visible = ch cp.BackgroundColor3 = C.deep end
+b.trackStroke.Enabled = true
+b.trackGlow.Visible = true
+b.fillGlow.Visible = true
 end
 end
 local function addSlider(c, text, key, lo, hi, pairKey, isMin, suffix, scale)
@@ -8287,18 +8294,6 @@ local fill = new("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.a
 U.round(fill, UDim.new(0.5, 0))
 new("UIGradient", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc) }, fill)
 local fillGlow = U.glow(fill, UDim.new(0.5, 0), 3, 0.78)
--- chamfered (slanted-end) variant: the bar stays a solid rectangle, and each corner gets a 45deg cap in the
--- surrounding colour, so the fill (the trail behind the knob) runs the full length from the left edge
-local SQ2, CH = math.sqrt(2), 5
-local function cap(parent, col, px, py, z)
-return new("Frame", {
-Name = "FHChamfer", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(px, py),
-Size = UDim2.fromOffset(CH * SQ2, CH * SQ2), Rotation = 45,
-BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = z, Visible = false,
-}, parent)
-end
-local trackCaps = { cap(track, C.card, 0, 0, 2), cap(track, C.card, 0, 1, 2), cap(track, C.card, 1, 0, 2), cap(track, C.card, 1, 1, 2) }
-local fillCaps = { cap(fill, C.deep, 0, 0, 4), cap(fill, C.deep, 0, 1, 4), cap(fill, C.deep, 1, 0, 4), cap(fill, C.deep, 1, 1, 4) }
 local knob = new("Frame", {
 AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(HANDLE, HANDLE),
 BackgroundTransparency = 1, ZIndex = 5,
@@ -8306,7 +8301,6 @@ BackgroundTransparency = 1, ZIndex = 5,
 local knobScale = new("UIScale", {}, knob)
 FHK.sliderBars[#FHK.sliderBars + 1] = {
 track = track, fill = fill, trackStroke = trackStroke, trackGlow = trackGlow, fillGlow = fillGlow,
-trackCaps = trackCaps, fillCaps = fillCaps,
 }
 FHK.restyleSliders()
 local function frac() return (cfg[key] - lo) / math.max(1, hi - lo) end
@@ -10498,62 +10492,6 @@ ColorSequenceKeypoint.new(1, C.bg),
 }) }, main)
 TweenService:Create(g, TweenInfo.new(9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0) }):Play()
 end
--- Prismatichop: square cards with their corners cut at 45 degrees. Roblox has no chamfer, so each corner gets a
--- small diamond in the colour of the surface behind the card (the same trick the slider ends use). The diamonds live
--- in their own overlay layer: a card's list layout would otherwise line child frames up as rows.
-FHK.isPrismatic = function()
-local st = FHK.UI_STYLES and FHK.UI_STYLES[cfg.uiStyleIdx or 1]
-return FHK.UI_NAME == "Prismatichop" or (st ~= nil and st.name == "Prismatichop")
-end
--- Prismatichop: cards get 45-degree corner cuts. Each cut is a UIGradient whose transparency is 1 inside a corner
--- triangle and 0 everywhere else, so the corner shows whatever is really behind the card. No overlay frames and no
--- colour matching, so nothing can show up as a dark square. Two gradients per shape: one at 45 degrees cuts the
--- top-left and bottom-right corners, one at 135 degrees cuts the other two. The same gradients go on the outline.
-local CHAMF_LEG = 6 -- length of each cut's leg in px
-local function chamferSeq(a)
-local t1, t2 = a + 0.002, 1 - a - 0.002
-return NumberSequence.new({
-NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(a, 1),
-NumberSequenceKeypoint.new(t1, 0), NumberSequenceKeypoint.new(t2, 0),
-NumberSequenceKeypoint.new(1 - a, 1), NumberSequenceKeypoint.new(1, 1),
-})
-end
-local function addChamfer(o, W, H)
-local a = math.min(0.2, CHAMF_LEG / math.max(1, W + H))
-local seq = chamferSeq(a)
-new("UIGradient", { Name = "FHChamfA", Rotation = 45, Transparency = seq }, o)
-new("UIGradient", { Name = "FHChamfB", Rotation = 135, Transparency = seq }, o)
-end
-function FHK.applyCorners(name)
-local had = false
-for _, d in ipairs(gui:GetDescendants()) do
-if d.Name == "FHCutTL" or d.Name == "FHCutBR" or d.Name == "FHCutLayer" then
-d:Destroy()
-elseif d:IsA("UIGradient") and (d.Name == "FHChamfA" or d.Name == "FHChamfB") then
-d:Destroy()
-had = true
-elseif d:IsA("GuiObject") and d:GetAttribute("fhChamf") then
-d:SetAttribute("fhChamf", nil)
-end
-end
-if not FHK.isPrismatic() then
-if had then FHK.applyStyleCorners(cfg.uiStyleIdx or 1) end
-return
-end
-for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("Frame") and d.BackgroundColor3 == C.card and d:FindFirstChildOfClass("UICorner")
-and (d.AbsoluteSize.X > 120 or d.Size.X.Scale >= 0.5 or d.Size.X.Offset > 120) then
-d:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 0)
-d:SetAttribute("fhChamf", true)
-local W = d.AbsoluteSize.X > 0 and d.AbsoluteSize.X or 500
-local H = d.AbsoluteSize.Y > 0 and d.AbsoluteSize.Y or 120
-addChamfer(d, W, H)
-local stroke = d:FindFirstChildOfClass("UIStroke")
-if stroke then addChamfer(stroke, W, H) end
-end
-end
-end
-
 -- Prismatichop: white text gets a slow pastel sheen and a soft pink outline; reverted for every other theme
 function FHK.applyTextFx(on)
 for _, d in ipairs(gui:GetDescendants()) do
@@ -10639,7 +10577,6 @@ FHK.applyLogo(FHK.UI_NAME)
 FHK.applyRainbow(FHK.UI_NAME)
 FHK.applySquareBg(FHK.UI_NAME)
 FHK.applyWindowAnim()
-FHK.applyCorners(FHK.UI_NAME)
 FHK.restyleSliders()
 FHK.applyTabLook(FHK.UI_NAME)
 FHK.applyTextFx(FHK.UI_NAME == "Prismatichop")
@@ -10829,7 +10766,7 @@ end
 function FHK.applyStyleCorners(idx)
 local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
 for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("UICorner") and not d:GetAttribute("fhKeep") and not (d.Parent and d.Parent:GetAttribute("fhChamf")) then
+if d:IsA("UICorner") and not d:GetAttribute("fhKeep") then
 local base = d:GetAttribute("fhBase")
 if not base then
 base = tostring(d.CornerRadius.Scale) .. "," .. tostring(d.CornerRadius.Offset)
@@ -10970,7 +10907,6 @@ local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
 FHK.applyStyleCorners(idx)
 FHK.applyLayout(st)
 FHK.restyleSliders()
-FHK.applyCorners(FHK.UI_NAME)
 FHK.applyDotBg(FHK.UI_NAME == "Dothop")
 FHK.applySquareBg(FHK.UI_NAME)
 end
@@ -11213,8 +11149,7 @@ if type(b[g]) ~= "table" then b[g] = {} end
 return b[g]
 end
 function WH.ignored(k)
-local n = norm(k)
-return string.find(n, "honey", 1, true) ~= nil or string.find(n, "treat", 1, true) ~= nil or string.find(n, "royaljelly", 1, true) ~= nil
+return false -- every reward counts, including honey, treat and royal jelly tokens
 end
 function WH.bump(g, k, n)
 n = n or 1
