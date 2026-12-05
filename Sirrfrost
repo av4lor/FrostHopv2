@@ -4327,7 +4327,7 @@ F.fyCache[p] = { y = fy or false, x = pos.X, z = pos.Z, at = nowF }
 end
 if fy and pos.Y - fy > 12 then okTok = false end
 end
-okTok = okTok and not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat"))
+okTok = okTok and not (skipHT and (k == "honey" or k == "treat"))
 
 if okTok and k == "babylove" and (not F.babyOK or F.vicAlive()) then okTok = false end
 if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and zoneAt(pos) == myZone end
@@ -4339,9 +4339,10 @@ local fs = F.firstSeen[p]
 if okTok and k == "ability" and (not fs or (texOf(p) == "" and now2 - fs < 4)) then okTok = false end
 end
 if okTok and noAb and (k == "ability" or k == "damage") then okTok = false end
+if okTok and k == "ability" and (F.postKill or os.clock() < (F.rewardHoldUntil or 0)) then okTok = false end
 if okTok and (dropsOnly or F.abilityLocked()) then okTok = (k == "rare") or (k == "other") or (k == "babylove" and F.babyOK == true and not hopping and not F.vicAlive()) end
 if okTok then
-out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil, other = (k == "other") or nil }
+out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil, other = (k == "other") or nil, walkOnly = (ri and cfg[ri[2]] == false) or nil }
 end
 end
 end
@@ -4582,7 +4583,8 @@ local protected = isRare or isOther or tok.kind == "babylove"
 if not protected and F.abilityLocked() then return false end
 
 
-local walkIt = false
+-- a rare the player has switched off from fast tween is walked to, never flown or tweened to
+local walkIt = tok.walkOnly == true
 local tweenSpd = (F.rankOf(tok) <= 20) and F.RARE_SPEED or "scale"
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -4592,7 +4594,7 @@ if r and hum and not F.dodging then hum:MoveTo(r.Position) end
 end
 if walkIt then F.walkOverride = isOther and F.OTHER_WALK or nil end
 local okg, res
-if not isOther and F.rankOf(tok) > 20 then
+if not isOther and F.rankOf(tok) > 20 and not walkIt then
 okg, res = pcall(F.routeFly, tok, ab)
 elseif not isOther and not walkIt then
 -- priority 1-20: under 1s old = new route (cancels the running one); 1-2s = wait for a route already running, never start one;
@@ -5130,6 +5132,36 @@ F.inLoot = false
 F.sprLooting = false
 end
 
+-- after a boss kill: collect the reward tokens around it. With no reward at all, the phase ends after 5s; once a
+-- reward has been collected, it ends 3s after the last one. Ability tokens stay blocked (F.postKill and the hold),
+-- and nothing is written to the status line during it.
+function F.rewardPhase(center)
+F.postKill = true
+local t0 = os.clock()
+local got, lastGot = false, nil
+while on() and not interrupt() do
+local _, hrp = parts()
+if not hrp then break end
+local now = os.clock()
+if cfg.farmTokens then
+local tried = sweep(center, 130, false, interrupt, 60, true, true, true)
+if tried then
+got = true
+lastGot = os.clock()
+F.rewardHoldUntil = lastGot + 3
+end
+end
+if not got and now - t0 >= 5 then break end
+if got and os.clock() - lastGot >= 3 then break end
+if not got and cfg.farmTokens and flat(hrp.Position, center) > 40 then
+goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
+else
+task.wait(0.1)
+end
+end
+F.postKill = false
+return got
+end
 F.LM = {
 lair = { "kingbeetleslairentrance", "kingbeetleslair" },
 tunnelEntrance = { "tunnelbearentrance" },
@@ -5591,9 +5623,10 @@ if z then return F.inZone(z, p, p.Y, 6) end
 return p
 end
 F.KING_MIN, F.KING_WAIT, F.TUNNEL_MIN, F.TUNNEL_WAIT = 45, 52, 35, 45
+F.KING_RING = F.KING_MIN + 15 -- King Beetle: 15 studs further out than before
 -- min: closer than this, walk back out. wait: farther than this, stand still. between them: hold.
 -- mode "circle": walk around the boss on a ring at the min distance. mode "line": walk straight away from it.
-function F.kiteAway(m, label, want, waitAt, mode)
+function F.kiteAway(m, label, want, waitAt, mode, noWait)
 want = want or F.KITE_DIST
 waitAt = waitAt or (want + 10)
 local _, h, hum = parts()
@@ -5602,6 +5635,15 @@ if not h or not r then return end
 local c = r.Position
 local away = Vector3.new(h.Position.X - c.X, 0, h.Position.Z - c.Z)
 local dist = away.Magnitude
+if noWait then
+-- walk a ring at the wanted distance and keep moving the whole time, never standing still for the boss to come
+local ang = dist > 0.1 and (math.atan2(away.Z, away.X) + 0.7) or 0.7
+local goal = F.fieldClamp(c, Vector3.new(c.X + math.cos(ang) * want, h.Position.Y, c.Z + math.sin(ang) * want))
+if hum then hum:MoveTo(goal) end
+setAct("Attacking " .. label, "circling the boss, staying " .. want .. " studs back")
+task.wait(0.2)
+return
+end
 if dist > waitAt then
 if hum then hum:MoveTo(h.Position) end
 setAct("Attacking " .. label, "waiting, it is " .. math.floor(dist) .. " studs away")
@@ -5768,7 +5810,7 @@ if os.clock() - (F.preAt or 0) > 0.5 then
 F.preAt = os.clock()
 if F.sproutUp() then break end
 end
-F.kiteAway(m, "King Beetle", F.KING_MIN, F.KING_WAIT, "circle")
+F.kiteAway(m, "King Beetle", F.KING_RING, nil, "circle", true)
 end
 end
 
@@ -5946,7 +5988,7 @@ local hp
 if r and os.clock() - lastHpAt > 0.25 then
 lastHpAt = os.clock()
 hp = monsterHP(m)
-if hp and os.clock() - lastHpShow > 1 then
+if hp and not crabAny and os.clock() - lastHpShow > 1 then
 lastHpShow = os.clock()
 setAct("Attacking " .. t.label, FHK.nearestField(r.Position) .. " | HP " .. tostring(math.floor(hp)))
 end
@@ -6016,13 +6058,12 @@ return
 end
 
 local hh = m:FindFirstChildOfClass("Humanoid")
-local wasKilled = lastFrac == nil or lastFrac <= 0.2 or (hh ~= nil and hh.Health <= 0)
+local wasKilled = isTunnel or isKing or crabAny or lastFrac == nil or lastFrac <= 0.2 or (hh ~= nil and hh.Health <= 0)
 if monsterDead(m) and on() and not wasKilled then
 F.killed[m] = true
 setAct("Boss despawned", t.label)
 elseif monsterDead(m) and on() then
 F.killed[m] = true
-F.lockAbility(lootWaitFor(t.kind))
 if os.clock() - started > 2 then
 cfg.session.kills = (cfg.session.kills or 0) + 1
 cfg.stats.kills = (cfg.stats.kills or 0) + 1
@@ -6035,19 +6076,17 @@ end
 saveCfg()
 if F.popup and cfg.popups then pcall(F.popup, t.label .. " killed") end
 end
-if cfg.farmTokens then
-F.fastRewards = isTunnel
-local lootAt, lootSecs = groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind)
+local lootAt = groundBelow(lastPos)
 if crabAny then
 local cf = F.crabField()
 if cf then lootAt = Vector3.new(cf.Position.X, cf.Position.Y + cf.Size.Y / 2 + 3, cf.Position.Z) end
-lootSecs = 60
-F.sprLooting = true
-F.fastRewards = true
 end
-lootAround(lootAt, lootSecs, false, true)
+local _, hs, hms = parts()
+if hs and hms then hms:MoveTo(hs.Position) end
+F.fastRewards = isTunnel or crabAny
+local gotReward = F.rewardPhase(lootAt)
 F.fastRewards = false
-end
+if not gotReward and on() and not F.pullHop then hop() end
 end
 end
 
@@ -6842,7 +6881,8 @@ end
 end
 best = best or bestB
 if not best then break end
-setAct("Rare drop", tostring(best.rare or "item"))
+local nameB = tostring(best.rare or (F.otherItemOf(best.part) and F.otherItemOf(best.part)[1]) or "item")
+if F.rankOf(best) <= 20 then setAct("Rare drop", nameB) else setAct("Collecting", nameB) end
 local abR = interrupt
 if best == bestB then abR = function() return interrupt() or F.hasTopRare() end end
 collect(best, abR)
@@ -9050,7 +9090,6 @@ addToggle(cBossSet, "Auto kill King Beetle", "killKing")
 addToggle(cBossSet, "Auto kill Tunnel Bear", "killTunnel")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addToggle(cBossSet, "Baby Love token", "babyLove")
-addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
 local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is alive to see if it is detected.", 80)
 local btb = addButton(cBossSet, "Test Mondo detection", function()
 bossResult.Text = "checking..."
