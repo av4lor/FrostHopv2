@@ -6482,7 +6482,7 @@ found = #tokensNear(pos, 100, true, 30, false, false) > 0
 end
 end
 return found or gone()
-end, nil, "walk")
+end, nil, "tween")
 if res ~= "ok" then task.wait(0.1) end
 return true
 end
