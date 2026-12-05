@@ -2447,7 +2447,12 @@ S.members[low] = { name = m.name, role = m.role, to = "", job = tostring(m.job o
 t = m.t, act = tostring(m.act or ""), hops = 0 }
 end
 end
-if next(S.members) then S.srvRef, S.srvAt = nowT, nowT end
+if next(S.members) then
+local maxT = 0
+for _, m in pairs(S.members) do if m.t > maxT then maxT = m.t end end
+S.srvMax = maxT
+S.srvRef, S.srvAt = maxT, (RST.hb and RST.hb > 0) and RST.hb or nowT
+end
 end
 local function saveR()
 if not FHK.canFile then return end
@@ -2488,8 +2493,7 @@ return S.srvRef + (os.time() - S.srvAt)
 end
 local function seeTime(t)
 if t <= 0 then return end
-local est = srvNow()
-if not est or t > est then S.srvRef, S.srvAt = t, os.time() end
+if not S.srvMax or t >= S.srvMax then S.srvMax = t S.srvRef, S.srvAt = t, os.time() end
 end
 FHK.SLOT.info = function()
 local sn = srvNow()
@@ -4319,6 +4323,7 @@ end
 if fy and pos.Y - fy > 12 then okTok = false end
 end
 okTok = okTok and not (skipHT and (k == "honey" or k == "treat"))
+if okTok and F.inMondoZone(pos) and F.rankOf({ part = p, kind = k, pos = pos }) > 20 then okTok = false end
 
 if okTok and k == "babylove" and (not F.babyOK or F.vicAlive()) then okTok = false end
 if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and zoneAt(pos) == myZone end
@@ -5084,7 +5089,8 @@ return 60
 end
 local lastIntAt, lastInt = 0, false
 local function interrupt()
-if F.inLoot and os.clock() - (F.inLootAt or 0) < 60 then return false end
+-- while looting, a new target does not cut the loot short; the loot's own timers end it (150 s safety cap)
+if F.inLoot then return os.clock() - (F.inLootAt or 0) > 150 end
 if os.clock() - lastIntAt > 0.5 then
 lastIntAt = os.clock()
 lastInt = findTarget() ~= nil
@@ -5099,9 +5105,9 @@ local quietSince = os.clock()
 local gotAny = false
 F.lootCenter, F.lootUntil, F.lootSkip = center, untilT, skipHT
 while on() and os.clock() < F.lootUntil and os.clock() < hardEnd do
-if interrupt() then return end
+if interrupt() then break end
 local _, hrp = parts()
-if not hrp then return end
+if not hrp then break end
 setAct("Looting")
 local tried, got = sweep(center, 130, skipHT, interrupt, 60, dropsOnly, true, true)
 
@@ -6121,6 +6127,12 @@ local dir = Vector3.new(hrp.Position.X - pos.X, 0, hrp.Position.Z - pos.Z)
 dir = dir.Magnitude > 0.1 and dir.Unit or Vector3.new(1, 0, 0)
 local baseY = zone and zone.Position.Y or pos.Y
 local spot = F.inZone(zone, pos + dir * 18, baseY + 12)
+if F.inMondoZone(pos) or F.inMondoZone(spot) then
+local stand = F.mondoStand(pos, hrp.Position)
+if not stand then setAct("Sprout", "Mondo Chick is too close, waiting") return false end
+spot = F.inZone(zone, stand, baseY + 12)
+if F.inMondoZone(spot) then setAct("Sprout", "Mondo Chick is too close, waiting") return false end
+end
 local res = goTo(groundBelow(spot), 5, gone, nil, "tween")
 if res == "stuck" then F.sproutBlock = os.clock() + 5 end
 return true
@@ -6147,6 +6159,7 @@ if swRes then return true end
 F.wander = (F.wander or 0) + 0.8
 local radius = (math.floor(F.wander / 6.3) % 2 == 0) and 16 or 24
 local spot = F.inZone(zone, pos + Vector3.new(math.cos(F.wander) * radius, 0, math.sin(F.wander) * radius), hrp.Position.Y, 0)
+if F.inMondoZone(spot) then spot = F.mondoStand(pos, hrp.Position) or hrp.Position end
 local checkAt, found = 0, false
 local res = goTo(spot, 4, function()
 if os.clock() >= checkAt then
@@ -6821,6 +6834,75 @@ end
 return true
 end
 
+F.MONDO_KEEP = 65
+function F.mondoPos()
+local monsters = workspace:FindFirstChild("Monsters")
+if not monsters then return nil end
+for _, m in ipairs(monsters:GetChildren()) do
+if string.find(string.lower(m.Name), "mondo", 1, true) and not genv.__FH_dead(m) then
+local root = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
+if root then return root.Position end
+end
+end
+return nil
+end
+F.mondoCache = { t = -1, p = nil }
+function F.mondoPosCached()
+local now = os.clock()
+if now - F.mondoCache.t > 0.15 then F.mondoCache.t = now F.mondoCache.p = F.mondoPos() end
+return F.mondoCache.p
+end
+function F.inMondoZone(pos)
+local mp = F.mondoPosCached()
+if not mp or not pos then return false end
+local dx, dz = pos.X - mp.X, pos.Z - mp.Z
+return dx * dx + dz * dz < F.MONDO_KEEP * F.MONDO_KEEP
+end
+-- true when the straight path a -> b stays at least `keep` studs (flat) from mp
+function F.safeSegment(a, b, mp, keep)
+for i = 0, 8 do
+local p = a:Lerp(b, i / 8)
+if flat(p, mp) < keep then return false end
+end
+return true
+end
+-- a standing point within swing reach of the sprout (<= 50 studs), at least F.MONDO_KEEP + 3 from a live Mondo Chick,
+-- reached by a path that never enters the zone; nil when there is none (the caller then waits)
+function F.mondoStand(sprout, from)
+local mp = F.mondoPosCached()
+if not mp then return nil end
+local keep = F.MONDO_KEEP + 3
+local best, bestD
+for i = 0, 15 do
+local a = i * math.pi / 8
+for _, r in ipairs({ 28, 40, 50 }) do
+local c = Vector3.new(sprout.X + math.cos(a) * r, sprout.Y, sprout.Z + math.sin(a) * r)
+if flat(c, mp) >= keep then
+local d = flat(c, from)
+if (not bestD or d < bestD) and F.safeSegment(from, c, mp, keep) then best, bestD = c, d end
+end
+end
+end
+return best
+end
+-- walks out to F.MONDO_KEEP + 5 studs when a live Mondo Chick is closer than F.MONDO_KEEP, and holds sprout targets for a few seconds
+function F.mondoGuard()
+if F.mode == "Bosses" or F.inLoot then return false end
+local mp = F.mondoPosCached()
+local _, hrp = parts()
+if not (mp and hrp) then return false end
+local off = Vector3.new(hrp.Position.X - mp.X, 0, hrp.Position.Z - mp.Z)
+local d = off.Magnitude
+if d >= F.MONDO_KEEP then return false end
+local dir = d > 0.5 and off.Unit or Vector3.new(1, 0, 0)
+local dest = mp + dir * (F.MONDO_KEEP + 5)
+local y = hrp.Position.Y
+local fy = F.floorY(dest)
+if fy then y = fy + F.standHeight() end
+setAct("Mondo Chick", "keeping " .. F.MONDO_KEEP .. " studs away")
+goTo(Vector3.new(dest.X, y, dest.Z), 4, nil, nil, "walk")
+return true
+end
 function F.mondoPhase()
 if not (cfg.hopMondo and BOSS.window()) then return false end
 local _, hrp = parts()
@@ -7242,6 +7324,7 @@ for _, e in ipairs(ph) do
 if e[2]() then return end
 end
 end
+if F.mondoGuard() then return end
 if sproutPhase() then return end
 if lootPhase() then return end
 if F.mondoPhase() then return end
@@ -7951,12 +8034,16 @@ do
 local ICON_IMG = { Main = 98755624629571, Vichop = 83626408925438, Sprouts = 100091687832508, Windy = 114551690399915,
 Bosses = 127843403295538, Planters = 72934574245145 }
 local ICON_DRAW = {
-Settings = { { "c", 12, 12, 6 }, { "c", 12, 12, 2.4 },
-{ "l", 18, 12, 21, 12 }, { "l", 16.2, 16.2, 18.4, 18.4 }, { "l", 12, 18, 12, 21 }, { "l", 7.8, 16.2, 5.6, 18.4 },
-{ "l", 6, 12, 3, 12 }, { "l", 7.8, 7.8, 5.6, 5.6 }, { "l", 12, 6, 12, 3 }, { "l", 16.2, 7.8, 18.4, 5.6 } },
+Settings = { { "c", 12, 12, 7 }, { "c", 12, 12, 2.8 },
+{ "l", 18.6, 12, 21.5, 12 }, { "l", 16.67, 16.67, 18.72, 18.72 }, { "l", 12, 18.6, 12, 21.5 }, { "l", 7.33, 16.67, 5.28, 18.72 },
+{ "l", 5.4, 12, 2.5, 12 }, { "l", 7.33, 7.33, 5.28, 5.28 }, { "l", 12, 5.4, 12, 2.5 }, { "l", 16.67, 7.33, 18.72, 5.28 } },
 Main = { { "l", 4, 11, 12, 5 }, { "l", 12, 5, 20, 11 }, { "l", 5, 10, 5, 20 }, { "l", 19, 10, 19, 20 },
 { "l", 5, 20, 19, 20 }, { "l", 10, 20, 10, 15 }, { "l", 14, 20, 14, 15 }, { "l", 10, 15, 14, 15 } },
-Vichop = { { "l", 12, 3, 15, 13 }, { "l", 15, 13, 12, 21 }, { "l", 12, 21, 9, 13 }, { "l", 9, 13, 12, 3 } },
+Vichop = { { "c", 12, 7.5, 2.4 }, { "o", 12, 14, 8, 13, 0 },
+{ "l", 8.5, 11.5, 15.5, 11.5 }, { "l", 8.5, 16.5, 15.5, 16.5 },
+{ "l", 10.5, 20.5, 12, 23 }, { "l", 13.5, 20.5, 12, 23 },
+{ "l", 10.5, 5.3, 8.8, 2.2 }, { "l", 13.5, 5.3, 15.2, 2.2 },
+{ "o", 6.2, 10.5, 5.2, 9, -20 }, { "o", 17.8, 10.5, 5.2, 9, 20 } },
 Sprouts = { { "l", 12, 21, 12, 11 }, { "o", 7.6, 8.2, 9.5, 5.2, 35 }, { "o", 16.4, 6.6, 9.5, 5.2, -35 } },
 Windy = { { "l", 3, 8, 13, 8 }, { "l", 3, 12, 17, 12 }, { "l", 3, 16, 10, 16 }, { "c", 15.5, 6, 2.3 }, { "c", 19, 14.2, 2.3 } },
 Bosses = { { "l", 4, 18, 4, 8 }, { "l", 4, 8, 9, 13 }, { "l", 9, 13, 12, 6 }, { "l", 12, 6, 15, 13 }, { "l", 15, 13, 20, 8 },
