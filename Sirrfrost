@@ -2713,6 +2713,8 @@ end
 local function result(code)
 if code == 0 then RLY.net.text = "Relay unreachable" return "fail" end
 if code == 429 then RLY.net.reach = os.time() RLY.net.text = "Relay busy" return "limited" end
+-- 404 on the alt-sync topic just means nothing has been posted there yet, not a failed connection
+if code == 404 then RLY.net.text = "Connected, waiting for the other account" return "ok" end
 if code < 200 or code >= 300 then RLY.net.text = "Relay error " .. tostring(code) return "fail" end
 return "ok"
 end
