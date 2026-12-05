@@ -3734,7 +3734,8 @@ local refZone = targetZone or zoneAt(hrp.Position)
 local nearField = refZone ~= nil and F.zoneGap(refZone, hrp.Position) <= 3 and F.zoneGap(refZone, pos) <= 3
 local useTween
 local outside = targetZone ~= nil and (not nearField or hrp.Position.Y - pos.Y > 10 or pos.Y - hrp.Position.Y > 10)
-if fast or mode == "tween" or forceTween or outside then useTween = true
+if mode == "walkonly" then useTween = false
+elseif fast or mode == "tween" or forceTween or outside then useTween = true
 elseif mode == "walk" then useTween = false
 else useTween = not nearField end
 if useTween then
@@ -3772,7 +3773,7 @@ if os.clock() - markT >= 0.7 then
 if (hrp.Position - mark).Magnitude < 0.8 then
 stuck = stuck + 1
 hum.Jump = true
-if stuck >= 2 then forceTween, stuck = true, 0 limit = os.clock() + 8 end
+if stuck >= 2 and mode ~= "walkonly" then forceTween, stuck = true, 0 limit = os.clock() + 8 end
 else
 stuck = 0
 end
@@ -4651,7 +4652,8 @@ if not protected and F.abilityLocked() then return false end
 
 
 -- a rare the player has switched off from fast tween is walked to, never flown or tweened to
-local walkIt = tok.walkOnly == true
+local vicWalk = tok.vicWalk == true
+local walkIt = tok.walkOnly == true or vicWalk
 local tweenSpd = (F.rankOf(tok) <= 20) and F.RARE_SPEED or "scale"
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -4678,7 +4680,7 @@ if os.clock() - first >= 2 then F.curRoute = nil end
 okg, res = pcall(goTo, p.Position, 1.2, ab, F.RARE_SPEED, nil, p)
 end
 else
-okg, res = pcall(goTo, walkIt and tok.pos or p.Position, walkIt and 2 or 1.2, ab, fastArg, walkIt and "walk" or nil, p)
+okg, res = pcall(goTo, walkIt and tok.pos or p.Position, walkIt and 2 or 1.2, ab, fastArg, walkIt and (vicWalk and "walkonly" or "walk") or nil, p)
 end
 F.walkOverride = nil
 if not okg then error(res, 0) end
@@ -5197,8 +5199,8 @@ local tried, got = sweep(center, 130, skipHT, interrupt, 60, dropsOnly, true, tr
 
 if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true
 elseif F.rewardUp(center) then quietSince = os.clock() end
-local quietLimit = F.sprLooting and (gotAny and 3 or 5) or 2
-if os.clock() - quietSince > quietLimit then F.lootUntil = 0 end
+local quietLimit = F.sprLooting and (gotAny and 6 or 12) or 2
+if not tried and not F.rewardUp(center) then F.lootUntil = 0 end
 if not tried then
 if not F.abilityLocked() and flat(hrp.Position, center) > 40 then
 goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
@@ -5232,8 +5234,7 @@ lastGot = os.clock()
 F.rewardHoldUntil = lastGot + 3
 end
 end
-if not got and now - t0 >= 5 then break end
-if got and os.clock() - lastGot >= 3 then break end
+if not F.rewardUp(center) or os.clock() - t0 >= 60 then break end
 if not got and cfg.farmTokens and flat(hrp.Position, center) > 40 then
 goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
 else
@@ -5584,15 +5585,13 @@ end
 C.converting = true
 return true
 end
-function FHK.waitConvert(phase, pollen, cancelled)
-local started, lastProgress, remaining = os.clock(), os.clock(), pollen.Value
-while not cancelled() and pollen.Value > 0 and phase.Value ~= "Idle" do
-local now = os.clock()
-if pollen.Value < remaining then lastProgress, remaining = now, pollen.Value end
-if now - lastProgress >= FHK.CONVERT.stall or now - started >= FHK.CONVERT.wait then break end
-task.wait(0.25)
-end
-return true
+function FHK.waitConvert(phase, pollen, cancelled, restart)
+	-- Runs until the bag is empty or the job is cancelled. If the hive goes idle with pollen left, it is started again.
+	while not cancelled() and pollen.Value > 0 do
+		if phase.Value == "Idle" and (not restart or not restart()) then return false end
+		task.wait(0.25)
+	end
+	return pollen.Value <= 0
 end
 function FHK.convertNow(cancelled)
 local C = FHK.conv
@@ -5626,11 +5625,12 @@ FHK.stopConversion()
 return postpone("did not start at the hive")
 end
 setStatus("Converting honey")
-local finished = FHK.waitConvert(phase, pollen, cancelled)
+local finished = FHK.waitConvert(phase, pollen, cancelled, function() return FHK.startConvert(hiveRef, hive, phase, platform, pollen, cancelled) end)
 FHK.stopConversion()
 if cancelled() or (not finished and pollen.Value > 0) then return false end
 if pollen.Value > 0 then return postpone("stopped with pollen still in the bag") end
 C.pending, C.retry, C.presses = false, nil, 0
+C.holdUntil = os.clock() + 3
 return true
 end
 -- called once per farm loop pass: only when the toggle is on, you are farming, and nothing else needs you
@@ -6075,8 +6075,8 @@ F.vicRecover = false
 F.vicUntargetedSince = nil
 
 -- Walks to a point with FrostHop's walk (goTo) in place of BubbleHop's MoveTo.
-function F.walkMove(point, abort)
-	local ok = pcall(goTo, point, 2, abort, nil, "walk")
+function F.walkMove(point, abort, mode)
+	local ok = pcall(goTo, point, 2, abort, nil, mode or "walkonly")
 	return ok
 end
 
@@ -6159,7 +6159,7 @@ function F.walkApproach(m, abort)
 	if F.vicInside(zone, hrp.Position, 0) and math.abs(hrp.Position.Y - zone.Position.Y) < 12 then return true end
 	local point = F.vicStandoff(zone, mp, hrp, m, F.VIC_STANDOFF)
 	if not point then return false end
-	F.walkMove(point, abort)
+	F.walkMove(point, abort, "tween")
 	local _, now = parts()
 	return now ~= nil and (now.Position - point).Magnitude < 6
 end
@@ -6175,6 +6175,7 @@ function F.walkStep(m)
 	local spikes = F.walkSpikes()
 	local dodge = true
 	local frac = (hum and hum.MaxHealth > 0) and hum.Health / hum.MaxHealth or 1
+	local mode = (zone and F.vicInside(zone, hrp.Position, 0)) and "walkonly" or "tween"
 	if F.vicRecover then
 		if frac >= F.VIC_RESUME_AT then F.vicRecover = false end
 	elseif frac < F.VIC_RETREAT_AT then
@@ -6184,7 +6185,7 @@ function F.walkStep(m)
 		if not zone then return false end
 		local away = F.vicStandoff(zone, mp, hrp, m, 25)
 		if not away or (hrp.Position - away).Magnitude < 6 then return false end
-		F.walkMove(away, function() return monsterDead(m) or not on() end)
+		F.walkMove(away, function() return monsterDead(m) or not on() end, mode)
 		return true
 	end
 	local targeted = F.vicTargetsMe(m)
@@ -6197,7 +6198,7 @@ function F.walkStep(m)
 	if not zone then return false end
 	local point = F.vicStandoff(zone, mp, hrp, m, F.VIC_STANDOFF)
 	if not point then return false end
-	F.walkMove(point, function() return monsterDead(m) or not on() or (dodge and F.inSpike(point)) end)
+	F.walkMove(point, function() return monsterDead(m) or not on() or (dodge and F.inSpike(point)) end, mode)
 	return true
 end
 
@@ -6216,6 +6217,19 @@ function F.vicWantToken(p)
 	return icon == F.LINK_ICON or icon == F.IMPALE_ICON or F.VIC_COMBAT_ICONS[icon] == true
 end
 
+-- A spot that would get you hit: inside a Vicious spike disk, or inside a falling coconut lane
+-- (WarningDisk wider than 38 studs, the same test the crab code uses), with a 2-stud margin.
+function F.inDanger(p)
+	if F.inSpike(p) then return true end
+	local particles = workspace:FindFirstChild("Particles")
+	for _, c in ipairs(particles and particles:GetChildren() or {}) do
+		if c.Name == "WarningDisk" and c:IsA("BasePart") and c.Size.X > 38 and flat(p, c.Position) <= c.Size.X / 2 + 2 then
+			return true
+		end
+	end
+	return false
+end
+
 -- Precise targets (BubbleHop Crosshair marks). A target is skipped when it is outside the anchor's field, inside a
 -- spike disk, inside another mob's danger circle, or outside the distance limits. Vic: never within 8 studs of the bee.
 -- Crab: within 30 studs of the crab, so it does not despawn. Sprout: skips the Mondo Chick zone.
@@ -6230,7 +6244,7 @@ function F.precPick(anchor, opts)
 		if c.Name == "Crosshair" and c:IsA("BasePart") and os.clock() - (F.precTouched and F.precTouched[c] or -10) >= 3 then
 			local p = c.Position
 			local dA = Vector3.new(p.X - anchor.X, 0, p.Z - anchor.Z).Magnitude
-			local ok = zoneAt(p) == zone and not F.inSpike(p) and F.walkSafe(p, nil, hazards)
+			local ok = zoneAt(p) == zone and not F.inDanger(p) and F.walkSafe(p, nil, hazards)
 			if ok and opts.minFromAnchor and dA < opts.minFromAnchor then ok = false end
 			if ok and opts.maxFromAnchor and dA > opts.maxFromAnchor then ok = false end
 			if ok and opts.skip and opts.skip(p) then ok = false end
@@ -6243,11 +6257,11 @@ function F.precPick(anchor, opts)
 	return best
 end
 
-function F.precGo(c, abort)
+function F.precGo(c, abort, mode)
 	F.precTouched = F.precTouched or {}
 	F.precTouched[c] = os.clock()
 	setAct("Farming precise target", nil)
-	F.walkMove(c.Position, abort)
+	pcall(goTo, c.Position, 2, abort, nil, mode or "walkonly")
 end
 
 -- Walk vic fight: precise targets in the bee's field only, never close enough to its reach.
@@ -6277,7 +6291,7 @@ function F.precSprout(pos, gone)
 	if not cfg.farmPrecise then return false end
 	local c = F.precPick(pos, { skip = function(p) return F.inMondoZone(p) end })
 	if not c then return false end
-	F.precGo(c, function() return not c.Parent or gone() or not on() end)
+	F.precGo(c, function() return not c.Parent or gone() or not on() end, "walk")
 	return true
 end
 
@@ -6305,7 +6319,7 @@ setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
 
 
 local ground = groundBelow(root.Position)
-local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel or crabAny or (isVic and cfg.vicMethod == "Tween")) and "tween" or nil
+local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel or crabAny or isVic) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
 local _, hrpT = parts()
 local isKing = t.label == "King Beetle"
@@ -6317,9 +6331,11 @@ end
 F.vicRecover, F.vicUntargetedSince = false, nil
 local walkVic = isVic and cfg.vicMethod == "Walk"
 F.vicExact = isVic and not walkVic
-if walkVic and not F.walkApproach(m, function() return monsterDead(m) or not on() end) then
-goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
-elseif not walkVic and not isTunnel and not isKing and not isCrab then
+if walkVic then
+if not F.walkApproach(m, function() return monsterDead(m) or not on() end) then
+goTo(ground, 10, function() return monsterDead(m) end, travelSpd, "tween")
+end
+elseif not isTunnel and not isKing and not isCrab then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
@@ -6382,6 +6398,7 @@ end
 if best then
 did = true
 setAct("Attacking " .. t.label, "attack token: " .. tostring(F.damageItemOf(best.part) and F.damageItemOf(best.part)[1] or "damage"))
+if walkVic then best.vicWalk = true end
 F.excursion = plat ~= nil
 collect(best, function() return monsterDead(m) end)
 F.excursion = false
@@ -6401,19 +6418,20 @@ okTk = tk.kind == "rare" or tk.kind == "other"
 elseif isVic and walkVic then
 okTk = tk.kind == "rare" or tk.kind == "other" or F.vicWantToken(tk.part)
 end
-if okTk then
+if okTk and not (walkVic and F.inDanger(tk.pos)) then
 local d = (tk.pos - hrp.Position).Magnitude
 if d < bd then best, bd = tk, d end
 end
 end
 if best then
 did = true
+if walkVic then best.vicWalk = true end
 F.excursion = plat ~= nil
 collect(best, function() return monsterDead(m) end)
 F.excursion = false
 end
 end
-if not plat and not isTunnel and not isCrab and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
+if not plat and not walkVic and not isTunnel and not isCrab and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
 goTo(groundBelow(r.Position), 10, function() return monsterDead(m) end, nil, travel)
 did = true
 end
@@ -7489,8 +7507,7 @@ if not cmd or name == "" then
 F.sprinkNote = "PlayerActivesCommand remote or sprinkler name missing"
 return true
 end
-local tier = math.floor(tonumber(cfg.sprinklerTier) or 0)
-if tier < 1 or tier > 5 then tier = F.detectSprinkler() or 1 end
+local tier = F.detectSprinkler() or 1
 local n = F.SPR_MAX[tier] or 1
 
 local zone = zoneAt(pos)
@@ -7730,7 +7747,7 @@ if not hrp then return end
 if F.hiveBusy then task.wait(0.25) return end
 if F.babyGrab(nil, nil, nil) then return end
 if F.precStep() then return end
-if cfg.farmTokens and F.sprLooting and F.lootCenter and os.clock() < (F.lootUntil or 0) then
+if cfg.farmTokens and F.lootCenter and os.clock() < (F.lootUntil or 0) and (F.sprLooting or F.rewardUp(F.lootCenter)) then
 if lootPhase() then return end
 end
 if sproutPhase() then return end
@@ -7770,7 +7787,7 @@ task.spawn(function()
 while not shuttingDown do
 task.wait()
 FHK.tickConvert()
-if on() and parts() and not F.pause and not F.dodging then
+if on() and parts() and not F.pause and not F.dodging and not (FHK.conv.holdUntil and os.clock() < FHK.conv.holdUntil) then
 F.stepping = true
 local ok, err = pcall(step)
 F.stepping = false
@@ -9522,8 +9539,7 @@ addStat(cSprStats, "All time sprout kills", function() return fmt(cfg.stats.spro
 local cSprSet = card(pSpr)
 addToggle(cSprSet, "Hop for sprouts", "hopSprouts")
 addToggle(cSprSet, "Auto place sprinklers", "sproutSprinklers")
-addStepper(cSprSet, "Sprinkler tier (0 = auto)", "sprinklerTier", 0, 5, 1)
-addNote(cSprSet, "1 Basic = 1 sprinkler, 2 Silver Soakers = 2, 3 Golden Gushers = 3, 4 Diamond Drenchers = 4, 5 Supreme Saturator = 1. It always places the max for the tier. 0 tries to detect yours.", 56)
+addNote(cSprSet, "Always automatic: it reads your equipped sprinkler and places the max for it. Off when Auto place sprinklers is off.", 56)
 addTextBox(cSprSet, "Sprinkler active name", "sprinklerName", "Sprinkler Builder")
 addToggle(cSprSet, "Auto swing tool", "sproutSwing")
 addToggle(cSprSet, "Skip Sticker sprouts", "skipSticker")
