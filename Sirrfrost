@@ -260,6 +260,9 @@ end
 end
 end
 FHK.loadCfg()
+if type(cfg.session) ~= "table" then cfg.session = {} end
+if not tonumber(cfg.session.start) then cfg.session.start = tonumber(cfg.session.alive) or os.time() end
+if not cfg.enabled and os.time() - (tonumber(cfg.session.alive) or 0) >= 3600 then cfg.session.start = os.time() end
 
 if not cfg.plantV3 then
 cfg.harvestAfterTime = false
@@ -294,6 +297,12 @@ FHK.SESSION_GRACE = 240
 local shuttingDown = false
 FHK.sessionTick = function()
 cfg.session.alive = os.time()
+end
+-- session time as BubbleHop shows it: real seconds since the session started (loading and teleports included)
+FHK.sessionSecs = function()
+local st = tonumber(cfg.session.start)
+if not st then return tonumber(cfg.session.secs) or 0 end
+return math.max(0, os.time() - st)
 end
 
 
@@ -3376,7 +3385,7 @@ end
 end)
 end
 local function resetSession()
-cfg.session = { secs = 0, alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
+cfg.session = { secs = 0, start = os.time(), alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
 rewards.earned = {}
 rewards.srv = {}
 if FHK.WH.onReset then FHK.WH.onReset() end
@@ -7317,6 +7326,37 @@ if m > 0 then return string.format("%dm %ds", m, s) end
 return s .. "s"
 end
 local live = {}
+-- theme-coloured sparkle (rays in the text colour, core in the accent), used by click bursts and the collapse effect
+function U.buildSpark(root, S, lite, z)
+z = z or 1
+local parts = {}
+local c = S / 2
+local function part(w, h, rot, color, tr, zi)
+local f = Instance.new("Frame")
+f.AnchorPoint = Vector2.new(0.5, 0.5)
+f.Position = UDim2.fromOffset(c, c)
+f.Size = UDim2.fromOffset(w, h)
+f.Rotation = rot
+f.BackgroundColor3 = color
+f.BackgroundTransparency = tr
+f.BorderSizePixel = 0
+f.ZIndex = zi
+local u = Instance.new("UICorner")
+u.CornerRadius = UDim.new(1, 0)
+u.Parent = f
+f.Parent = root
+parts[#parts + 1] = f
+return f
+end
+local ray = math.max(1.2, S * 0.12)
+part(S * 0.9, ray, 0, C.text, 0, z)
+part(S * 0.9, ray, 90, C.text, 0, z)
+part(S * 0.6, math.max(1, S * 0.08), 45, C.acc, 0.1, z)
+part(S * 0.6, math.max(1, S * 0.08), -45, C.acc, 0.1, z)
+part(S * 0.3, S * 0.3, 0, C.acc, 0, z + 1)
+part(S * 0.12, S * 0.12, 0, C.text, 0, z + 2)
+return parts
+end
 function U.buildCrystal(root, S, lite, z)
 z = z or 1
 local parts = {}
@@ -7510,7 +7550,7 @@ if activeParticles >= MAX_PARTICLES or not fx.Parent then return end
 activeParticles = activeParticles + 1
 local size = math.random(9, 15)
 local root = newParticleRoot(size)
-local parts = U.buildCrystal(root, size, true, 1)
+local parts = U.buildSpark(root, size, true, 1)
 local rot0 = math.random(0, 359)
 root.Position = UDim2.fromOffset(px, py)
 root.Rotation = rot0
@@ -7698,7 +7738,7 @@ root.BackgroundTransparency = 1
 root.BorderSizePixel = 0
 root.AnchorPoint = Vector2.new(0.5, 0.5)
 root.Size = UDim2.fromOffset(size, size)
-local parts = U.buildCrystal(root, size, true, 1)
+local parts = U.buildSpark(root, size, true, 1)
 root.Position = UDim2.fromOffset(wx + math.random() * ww, wy + math.random() * wh)
 root.Rotation = math.random(0, 359)
 root.Parent = layer
@@ -7909,6 +7949,47 @@ Size = UDim2.fromOffset(100, 36),
 U.round(hl, 12)
 U.stroke(hl, C.acc, 1, 0.2)
 U.glow(hl, 12, 5, 0.8)
+FHK.tabHl = { frame = hl, corner = hl:FindFirstChildOfClass("UICorner"), stroke = hl:FindFirstChildOfClass("UIStroke"), glow = hl:FindFirstChild("Glow") }
+-- Per-theme tab highlight shapes. Dothop is not listed, so it keeps the original highlight.
+FHK.TAB_RECIPES = {
+pill = { r = 999, glow = true, stroke = 0.2 }, float = { r = 999, glow = true, stroke = 0.4 },
+glow = { r = 12, glow = true, stroke = 0.2 }, square = { r = 0, glow = false, stroke = 0 },
+dot = { r = 8, glow = false, stroke = 0.3, dot = true }, bracket = { r = 6, glow = false, stroke = 0.5 },
+rail = { r = 10, glow = false, stroke = 0.1 }, chamfer = { r = 3, glow = true, stroke = 0 },
+underline = { r = 0, glow = false, stroke = 1, dot = true }, soft = { r = 12, glow = false, stroke = 0.2 },
+}
+FHK.TAB_LOOK = {
+FrostHop = "float", VoidHop = "glow", ZeroHop = "square", SpectreHop = "pill", RiftHop = "rail", CipherHop = "bracket",
+ReactorHop = "rail", NullHop = "underline", TempestHop = "chamfer", WarpHop = "float", VenomHop = "chamfer", RaidHop = "soft",
+NovaCoreHop = "rail", EclipseHop = "dot", BloodHop = "chamfer", OniHop = "rail", HexHop = "chamfer", ByteHop = "bracket",
+ShogunHop = "chamfer", SamuraiHop = "soft", ReaperHop = "glow", HellHop = "soft", DemonHop = "rail", ViperHop = "soft",
+CobraHop = "float", DragonHop = "rail", KrakenHop = "pill", YakuzaHop = "underline", ArcadeHop = "square", HoloHop = "soft",
+DataHop = "square", NeuroHop = "dot", Capsulehop = "pill", Gelhop = "float", Lagoonhop = "pill", Aurahop = "glow",
+Opalhop = "underline", Dewhop = "pill", Prismhop = "soft", Prismatichop = "chamfer", GhostHop = "glow", KineticHop = "pill",
+OverdriveHop = "square", BlackoutHop = "soft", HaloHop = "soft", ApexHop = "chamfer", MafiaHop = "chamfer", RetroHop = "rail",
+WolfHop = "underline", TigerHop = "soft", FalconHop = "rail", RavenHop = "bracket", NinjaHop = "chamfer", WraithHop = "glow",
+KarmaHop = "float", MechaHop = "square",
+}
+function FHK.applyTabLook(name)
+local h = FHK.tabHl
+if not h then return end
+local rc = FHK.TAB_LOOK[name] and FHK.TAB_RECIPES[FHK.TAB_LOOK[name]]
+local r = rc and rc.r or 12
+if h.corner then h.corner.CornerRadius = r >= 999 and UDim.new(0.5, 0) or UDim.new(0, r) end
+if h.stroke then h.stroke.Transparency = rc and rc.stroke or 0.2 end
+if h.glow then h.glow.Visible = rc == nil or rc.glow == true end
+local dot = h.frame:FindFirstChild("FHTabDot")
+if rc and rc.dot then
+if not dot then
+dot = new("Frame", { Name = "FHTabDot", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3),
+Size = UDim2.fromOffset(4, 4), BackgroundColor3 = C.acc, BorderSizePixel = 0, ZIndex = h.frame.ZIndex + 1 }, h.frame)
+U.round(dot, UDim.new(0.5, 0))
+end
+dot.Visible = true
+elseif dot then
+dot.Visible = false
+end
+end
 local HL = { info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), target = nil, tw = nil, job = 0 }
 function HL.calc(t)
 local sc = uiScale.Scale
@@ -8135,6 +8216,30 @@ plus.MouseButton1Click:Connect(function() bump(1) end)
 minus.MouseButton1Click:Connect(function() bump(-1) end)
 end
 local sliderRefresh = {}
+FHK.sliderBars = FHK.sliderBars or {}
+-- Slider bars follow the selected style: Prismatichop gets chamfered ends, round styles keep the pill,
+-- square styles get a small corner radius from the style's r value. Safe to call before UI_STYLES exists.
+function FHK.restyleSliders()
+local st = (FHK.UI_STYLES and FHK.UI_STYLES[cfg.uiStyleIdx or 1]) or { r = 10, round = true }
+local ch = FHK.UI_NAME == "Prismatichop" or st.name == "Prismatichop"
+local sq = math.min(7, math.floor((st.r or 0) * 0.5 + 0.5))
+local rad = (st.round and not ch) and UDim.new(0.5, 0) or UDim.new(0, sq)
+for _, b in ipairs(FHK.sliderBars) do
+for _, o in ipairs({ b.track, b.fill }) do
+local uc = o:FindFirstChildOfClass("UICorner")
+if uc then uc.CornerRadius = rad end
+o.BackgroundTransparency = ch and 1 or 0
+o.ClipsDescendants = ch
+end
+b.trackStroke.Enabled = not ch
+b.trackGlow.Visible = not ch
+b.fillGlow.Visible = not ch
+b.trackDia.Visible = ch
+b.fillDia.Visible = ch
+b.trackTop.Visible = ch
+b.trackBot.Visible = ch
+end
+end
 local function addSlider(c, text, key, lo, hi, pairKey, isMin, suffix, scale)
 local HANDLE, TRACK_H = 26, 14
 suffix = suffix or ""
@@ -8154,18 +8259,46 @@ AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, HANDLE / 2, 0.5, 0), 
 BackgroundColor3 = C.deep, BorderSizePixel = 0, ZIndex = 2,
 }, hit)
 U.round(track, UDim.new(0.5, 0))
-U.stroke(track, C.line, 1, 0.1)
-U.glow(track, UDim.new(0.5, 0), 4, 0.9)
+local trackStroke = U.stroke(track, C.line, 1, 0.1)
+local trackGlow = U.glow(track, UDim.new(0.5, 0), 4, 0.9)
 local fill = new("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.acc, BorderSizePixel = 0, ZIndex = 3 }, track)
 U.round(fill, UDim.new(0.5, 0))
 new("UIGradient", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc) }, fill)
-U.glow(fill, UDim.new(0.5, 0), 3, 0.78)
+local fillGlow = U.glow(fill, UDim.new(0.5, 0), 3, 0.78)
+-- chamfered (slanted-end) variant: a 45deg square clipped by the bar gives 45deg corner cuts of leg CH.
+-- Width comes from the parent via scale, height from an aspect constraint, so no per-frame sizing is needed.
+local SQ2, CH = math.sqrt(2), 5
+local function chamferDia(parent, col, z)
+local d = new("Frame", {
+Name = "FHChamfer", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+Size = UDim2.new(0.5 * SQ2, (TRACK_H / 2 - CH) * SQ2, 0, 0), Rotation = 45,
+BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = z, Visible = false,
+}, parent)
+new("UIAspectRatioConstraint", { AspectRatio = 1, AspectType = Enum.AspectType.ScaleWithParentSize, DominantAxis = Enum.DominantAxis.Width }, d)
+return d
+end
+local trackDia = chamferDia(track, C.deep, 2)
+U.stroke(trackDia, C.line, 1, 0.1)
+local fillDia = chamferDia(fill, C.acc, 3)
+new("UIGradient", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc), Rotation = -45 }, fillDia)
+local function chamferLine(yScale, yOff)
+return new("Frame", {
+Name = "FHChamfLine", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, yScale, yOff),
+Size = UDim2.new(1, -2 * CH, 0, 1), BackgroundColor3 = C.line, BackgroundTransparency = 0.1,
+BorderSizePixel = 0, ZIndex = 2, Visible = false,
+}, track)
+end
+local trackTop, trackBot = chamferLine(0, 0), chamferLine(1, -1)
 local knob = new("Frame", {
 AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(HANDLE, HANDLE),
 BackgroundTransparency = 1, ZIndex = 5,
 }, track)
 local knobScale = new("UIScale", {}, knob)
-U.buildCrystal(knob, HANDLE, false, 5)
+FHK.sliderBars[#FHK.sliderBars + 1] = {
+track = track, fill = fill, trackStroke = trackStroke, trackGlow = trackGlow, fillGlow = fillGlow,
+trackDia = trackDia, fillDia = fillDia, trackTop = trackTop, trackBot = trackBot,
+}
+FHK.restyleSliders()
 local function frac() return (cfg[key] - lo) / math.max(1, hi - lo) end
 local function place(f, animate)
 f = math.clamp(f, 0, 1)
@@ -8380,7 +8513,7 @@ addTiles(pMain, {
 { "vics (session)", function() return fmt(cfg.session.vics) end },
 { "sprouts (session)", function() return fmt(cfg.session.sprouts) end },
 { "stingers", function() return fmt(stingersEarned()) end },
-{ "session time", function() return U.fmtTime(cfg.session.secs) end },
+{ "session time", function() return U.fmtTime(FHK.sessionSecs()) end },
 })
 local cRew = card(pMain, "Rewards earned (session)")
 local rewardVals = {}
@@ -8807,7 +8940,7 @@ addStat(cVicStats, "Session kills (all targets)", function() return fmt(cfg.sess
 addStat(cVicStats, "Gifted vics (session)", function() return fmt(cfg.session.gifted) end)
 addStat(cVicStats, "All time vics", function() return fmt(cfg.stats.vics) end)
 addStat(cVicStats, "All time Vicious kills", function() return fmt(cfg.stats.vicKills or 0) end)
-addStat(cVicStats, "Session time", function() return U.fmtTime(cfg.session.secs) end)
+addStat(cVicStats, "Session time", function() return U.fmtTime(FHK.sessionSecs()) end)
 local rb = addButton(cVicStats, "Reset session", function() resetSession() end)
 rb.Size = UDim2.new(1, 0, 0, 32)
 local cVicSet = card(pVic)
@@ -9591,29 +9724,51 @@ bg = bg, side = bg:Lerp(acc, 0.05), card = bg:Lerp(acc, 0.09), sel = bg:Lerp(acc
 acc = acc, text = text, dim = text:Lerp(bg, 0.35), faint = text:Lerp(bg, 0.55), deep = bg:Lerp(black, 0.4), ice = acc:Lerp(white, 0.5),
 }
 end
-function FHK.dotField(parent, cols, rows, zi, name)
+-- Dothop dot grid, same cells as the original 28px grid. The whole grid is one monospace TextLabel where each
+-- character is a "." sized to advance exactly one cell, so the drift moves one object instead of hundreds.
+local DOT_GRID = 28
+local dotMetricsCache
+local function dotMetrics()
+if dotMetricsCache then return dotMetricsCache end
+local ok, res = pcall(function()
+local TS = game:GetService("TextService")
+local big = Vector2.new(1e5, 1e5)
+local adv = TS:GetTextSize(string.rep(".", 40), 100, Enum.Font.RobotoMono, big).X / 4000
+local lineUnit = TS:GetTextSize(".", 100, Enum.Font.RobotoMono, big).Y / 100
+local size = math.max(1, math.floor(DOT_GRID / adv + 0.5))
+return { size = size, lineMul = DOT_GRID / (lineUnit * size) }
+end)
+dotMetricsCache = ok and res or { size = 12, lineMul = 1 }
+return dotMetricsCache
+end
+-- w, h = the panel size the original grid was built for (dots from -56 to w+56 and -56 to h+56)
+function FHK.dotField(parent, w, h, zi, name)
+local m = dotMetrics()
+local nx, ny = math.floor((w + 112) / DOT_GRID) + 1, math.floor((h + 112) / DOT_GRID) + 1
 local hexes = { "#FFFFFF", "#FFD6F0", "#C4B5FD" }
 local lines = {}
-for y = 0, rows - 1 do
+for j = 0, ny - 1 do
 local row = {}
-for x = 0, cols - 1 do
-row[#row + 1] = '<font color="' .. hexes[(x + y) % 3 + 1] .. '">•</font>   '
+for i = 0, nx - 1 do
+row[#row + 1] = '<font color="' .. hexes[(i + j - 4) % 3 + 1] .. '">.</font>'
 end
 lines[#lines + 1] = table.concat(row)
 end
 return new("TextLabel", {
 Name = name or "FHDotField", BackgroundTransparency = 1, BorderSizePixel = 0,
-Size = UDim2.new(1, 56, 1, 56), Position = UDim2.fromOffset(-28, -28),
-Text = table.concat(lines, "\n"), RichText = true, Font = Enum.Font.Gotham, TextSize = 12,
-TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.45,
-TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = false,
+Position = UDim2.fromOffset(-56, -56), Size = UDim2.fromOffset(nx * DOT_GRID + 56, ny * DOT_GRID + 56),
+Text = table.concat(lines, "\n"), RichText = true, Font = Enum.Font.RobotoMono, TextSize = m.size,
+LineHeight = m.lineMul, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.45, TextWrapped = false,
+TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
 ZIndex = zi or 0, Active = false,
 }, parent)
 end
--- one object moves back and forth (yoyo, so it never jumps); the dot grid drifts smoothly
+-- one object yoyos one grid cell diagonally (same motion as the original holder), so it never jumps
 function FHK.dotDrift(f)
 if LEAN or not f then return end
-TweenService:Create(f, TweenInfo.new(6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.fromOffset(0, 0) }):Play()
+local p = f.Position
+TweenService:Create(f, TweenInfo.new(6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+{ Position = UDim2.new(p.X.Scale, p.X.Offset + DOT_GRID, p.Y.Scale, p.Y.Offset + DOT_GRID) }):Play()
 end
 function FHK.applyDotBg(on)
 local old = main:FindFirstChild("DotBg")
@@ -9656,7 +9811,7 @@ ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 }) }, bgF)
 local dotClip = new("Frame", { Name = "DotClip", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
 U.round(dotClip, 20)
-local dotHolder = FHK.dotField(dotClip, 60, 50, 0, "DotHolder")
+local dotHolder = FHK.dotField(dotClip, W, H, 0, "DotHolder")
 if not LEAN then
 dg.Offset = Vector2.new(-0.5, 0)
 TweenService:Create(dg, TweenInfo.new(7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.5, 0) }):Play()
@@ -10226,7 +10381,7 @@ ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 }) }, sq), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
 local sqClip = new("Frame", { Name = "FHSqBg", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, ClipsDescendants = true, Active = false }, sq)
 U.round(sqClip, 27)
-local holder = FHK.dotField(sqClip, 24, 4, 0, "FHSqDots")
+local holder = FHK.dotField(sqClip, 360, 54, 0, "FHSqDots")
 if not LEAN then FHK.dotDrift(holder) end
 else
 FHK.driftGrad(new("UIGradient", { Name = "FHSqGrad", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, sq), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
@@ -10320,8 +10475,17 @@ local function remap(c)
 for _, sw in ipairs(swaps) do
 if c == sw[1] then return sw[2] end
 end
-return nil
+-- pure white is the rainbow base colour, so it is left alone
+if c.R > 0.9 and c.G > 0.9 and c.B > 0.9 then return nil end
+local best, bd = nil, 0.25
+for _, sw in ipairs(swaps) do
+local o = sw[1]
+local dd = math.sqrt((c.R - o.R) ^ 2 + (c.G - o.G) ^ 2 + (c.B - o.B) ^ 2)
+if dd < bd then best, bd = sw[2], dd end
 end
+return best
+end
+local GRAD_KEEP = { FHRainbow = true, FHStreaks = true, FHBgAnim = true, FHSqGrad = true, FHLogoGrad = true, FHTextGrad = true, DotBtnGrad = true }
 for _, d in ipairs(gui:GetDescendants()) do
 if d:IsA("GuiObject") then
 local nb = remap(d.BackgroundColor3)
@@ -10336,6 +10500,14 @@ if d:IsA("UIStroke") then
 local ns = remap(d.Color)
 if ns then d.Color = ns end
 end
+if d:IsA("UIGradient") and not GRAD_KEEP[d.Name] then
+local keys, changed = {}, false
+for i, kp in ipairs(d.Color.Keypoints) do
+local nk = remap(kp.Value)
+if nk then keys[i] = ColorSequenceKeypoint.new(kp.Time, nk) changed = true else keys[i] = kp end
+end
+if changed then d.Color = ColorSequence.new(keys) end
+end
 if d:IsA("ImageLabel") or d:IsA("ImageButton") then
 local ni = remap(d.ImageColor3)
 if ni then d.ImageColor3 = ni end
@@ -10349,6 +10521,8 @@ FHK.applyRainbow(FHK.UI_NAME)
 FHK.applySquareBg(FHK.UI_NAME)
 FHK.applyWindowAnim()
 FHK.applyCorners(FHK.UI_NAME)
+FHK.restyleSliders()
+FHK.applyTabLook(FHK.UI_NAME)
 FHK.applyTextFx(FHK.UI_NAME == "Prismatichop")
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
@@ -10670,6 +10844,7 @@ function FHK.applyStyle(idx)
 local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
 FHK.applyStyleCorners(idx)
 FHK.applyLayout(st)
+FHK.restyleSliders()
 end
 if (cfg.uiStyleIdx or 1) > #FHK.UI_STYLES or (cfg.uiStyleIdx or 1) < 1 then cfg.uiStyleIdx = 1 end
 local styleNames = {}
@@ -11070,7 +11245,7 @@ local Players = game:GetService("Players")
 local okP, n = pcall(function() return #Players:GetPlayers() end)
 return {
 { "Players", (okP and tostring(n) or "N/A") .. " / " .. tostring(Players.MaxPlayers) },
-{ "Uptime", U.fmtTime(cfg.session.secs or 0) },
+{ "Uptime", U.fmtTime(FHK.sessionSecs()) },
 { "Role", cfg.roleMain and "Main" or "Alt" },
 }
 end
@@ -11411,14 +11586,14 @@ local mr = {
 { "Field", WH.field() },
 { "Activity", act },
 { "Status", tostring(statusText or "N/A") },
-{ "Uptime", U.fmtTime(cfg.session.secs or 0) },
+{ "Uptime", U.fmtTime(FHK.sessionSecs()) },
 { "Players", (function() local P = game:GetService("Players") local ok, n = pcall(function() return #P:GetPlayers() end) return (ok and tostring(n) or "N/A") .. " / " .. tostring(P.MaxPlayers) end)() },
 { "Server", WH.serverText() },
 { "Hops", WH.fmtNum(cfg.session.hops or 0) .. " (session)" },
 { "Planters", WH.fmtNum(cfg.session.planters or 0) .. " (session)" },
-{ "Hops / hr", WH.rate(cfg.session.hops or 0, cfg.session.secs) },
-{ "Solo finds", WH.rate(((cfg.whSess.finds or {}).solo) or 0, cfg.session.secs) },
-{ "Alt finds", WH.rate(((cfg.whSess.finds or {}).alt) or 0, cfg.session.secs) },
+{ "Hops / hr", WH.rate(cfg.session.hops or 0, FHK.sessionSecs()) },
+{ "Solo finds", WH.rate(((cfg.whSess.finds or {}).solo) or 0, FHK.sessionSecs()) },
+{ "Alt finds", WH.rate(((cfg.whSess.finds or {}).alt) or 0, FHK.sessionSecs()) },
 { "Alt joins", WH.joinText(cfg.whSess) },
 }
 
