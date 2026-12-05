@@ -3032,8 +3032,8 @@ local okM, m = pcall(HttpService.JSONDecode, HttpService, tostring(env.message))
 if okM and type(m) == "table" and (m.t == "spr" or m.t == "vic" or m.t == "wnd" or m.t == "mon") and type(m.job) == "string" and #m.job == 36 and type(env.time) == "number" and cfg.roleMain then
 -- BubbleHop finds are read only: FrostHop joins them, and BubbleHop never sees FrostHop traffic
 if RLY.seedClock then RLY.seedClock(env.time) end
-local age = os.time() - env.time
 local sn = (RLY.srvNow and RLY.srvNow()) or os.time()
+local age = sn - env.time
 local fid = "bh-" .. env.id
 if age >= -60 and age <= RLY.FIND_TTL and not RLY.finds[fid] then
 RLY.finds[fid] = { id = fid, kind = ({ spr = "sprout", vic = "vic", wnd = "windy", mon = "boss" })[m.t], job = m.job,
@@ -9336,6 +9336,7 @@ addStat(cAlt, "Room", function() return tostring(RLY.bubbleKey() or "not set") e
 addStat(cAlt, "Main-alt joins", function() return tostring(tonumber(cfg.stats.altJoins) or 0) end)
 local keyNote
 local keyBox
+if not RLY.bubbleKey() then cfg.roomKey = "" end
 local lastGood = cfg.roomKey
 local genRow = row(cAlt, 36)
 local function keyBtn(text, pos, size)
@@ -9928,7 +9929,7 @@ end)
 addNote(cVicKill, "Kill method: Walk fights on foot 14 studs from the bee, dodges spike disks always, and collects ability tokens and nearby loot. Tween fights from a platform held above the bee's head and collects nothing during the fight. Precise targets are farmed before ordinary tokens and are off until you turn them on.", 60)
 footer(pVic)
 local cKey = card(pSet, "Room key")
-local keyShow = addNote(cKey, "Current key: " .. (cfg.roomKey ~= "" and cfg.roomKey or "not set"), 24)
+local keyShow = addNote(cKey, "Current key: " .. (RLY.bubbleKey() or "not set"), 24)
 addNote(cKey, "Paste this room key into the Paste key box on the main and every alt. The same key everywhere.", 56)
 -- Dashboard (BubbleHop's dashboard, approved by Bubble for this script): a random code per PC, saved in the FrostHop folder.
 FHK.dashCode = function()
