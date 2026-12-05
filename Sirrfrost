@@ -231,6 +231,21 @@ genv.__FH_PD = { planters = PLANTER_DATA, fields = FIELD_DATA }
 for _, P in ipairs(PLANTER_DATA) do cfg["plAllow" .. (string.gsub(P.name, "[^%w]", ""))] = not P.once end
 for _, f in ipairs(FIELD_DATA) do cfg["fldAllow" .. (string.gsub(f.name, "[^%w]", ""))] = true end
 end
+-- A server hop writes a short-lived marker right before it teleports, so the next load keeps the saved theme.
+FHK.HOP_FILE = FHK.FOLDER .. "/hop_pending.txt"
+FHK.markHop = function()
+if FHK.canFile then pcall(writefile, FHK.HOP_FILE, tostring(os.time())) end
+end
+FHK.wasHop = function()
+if not FHK.canFile then return false end
+local ok, t = pcall(function()
+if not isfile(FHK.HOP_FILE) then return nil end
+local v = tonumber(readfile(FHK.HOP_FILE))
+delfile(FHK.HOP_FILE)
+return v
+end)
+return ok and t ~= nil and os.time() - t < 120
+end
 FHK.loadCfg = function()
 local path = FHK.readPath(FHK.CFG_FILE, FHK.OLD_CFG_FILE)
 if not path then return end
@@ -262,6 +277,8 @@ end
 end
 end
 FHK.loadCfg()
+-- A fresh join starts on the FrostHop theme; a server hop keeps the saved theme
+if not FHK.wasHop() then cfg.themeIdx = 1 end
 if type(cfg.session) ~= "table" then cfg.session = {} end
 if not tonumber(cfg.session.start) then cfg.session.start = tonumber(cfg.session.alive) or os.time() end
 
@@ -409,7 +426,7 @@ earlyTried[best.job] = os.clock()
 cfg.followJob, cfg.followAt = best.job, os.time()
 pcall(TeleportService.TeleportCancel, TeleportService)
 task.wait(0.15)
-pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, best.job, lp)
+FHK.markHop() pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, best.job, lp)
 end
 end
 local function loadingError()
@@ -474,7 +491,7 @@ end
 pcall(TeleportService.TeleportCancel, TeleportService)
 task.wait(0.2)
 if cfg.followJob ~= "" and os.time() - (tonumber(cfg.followAt) or 0) < 300 then
-pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, cfg.followJob, lp)
+FHK.markHop() pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, cfg.followJob, lp)
 else
 pcall(TeleportService.Teleport, TeleportService, BSS_PLACE, lp)
 end
@@ -2973,7 +2990,7 @@ hopping = true
 FHK.hopShow = true
 local function tpTo(sv)
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
-return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
+FHK.markHop() return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 end
 FHK.markSeen(game.JobId)
 cfg.session.hops = cfg.session.hops + 1
@@ -3077,7 +3094,7 @@ local sv = cands[i].sv
 FHK.markSeen(sv.id)
 setStatus("Teleport failed, trying lowest player server " .. i .. "/10 (" .. tostring(sv.p) .. " players)")
 tpFailed = false
-pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
+FHK.markHop() pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 local t1 = os.clock()
 while hopping and os.clock() - t1 < 1 and not tpBusy do task.wait(0.1) end
 if tpBusy and not tpFailed then break end
@@ -3139,7 +3156,7 @@ end
 if srv then
 FHK.markSeen(srv.id)
 setStatus("Rejoining (try " .. n .. ")")
-pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
+FHK.markHop() pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
 else
 setStatus("Rejoining any server (try " .. n .. ")")
 pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
@@ -10132,6 +10149,8 @@ end
 end
 end
 if on then
+local W = math.max(main.AbsoluteSize.X, 300)
+local H = math.max(main.AbsoluteSize.Y, 200)
 local bgF = new("Frame", { Name = "DotBg", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, main)
 local mc = main:FindFirstChildOfClass("UICorner")
 local cr = mc and mc.CornerRadius or UDim.new(0, 20)
@@ -10826,14 +10845,18 @@ end
 end
 for k, v in pairs(nc) do C[k] = v end
 C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
-FHK.applyDotBg(FHK.UI_NAME == "Dothop")
-FHK.applyLogo(FHK.UI_NAME)
-FHK.applyRainbow(FHK.UI_NAME)
-FHK.applySquareBg(FHK.UI_NAME)
-FHK.applyWindowAnim()
-FHK.restyleSliders()
-FHK.applyTabLook(FHK.UI_NAME)
-FHK.applyTextFx(FHK.UI_NAME == "Prismatichop")
+local function safeFx(f, ...)
+local ok, err = pcall(f, ...)
+if not ok then warn("FrostHop theme effect failed: " .. tostring(err)) end
+end
+safeFx(FHK.applyDotBg, FHK.UI_NAME == "Dothop")
+safeFx(FHK.applyLogo, FHK.UI_NAME)
+safeFx(FHK.applyRainbow, FHK.UI_NAME)
+safeFx(FHK.applySquareBg, FHK.UI_NAME)
+safeFx(FHK.applyWindowAnim)
+safeFx(FHK.restyleSliders)
+safeFx(FHK.applyTabLook, FHK.UI_NAME)
+safeFx(FHK.applyTextFx, FHK.UI_NAME == "Prismatichop")
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
 FHK.ddRegistry = FHK.ddRegistry or {}
