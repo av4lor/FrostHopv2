@@ -5090,7 +5090,8 @@ end
 local lastIntAt, lastInt = 0, false
 local function interrupt()
 -- while looting, a new target does not cut the loot short; the loot's own timers end it (150 s safety cap)
-if F.inLoot then return os.clock() - (F.inLootAt or 0) > 150 end
+if F.inLoot then return os.clock() - (F.inLootAt or 0) > 60 end
+if F.holdLootAt then return os.clock() - F.holdLootAt > 60 end
 if os.clock() - lastIntAt > 0.5 then
 lastIntAt = os.clock()
 lastInt = findTarget() ~= nil
@@ -6964,6 +6965,15 @@ end
 return did
 end
 
+local rarePhaseRaw = F.rarePhase
+function F.rarePhase()
+F.holdLootAt = os.clock()
+local ok, r = pcall(rarePhaseRaw)
+F.holdLootAt = nil
+if not ok then error(r, 0) end
+return r
+end
+
 function F.othersPhase()
 local did = false
 for _ = 1, 60 do
@@ -6984,6 +6994,15 @@ collect(best, interrupt)
 did = true
 end
 return did
+end
+
+local othersPhaseRaw = F.othersPhase
+function F.othersPhase()
+F.holdLootAt = os.clock()
+local ok, r = pcall(othersPhaseRaw)
+F.holdLootAt = nil
+if not ok then error(r, 0) end
+return r
 end
 
 F.SPR_MAX = { 1, 2, 3, 4, 1 }
@@ -7301,6 +7320,9 @@ if not hrp then return end
 
 if F.hiveBusy then task.wait(0.25) return end
 if F.babyGrab(nil, nil, nil) then return end
+if cfg.farmTokens and F.sprLooting and F.lootCenter and os.clock() < (F.lootUntil or 0) then
+if lootPhase() then return end
+end
 if sproutPhase() then return end
 local t = findTargetCached()
 if t and not (F.tunnelDeathAt and t.label == "Tunnel Bear") then combat(t) return end
@@ -8031,7 +8053,7 @@ local pageInfo = {}
 local currentTab
 local addTab, selectTab
 do
-local ICON_IMG = { Main = 98755624629571, Vichop = 83626408925438, Sprouts = 100091687832508, Windy = 114551690399915,
+local ICON_IMG = { Main = 98755624629571, Sprouts = 100091687832508, Windy = 114551690399915,
 Bosses = 127843403295538, Planters = 72934574245145 }
 local ICON_DRAW = {
 Settings = { { "c", 12, 12, 7 }, { "c", 12, 12, 2.8 },
