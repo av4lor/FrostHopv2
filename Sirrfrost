@@ -5116,6 +5116,7 @@ pcall(function() F.platform:Destroy() end)
 F.platform = nil
 end
 F.excursion = false
+F.vicExact = false
 end
 local function makePlatform(m, extra, skipClear)
 extra = extra or 0
@@ -5139,6 +5140,17 @@ F.conn = RunService.Heartbeat:Connect(function(dt)
 if not plat.Parent then return end
 local rr = rootOf(m)
 if not rr or monsterDead(m) then return end
+if F.vicExact then
+local head = m:FindFirstChild("Head")
+local top = head and (head.Position.Y + head.Size.Y / 2) or (rr.Position.Y + 2)
+plat.CFrame = CFrame.new(rr.Position.X, top + 3, rr.Position.Z)
+local _, hrpE = parts()
+if hrpE and not F.excursion then
+hrpE.CFrame = CFrame.new(rr.Position.X, plat.Position.Y + 3.5, rr.Position.Z)
+hrpE.AssemblyLinearVelocity = Vector3.zero
+end
+return
+end
 local goal = CFrame.new(rr.Position + Vector3.new(0, 4.5 + extra, 0))
 plat.CFrame = plat.CFrame:Lerp(goal, math.clamp(dt * 6, 0, 1))
 if not F.excursion then
@@ -6055,91 +6067,220 @@ end
 st.spikeHazards = spikes
 return spikes
 end
--- Round 2 of the BubbleHop walk port: the spike-safe point search (BubbleHop's ViciousPosition).
--- BubbleHop checks the Atlas platform box; FrostHop has no platform, so the search keeps points within
--- fieldRadius studs of fieldCenter instead. Nothing calls these yet, so Vicious fights run exactly as before.
-function F.walkSafePoint(position, root, ignoredMonster, extra, fieldCenter, fieldRadius)
-local hazards = F.walkHazards(nil, ignoredMonster)
-for _, h in ipairs(extra or {}) do hazards[#hazards + 1] = h end
-local escaping = not F.walkSafe(root.Position, nil, hazards)
-local best, bestD
-for i = 0, 8 do
-local angle = i * math.pi / 4
-local radius = i == 0 and 0 or 20
-local point = Vector3.new(position.X + math.cos(angle) * radius, root.Position.Y, position.Z + math.sin(angle) * radius)
-local inField = Vector3.new(point.X - fieldCenter.X, 0, point.Z - fieldCenter.Z).Magnitude <= (fieldRadius or 45)
-if inField and F.walkSafe(point, nil, hazards) and (escaping or F.walkPathSafe(root.Position, point, hazards)) then
-if i == 0 then return point end
-local d = (root.Position - point).Magnitude
-if not bestD or d < bestD then best, bestD = point, d end
-end
-end
-return best
-end
--- Moves the character with FrostHop's own walk (goTo) in place of BubbleHop's MoveTo.
+-- Vicious Bee walk and spike dodge: BubbleHop's ViciousPosition, ApproachViciousField, EngageVicious,
+-- ViciousTargetsMe and ViciousWalkStep, run on FrostHop's FlowerZones fields and its own walk (goTo).
+F.VIC_STANDOFF, F.VIC_ENGAGE_RANGE, F.VIC_ENGAGE_SECONDS = 14, 20, 3
+F.VIC_RETREAT_AT, F.VIC_RESUME_AT = 0.35, 0.65
+F.vicRecover = false
+F.vicUntargetedSince = nil
+
+-- Walks to a point with FrostHop's walk (goTo) in place of BubbleHop's MoveTo.
 function F.walkMove(point, abort)
-local ok = pcall(goTo, point, 2, abort, nil, "walk")
-return ok
+	local ok = pcall(goTo, point, 2, abort, nil, "walk")
+	return ok
 end
--- Vicious Bee spikes (BubbleHop WarningDisk): a 10-stud red disk that hits about 8 studs from its centre.
-function F.spikeAt(pos)
-local particles = workspace:FindFirstChild("Particles")
-if not particles then return nil end
-for _, c in ipairs(particles:GetChildren()) do
-if c.Name == "WarningDisk" and c:IsA("BasePart") and math.abs(c.Size.X - 10) < 0.01 then
-local dx, dz = pos.X - c.Position.X, pos.Z - c.Position.Z
-if dx * dx + dz * dz <= 8.5 * 8.5 then return c end
+
+-- BubbleHop's Field lookup: the zone the point is in, else the nearest zone.
+function F.vicZone(pos)
+	local zone = zoneAt(pos)
+	if zone then return zone end
+	local fz = workspace:FindFirstChild("FlowerZones")
+	local best, bestGap
+	for _, z in ipairs(fz and fz:GetChildren() or {}) do
+		if z:IsA("BasePart") then
+			local gap = F.zoneGap(z, pos)
+			if not bestGap or gap < bestGap then best, bestGap = z, gap end
+		end
+	end
+	return best
 end
+
+-- BubbleHop's field box check: inside the zone, `margin` studs in from every edge.
+function F.vicInside(zone, p, margin)
+	local rel = zone.CFrame:PointToObjectSpace(p)
+	return math.abs(rel.X) <= zone.Size.X / 2 - margin and math.abs(rel.Z) <= zone.Size.Z / 2 - margin
 end
-return nil
+
+-- True when a point is inside a remembered spike disk (disks hit about 8 studs from their centre).
+function F.inSpike(p, spikes)
+	for _, s in ipairs(spikes or F.walkSpikes()) do
+		local dx, dz = p.X - s.position.X, p.Z - s.position.Z
+		if dx * dx + dz * dz < s.radius * s.radius then return true end
+	end
+	return false
 end
--- Walks out of a spike disk while fighting a Vicious Bee (only when the Dodge Vicious Bee spikes setting is on).
-function F.dodgeSpikes(m)
-if cfg.vicMethod ~= "Walk" then return false end
-local _, hrp = parts()
-if not hrp then return false end
-local disk = F.spikeAt(hrp.Position)
-if not disk then return false end
-for i = 0, 7 do
-local a = i * math.pi / 4
-local p = Vector3.new(disk.Position.X + math.cos(a) * 12, hrp.Position.Y, disk.Position.Z + math.sin(a) * 12)
-if not F.spikeAt(p) then
-pcall(goTo, p, 2, function() return monsterDead(m) or F.spikeAt(hrp.Position) == nil end, nil, "walk")
-return true
+
+-- Hazards for a point check: every other monster plus the remembered spike disks (BubbleHop's Hazards + ViciousSpikes).
+function F.vicHazards(m)
+	local hazards = F.walkHazards(nil, m)
+	for _, s in ipairs(F.walkSpikes()) do hazards[#hazards + 1] = s end
+	return hazards
 end
+
+-- BubbleHop's ApproachViciousField / EngageVicious spot: `radius` studs from the bee on this player's side,
+-- nearest side first, inside the field, out of spikes and hazards. Falls back to the field's edge points.
+function F.vicStandoff(zone, bee, root, m, radius)
+	local hazards = F.vicHazards(m)
+	local away = Vector3.new(root.Position.X - bee.X, 0, root.Position.Z - bee.Z)
+	local base = away.Magnitude > 0.1 and math.atan2(away.Z, away.X) or 0
+	for i = 0, 7 do
+		local angle = base + (i % 2 == 0 and 1 or -1) * math.ceil(i / 2) * math.pi / 4
+		local p = Vector3.new(bee.X + math.cos(angle) * radius, zone.Position.Y + 3, bee.Z + math.sin(angle) * radius)
+		if F.vicInside(zone, p, 3) and not F.inSpike(p) and F.walkSafe(p, nil, hazards) then return p end
+	end
+	local x, z = zone.Size.X / 2 - 5, zone.Size.Z / 2 - 5
+	local best, bestD
+	for _, o in ipairs({ { -x, -z }, { 0, -z }, { x, -z }, { x, 0 }, { x, z }, { 0, z }, { -x, z }, { -x, 0 } }) do
+		local p = zone.CFrame:PointToWorldSpace(Vector3.new(o[1], 3, o[2]))
+		local d = (p - root.Position).Magnitude
+		if (not bestD or d < bestD) and not F.inSpike(p) and F.walkSafe(p, nil, hazards) then best, bestD = p, d end
+	end
+	return best
 end
-return false
+
+-- Whether the Vicious Bee is fighting this player: true, false, or nil when the game gives no Target to read.
+function F.vicTargetsMe(m)
+	local t = m:FindFirstChild("Target")
+	if not t or not t:IsA("ObjectValue") then return nil end
+	local v = t.Value
+	if v == nil then return false end
+	if v == lp or v == lp.Character then return true end
+	local ok, inside = pcall(function() return lp.Character ~= nil and v:IsDescendantOf(lp.Character) end)
+	return ok and inside == true
 end
--- Round 3 of the BubbleHop walk port: the Walk approach and in-fight spike-safe steps for Vicious Bees.
--- Walk is the only mode that calls these; Tween keeps FrostHop's tween approach.
+
+-- Walk approach before a Walk fight: already in the bee's field means no move; otherwise the standoff spot.
 function F.walkApproach(m, abort)
-local mp = F.walkPosOf(m)
-local _, hrp = parts()
-if not mp or not hrp or abort() then return false end
-local point = F.walkSafePoint(mp, hrp, m, F.walkSpikes(), mp, 45)
-if not point then return false end
-F.walkMove(point, abort)
-local _, now = parts()
-return now ~= nil and (now.Position - point).Magnitude < 6
+	local mp = F.walkPosOf(m)
+	local _, hrp = parts()
+	if not mp or not hrp or abort() then return false end
+	local zone = F.vicZone(mp)
+	if not zone then return false end
+	if F.vicInside(zone, hrp.Position, 0) and math.abs(hrp.Position.Y - zone.Position.Y) < 12 then return true end
+	local point = F.vicStandoff(zone, mp, hrp, m, F.VIC_STANDOFF)
+	if not point then return false end
+	F.walkMove(point, abort)
+	local _, now = parts()
+	return now ~= nil and (now.Position - point).Magnitude < 6
 end
--- Each fight tick: if you stand in a spike disk or more than 16 studs from the bee, walk to a safe point.
+
+-- Each fight tick (Walk method): recover when low, leave spike disks, and walk back to the standoff spot when
+-- the bee has not targeted this player for a while and is out of its 20-stud reach (BubbleHop's ViciousWalkStep
+-- and EngageVicious).
 function F.walkStep(m)
-local _, hrp = parts()
-if not hrp or monsterDead(m) then return false end
-local mp = F.walkPosOf(m) or hrp.Position
-local spikes = F.walkSpikes()
-local inSpike = false
-for _, s in ipairs(spikes) do
-local dx, dz = hrp.Position.X - s.position.X, hrp.Position.Z - s.position.Z
-if dx * dx + dz * dz < s.radius * s.radius then inSpike = true break end
+	local _, hrp, hum = parts()
+	if not hrp or monsterDead(m) then return false end
+	local mp = F.walkPosOf(m) or hrp.Position
+	local zone = F.vicZone(mp)
+	local spikes = F.walkSpikes()
+	local dodge = true
+	local frac = (hum and hum.MaxHealth > 0) and hum.Health / hum.MaxHealth or 1
+	if F.vicRecover then
+		if frac >= F.VIC_RESUME_AT then F.vicRecover = false end
+	elseif frac < F.VIC_RETREAT_AT then
+		F.vicRecover = true
+	end
+	if F.vicRecover then
+		if not zone then return false end
+		local away = F.vicStandoff(zone, mp, hrp, m, 25)
+		if not away or (hrp.Position - away).Magnitude < 6 then return false end
+		F.walkMove(away, function() return monsterDead(m) or not on() end)
+		return true
+	end
+	local targeted = F.vicTargetsMe(m)
+	if targeted ~= false then F.vicUntargetedSince = os.clock() end
+	local far = Vector3.new(hrp.Position.X - mp.X, 0, hrp.Position.Z - mp.Z).Magnitude
+	local inSpike = dodge and F.inSpike(hrp.Position, spikes)
+	local engage = targeted == false and os.clock() - (F.vicUntargetedSince or os.clock()) >= F.VIC_ENGAGE_SECONDS
+		and far > F.VIC_ENGAGE_RANGE
+	if not inSpike and not engage and far <= 16 then return false end
+	if not zone then return false end
+	local point = F.vicStandoff(zone, mp, hrp, m, F.VIC_STANDOFF)
+	if not point then return false end
+	F.walkMove(point, function() return monsterDead(m) or not on() or (dodge and F.inSpike(point)) end)
+	return true
 end
-local far = Vector3.new(hrp.Position.X - mp.X, 0, hrp.Position.Z - mp.Z).Magnitude > 16
-if not inSpike and not far then return false end
-local point = F.walkSafePoint(mp, hrp, m, spikes, mp, 45)
-if not point then return false end
-F.walkMove(point, function() return monsterDead(m) or not on() end)
-return true
+
+-- Ability token detection, as BubbleHop does it: the token decal's texture asset ID (App:TokenIcon), not its name.
+F.VIC_COMBAT_ICONS = { ["1442700745"] = true, ["1629649299"] = true }
+F.IMPALE_ICON = "2319083910"
+F.LINK_ICON = "1629547638"
+function F.tokenIcon(p)
+	local decal = p:FindFirstChildWhichIsA("Decal")
+	return decal and decal.Texture:match("%d+") or ""
 end
+-- BubbleHop's combat rule: while not recovering, the Vicious combat ability tokens, the Impale priority and link tokens.
+function F.vicWantToken(p)
+	if not p or F.vicRecover then return false end
+	local icon = F.tokenIcon(p)
+	return icon == F.LINK_ICON or icon == F.IMPALE_ICON or F.VIC_COMBAT_ICONS[icon] == true
+end
+
+-- Precise targets (BubbleHop Crosshair marks). A target is skipped when it is outside the anchor's field, inside a
+-- spike disk, inside another mob's danger circle, or outside the distance limits. Vic: never within 8 studs of the bee.
+-- Crab: within 30 studs of the crab, so it does not despawn. Sprout: skips the Mondo Chick zone.
+function F.precPick(anchor, opts)
+	local _, hrp = parts()
+	local particles = workspace:FindFirstChild("Particles")
+	local zone = zoneAt(anchor)
+	if not hrp or not particles or not zone then return nil end
+	local hazards = F.walkHazards(nil, opts.exclude)
+	local best, bestD
+	for _, c in ipairs(particles:GetChildren()) do
+		if c.Name == "Crosshair" and c:IsA("BasePart") and os.clock() - (F.precTouched and F.precTouched[c] or -10) >= 3 then
+			local p = c.Position
+			local dA = Vector3.new(p.X - anchor.X, 0, p.Z - anchor.Z).Magnitude
+			local ok = zoneAt(p) == zone and not F.inSpike(p) and F.walkSafe(p, nil, hazards)
+			if ok and opts.minFromAnchor and dA < opts.minFromAnchor then ok = false end
+			if ok and opts.maxFromAnchor and dA > opts.maxFromAnchor then ok = false end
+			if ok and opts.skip and opts.skip(p) then ok = false end
+			if ok then
+				local d = (p - hrp.Position).Magnitude
+				if d <= 120 and (not bestD or d < bestD) then best, bestD = c, d end
+			end
+		end
+	end
+	return best
+end
+
+function F.precGo(c, abort)
+	F.precTouched = F.precTouched or {}
+	F.precTouched[c] = os.clock()
+	setAct("Farming precise target", nil)
+	F.walkMove(c.Position, abort)
+end
+
+-- Walk vic fight: precise targets in the bee's field only, never close enough to its reach.
+function F.precInFight(m)
+	if not cfg.farmPrecise or F.vicRecover then return false end
+	local mp = F.walkPosOf(m)
+	if not mp then return false end
+	local c = F.precPick(mp, { exclude = m, minFromAnchor = 8 })
+	if not c then return false end
+	F.precGo(c, function() return not c.Parent or monsterDead(m) or not on() end)
+	return true
+end
+
+-- Coconut Crab fight: precise targets in the crab's field, within 30 studs of the crab.
+function F.precCrab(m)
+	if not cfg.farmPrecise or F.vicRecover then return false end
+	local mp = F.walkPosOf(m)
+	if not mp then return false end
+	local c = F.precPick(mp, { exclude = m, maxFromAnchor = 30 })
+	if not c then return false end
+	F.precGo(c, function() return not c.Parent or monsterDead(m) or not on() end)
+	return true
+end
+
+-- Sprout farming: precise targets in the sprout's field.
+function F.precSprout(pos, gone)
+	if not cfg.farmPrecise then return false end
+	local c = F.precPick(pos, { skip = function(p) return F.inMondoZone(p) end })
+	if not c then return false end
+	F.precGo(c, function() return not c.Parent or gone() or not on() end)
+	return true
+end
+
 local function combat(t)
 local m = t.m
 local isTunnel = t.label == "Tunnel Bear"
@@ -6173,7 +6314,9 @@ kingKite(m)
 if not monsterDead(m) then F.lock = nil return end
 end
 
+F.vicRecover, F.vicUntargetedSince = false, nil
 local walkVic = isVic and cfg.vicMethod == "Walk"
+F.vicExact = isVic and not walkVic
 if walkVic and not F.walkApproach(m, function() return monsterDead(m) or not on() end) then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 elseif not walkVic and not isTunnel and not isKing and not isCrab then
@@ -6212,9 +6355,7 @@ F.tunnelKite(m)
 did = true
 end
 if crabAny then F.crabOil() end
-if isVic then
-if cfg.vicMethod == "Walk" then F.walkStep(m) else F.dodgeSpikes(m) end
-end
+if isVic and cfg.vicMethod == "Walk" then F.walkStep(m) end
 if isCrab and r and crabSt and F.crabStep(m, crabSt) then did = true end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
@@ -6247,14 +6388,18 @@ F.excursion = false
 end
 end
 
-if cfg.farmTokens and r and not isTunnel and not isCrab then
+if walkVic and r and F.precInFight(m) then did = true end
+if isCrab and r and F.precCrab(m) then did = true end
+if cfg.farmTokens and r and not isTunnel and not isCrab and (not isVic or walkVic) then
 local best, bd = nil, 1e9
 
 
 for _, tk in ipairs(tokensNear(r.Position, 60, true, 50)) do
 local okTk = true
-if noAbility then
+if noAbility and not (isVic and walkVic) then
 okTk = tk.kind == "rare" or tk.kind == "other"
+elseif isVic and walkVic then
+okTk = tk.kind == "rare" or tk.kind == "other" or F.vicWantToken(tk.part)
 end
 if okTk then
 local d = (tk.pos - hrp.Position).Magnitude
@@ -6353,6 +6498,7 @@ local okL, lbl = pcall(FHK.sproutLabel, mdl)
 setAct("Sprout", (mdl and okL and lbl) or "sprout")
 local function gone() return fn(mdl, true) == nil end
 F.lootCenter, F.lootUntil, F.lootSkip = pos, os.clock() + 60, false
+if F.precSprout(pos, gone) then return true end
 local zone = zoneAt(pos)
 
 local inField = zone == nil or (zoneAt(hrp.Position) == zone and (hrp.Position.Y - zone.Position.Y) <= 40)
@@ -6404,7 +6550,7 @@ found = #tokensNear(pos, 100, true, 30, false, false) > 0
 end
 end
 return found or gone()
-end, nil, "walk")
+end, nil, "tween")
 if res ~= "ok" then task.wait(0.1) end
 return true
 end
@@ -9366,7 +9512,6 @@ vicResult.Text = n .. " would count\n" .. text
 end)
 end)
 vtb.Size = UDim2.new(1, 0, 0, 32)
-footer(pVic)
 end
 do
 addStatusCard(pSpr)
@@ -9683,11 +9828,13 @@ end)
 addNote(cAuto, "Off stops the script from loading itself again after a server hop.", 40)
 local cVicPrec = card(pSet, "Vicious and precise")
 addToggle(cVicPrec, "Auto farm precise targets", "farmPrecise")
-dropdown(cVicPrec, function() return "Vicious Bee method: " .. tostring(cfg.vicMethod) end, { "Walk", "Tween" }, function(m)
+local cVicKill = card(pVic, "Kill method")
+dropdown(cVicKill, function() return "Kill method: " .. tostring(cfg.vicMethod) end, { "Walk", "Tween" }, function(m)
 cfg.vicMethod = m
 saveCfg()
 end)
-addNote(cVicPrec, "Spike dodge is on when the Vicious Bee method is Walk: it walks you out of a red spike disk while fighting a Vicious Bee. Precise targets are farmed before ordinary tokens and are off until you turn them on.", 60)
+addNote(cVicKill, "Kill method: Walk fights on foot 14 studs from the bee, dodges spike disks always, and collects ability tokens and nearby loot. Tween fights from a platform held above the bee's head and collects nothing during the fight. Precise targets are farmed before ordinary tokens and are off until you turn them on.", 60)
+footer(pVic)
 local cKey = card(pSet, "Room key")
 local keyShow = addNote(cKey, "Your key: " .. tostring(cfg.myKey), 24)
 addNote(cKey, "Set once on first run and kept. Use New key to change it; the new key is copied to your clipboard. Paste it into the Paste key box on your alts.", 56)
