@@ -6965,180 +6965,66 @@ return true
 end
 
 do
-local SW = {}
-local function ev(name)
-local e = game:GetService("ReplicatedStorage"):FindFirstChild("Events")
-return e and e:FindFirstChild(name)
-end
-local function envOf(tool)
-local ms = tool:FindFirstChild("ClientScriptMouse")
-if ms and getsenv then
-local ok, e = pcall(getsenv, ms)
-if ok then return e end
-end
-return nil
-end
-local function fakeInput(state)
-return { UserInputType = Enum.UserInputType.MouseButton1, UserInputState = state, Position = Vector3.zero, Delta = Vector3.zero }
-end
-local UIS = game:GetService("UserInputService")
-SW[1] = function(tool) local r = ev("ToolCollect") if r then r:FireServer() end end
-SW[2] = function(tool) local c = tool:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteEvent") then c:FireServer() end end
-SW[3] = function(tool) local c = tool:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteFunction") then c:InvokeServer() end end
-SW[4] = function(tool) local e = envOf(tool) if e and e.collectStart then e.collectStart(lp:GetMouse()) end end
-SW[5] = function(tool)
-local e = envOf(tool)
-if not e then return end
-for _, n in ipairs({ "swing", "hit", "attack", "collect", "click", "activate", "use" }) do
-local f = rawget(e, n)
-if type(f) == "function" then f() end
-end
-end
-SW[6] = function(tool) tool:Activate() end
-SW[7] = function(tool) if firesignal then firesignal(tool.Activated) end end
-SW[8] = function(tool) if firesignal then firesignal(lp:GetMouse().Button1Down) end end
-SW[9] = function(tool) if firesignal then firesignal(lp:GetMouse().Button1Up) end end
-SW[10] = function(tool) if firesignal then firesignal(UIS.InputBegan, fakeInput(Enum.UserInputState.Begin), false) end end
-SW[11] = function(tool) if firesignal then firesignal(UIS.InputEnded, fakeInput(Enum.UserInputState.End), false) end end
-SW[12] = function(tool) tool:Activate() task.wait(0.05) tool:Activate() end
-SW[13] = function(tool) local r = ev("ToolCollect") if r then r:FireServer() r:FireServer() end end
-SW[14] = function(tool) for _, d in ipairs(tool:GetDescendants()) do if d:IsA("RemoteEvent") then d:FireServer() end end end
-SW[15] = function(tool) for _, d in ipairs(tool:GetDescendants()) do if d:IsA("RemoteFunction") then d:InvokeServer() end end end
-SW[16] = function(tool)
-local e = ev("ToolCollect")
-local root = e and e.Parent
-for _, d in ipairs(root and root:GetChildren() or {}) do
-local n = string.lower(d.Name)
-if d:IsA("RemoteEvent") and (string.find(n, "swing") or string.find(n, "hit") or string.find(n, "collect") or string.find(n, "click")) then
-d:FireServer()
-end
-end
-end
-SW[17] = function(tool) local e = envOf(tool) if e and e.collectStart then e.collectStart(lp:GetMouse()) end tool:Activate() end
-SW[18] = function(tool, hum) if hum then hum:EquipTool(tool) end tool:Activate() end
-SW[19] = function(tool, hum) if hum then hum:UnequipTools() hum:EquipTool(tool) end tool:Activate() end
-SW[20] = function(tool) if firesignal then firesignal(tool.Activated) end tool:Activate() end
-SW[21] = function(tool) if firesignal then firesignal(tool.Equipped) end tool:Activate() end
-SW[22] = function(tool) if firesignal then firesignal(lp:GetMouse().Button1Down) firesignal(lp:GetMouse().Button1Up) end end
-SW[23] = function(tool) local c = tool:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteEvent") then c:FireServer(lp:GetMouse().Hit.Position) end end
-SW[24] = function(tool) local r = ev("ToolCollect") if r then r:FireServer(lp:GetMouse().Hit.Position) end end
-SW[25] = function(tool) for _, d in ipairs(tool:GetDescendants()) do if d:IsA("RemoteEvent") then d:FireServer(lp:GetMouse().Hit.Position) end end end
-
-local st = { m = 1, miss = 0, tried = 0, pauseUntil = 0, checkAt = 0, lastTP = setmetatable({}, { __mode = "k" }) }
--- one swing attempt with the current method; every 0.5s look for the swing animation restarting.
--- 2 checks in a row without a restart = that method stopped working, try the next one.
--- 25 methods tried in a row without a success = pause 60s, then start again from method 1.
-F.swingStep = function(tool, hum)
-if not tool then return end
-local now = os.clock()
-if now < st.pauseUntil then return end
-local f = SW[st.m]
-if f then pcall(f, tool, hum) end
-if now < st.checkAt then return end
-st.checkAt = now + 0.5
-local moved = false
-if hum then
-for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do
-local prev = st.lastTP[tr]
-if prev and tr.TimePosition < prev then moved = true end
-st.lastTP[tr] = tr.TimePosition
-end
-end
-if moved then
-st.miss, st.tried = 0, 0
-F.dbg.swing = "method " .. st.m .. " working"
-return
-end
-st.miss = st.miss + 1
-if st.miss < 2 then return end
-st.miss = 0
-st.tried = st.tried + 1
-if st.tried >= 25 then
-st.tried, st.m = 0, 1
-st.pauseUntil = now + 60
-F.dbg.swing = "no method worked after 25 tries, pausing 60s"
-return
-end
-st.m = st.m % 25 + 1
-F.dbg.swing = "method switched to " .. st.m
-end
-end
-
+-- Auto swing, BubbleHop method: the game's own collector routine (LocalCollect.Run) handles its cooldown, the swing
+-- animation and the ToolCollect call. Only if that can't be loaded or errors does it fall back to the held tool's
+-- Activate, then its ClickEvent remote. Checked every 0.05 s (BubbleHop's clickrate), only while farming a sprout.
 local swingWarned = {}
 local function swingWarn(key, msg)
-	if swingWarned[key] then return end
-	swingWarned[key] = true
-	warn("[FrostHop swing] " .. msg)
+if swingWarned[key] then return end
+swingWarned[key] = true
+warn("[FrostHop swing] " .. msg)
 end
-local function swingClick(tool)
-	return tool:FindFirstChild("ClickEvent", true)
-end
--- fallback used only when nothing else swung this pass (no ToolCollect, ClickEvent or collectStart):
--- a virtual left click at the screen centre (same idea as BeeMasterX's Auto Dig), throttled
-local lastVimClick = 0
-local function vimClick()
-	if os.clock() - lastVimClick < 0.2 then return false end
-	lastVimClick = os.clock()
-	local cam = workspace.CurrentCamera
-	if not cam then return false end
-	local vim = game:GetService("VirtualInputManager")
-	local x, y = cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2
-	local ok = pcall(function()
-		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
-		task.wait(0.03)
-		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
-	end)
-	return ok
-end
-
-task.spawn(function()
-	while not shuttingDown do
-		task.wait(0.05)
-		if not (on() and cfg.sproutSwing and cfg.hopSprouts) then F.dbg.swing = "off (sproutSwing/hopSprouts/farm off)" end
-		if on() and cfg.sproutSwing and cfg.hopSprouts then
-			local ok, err = pcall(function()
-				local fn = genv.__FH_sproutPos
-				local pos = fn and fn()
-				local c, hrp, hum = parts()
-				if not c then return end
-				if not pos then
-					swingWarn("nopos", "no sprout position found yet")
-					return
-				end
-				if flat(hrp.Position, pos) > 60 then F.dbg.swing = "sprout more than 60 studs away" return end
-
-				local tools = {}
-				for _, t in ipairs(c:GetChildren()) do
-					if t:IsA("Tool") then tools[#tools + 1] = t end
-				end
-				if #tools == 0 then
-					F.dbg.swing = "no tool equipped, equipping one"
-					local bp = lp:FindFirstChild("Backpack")
-					local pick
-					if bp then
-						for _, t in ipairs(bp:GetChildren()) do
-							if t:IsA("Tool") then
-								if swingClick(t) then pick = t break end
-								pick = pick or t
-							end
-						end
-					end
-					if pick then
-						hum:EquipTool(pick)
-					else
-						swingWarn("notool", "no tool equipped or in backpack")
-					end
-					return
-				end
-
-				F.swingStep(tools[1], hum)
-			end)
-			if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
-		end
-	end
+local collectRun, collectRetryAt = nil, 0
+local function getCollectRun()
+if collectRun or os.clock() < collectRetryAt then return collectRun end
+collectRetryAt = os.clock() + 30
+local ok, fn = pcall(function()
+return require(game:GetService("ReplicatedStorage").Collectors.LocalCollect).Run
 end)
-
-
+collectRun = ok and type(fn) == "function" and fn or nil
+return collectRun
+end
+local function swingOnce(hum, c)
+local run = getCollectRun()
+if run and pcall(run) then return "collector" end
+local tool = c:FindFirstChildOfClass("Tool")
+if not tool then
+local bp = lp:FindFirstChild("Backpack")
+tool = bp and bp:FindFirstChildOfClass("Tool")
+if tool and hum then hum:EquipTool(tool) end
+end
+if not tool then return nil end
+if pcall(tool.Activate, tool) then return "tool" end
+local click = tool:FindFirstChild("ClickEvent", true)
+if click and click:IsA("RemoteEvent") and pcall(click.FireServer, click) then return "click" end
+return nil
+end
+task.spawn(function()
+while not shuttingDown do
+task.wait(0.05)
+if not (on() and cfg.sproutSwing and cfg.hopSprouts) then
+F.dbg.swing = "off (sproutSwing/hopSprouts/farm off)"
+else
+local ok, err = pcall(function()
+local fn = genv.__FH_sproutPos
+local pos = fn and fn()
+local c, hrp, hum = parts()
+if not c then return end
+if not pos then swingWarn("nopos", "no sprout position found yet") return end
+if flat(hrp.Position, pos) > 60 then F.dbg.swing = "sprout more than 60 studs away" return end
+local how = swingOnce(hum, c)
+if how then
+F.dbg.swing = "swinging via " .. how
+else
+swingWarn("noswing", "collector, tool and ClickEvent all failed")
+F.dbg.swing = "no swing method available"
+end
+end)
+if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
+end
+end
+end)
+end
 F.dodging = false
 F.dodgeIgnore = setmetatable({}, { __mode = "k" })
 F.DODGE_SKIP = { "stump", "snail", "vicious", "windy", "mondo", "tunnel bear", "king beetle" }
@@ -7972,6 +7858,9 @@ Bosses = { { "l", 4, 18, 4, 8 }, { "l", 4, 8, 9, 13 }, { "l", 9, 13, 12, 6 }, { 
 Planters = { { "l", 6, 12, 18, 12 }, { "l", 6, 12, 8, 20 }, { "l", 18, 12, 16, 20 }, { "l", 8, 20, 16, 20 },
 { "l", 12, 12, 12, 7 }, { "c", 12, 5, 2.6 } },
 }
+ICON_DRAW.AltSettings = { { "c", 12, 7.5, 4 },
+{ "l", 5, 21, 5.94, 17.5 }, { "l", 5.94, 17.5, 8.5, 14.94 }, { "l", 8.5, 14.94, 12, 14 },
+{ "l", 12, 14, 15.5, 14.94 }, { "l", 15.5, 14.94, 18.06, 17.5 }, { "l", 18.06, 17.5, 19, 21 } }
 local function drawIcon(parent, key, color)
 local box = new("Frame", {
 Name = "DrawnIcon", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
@@ -8110,7 +7999,7 @@ local selStroke = U.stroke(selBg, C.acc, 1, 1)
 local _, glowStroke = U.glow(selBg, 12, 5, 1)
 local t = { btn = b, selBg = selBg, selStroke = selStroke, glowStroke = glowStroke, on = false, key = iconKey }
 local img = new("ImageLabel", {
-BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
+BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 12),
 Size = UDim2.fromOffset(18, 18), Image = "rbxassetid://" .. tostring(ICON_IMG[iconKey] or 0), ImageColor3 = C.dim,
 ScaleType = Enum.ScaleType.Fit, ZIndex = 4,
 }, b)
@@ -8120,10 +8009,10 @@ if img.Parent and (not ICON_IMG[iconKey] or not img.IsLoaded) then
 img:Destroy()
 t.img = nil
 t.parts = drawIcon(b, iconKey, t.on and C.acc or C.dim)
-local dIc = b:FindFirstChild("DrawnIcon") if dIc and FHK.tabBottom then dIc.Position = UDim2.new(0.5, 0, 0, FHK.tabIconY or 17) end
+local dIc = b:FindFirstChild("DrawnIcon") if dIc then dIc.Position = FHK.tabBottom and UDim2.new(0.5, 0, 0, FHK.tabIconY or 17) or UDim2.new(0.5, 0, 0, 12) end
 end
 end)
-t.label = U.lbl(b, { Position = UDim2.new(0, 40, 0, 0), Size = UDim2.new(1, -44, 1, 0), Text = name, TextSize = 14, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, ZIndex = 4 })
+t.label = U.lbl(b, { Position = UDim2.new(0, 0, 0, 23), Size = UDim2.new(1, 0, 0, 12), Text = name, TextSize = 10, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 4 })
 tabs[name] = t
 FHK.tabBtns = FHK.tabBtns or {}
 FHK.tabBtns[#FHK.tabBtns + 1] = t
@@ -8452,8 +8341,11 @@ c.head.Text = cfg.enabled and "Running" or "Stopped"
 U.tween(c.dot, { BackgroundColor3 = cfg.enabled and C.acc or C.faint })
 U.tween(c.dotGlow, { Transparency = cfg.enabled and 0.7 or 1 })
 c.start.Text = cfg.enabled and "Stop" or "Start"
-U.tween(c.start, { BackgroundColor3 = cfg.enabled and C.sel or C.acc, TextColor3 = cfg.enabled and C.acc or C.bg })
-U.tween(c.startStroke, { Transparency = cfg.enabled and 0.2 or 1 })
+-- Start is a solid accent button; Stop is the outlined counterpart so the two never look alike
+U.tween(c.start, { BackgroundColor3 = cfg.enabled and C.deep or C.acc, TextColor3 = cfg.enabled and C.text or C.bg })
+c.startStroke.Color = C.acc
+c.startStroke.Thickness = cfg.enabled and 2 or 1
+U.tween(c.startStroke, { Transparency = cfg.enabled and 0 or 1 })
 U.tween(c.hop, { TextColor3 = cfg.enabled and C.text or C.faint, BackgroundColor3 = cfg.enabled and C.btn or C.card })
 end
 end
@@ -8480,7 +8372,7 @@ local pBoss, pPlant
 if not LEAN then
 pBoss = addTab("Bosses", "Bosses", "Mondo Chick hopping")
 pPlant = addTab("Planters", "Planters", "Harvests and replants your planters before each hop")
-FHK.pAltSet = addTab("AltSettings", "Alts", "Main and alt accounts, and alt settings")
+FHK.pAltSet = addTab("Alts", "AltSettings", "Main and alt accounts, and alt settings")
 end
 do
 addStatusCard(pMain)
@@ -9699,6 +9591,30 @@ bg = bg, side = bg:Lerp(acc, 0.05), card = bg:Lerp(acc, 0.09), sel = bg:Lerp(acc
 acc = acc, text = text, dim = text:Lerp(bg, 0.35), faint = text:Lerp(bg, 0.55), deep = bg:Lerp(black, 0.4), ice = acc:Lerp(white, 0.5),
 }
 end
+function FHK.dotField(parent, cols, rows, zi, name)
+local hexes = { "#FFFFFF", "#FFD6F0", "#C4B5FD" }
+local lines = {}
+for y = 0, rows - 1 do
+local row = {}
+for x = 0, cols - 1 do
+row[#row + 1] = '<font color="' .. hexes[(x + y) % 3 + 1] .. '">•</font>   '
+end
+lines[#lines + 1] = table.concat(row)
+end
+return new("TextLabel", {
+Name = name or "FHDotField", BackgroundTransparency = 1, BorderSizePixel = 0,
+Size = UDim2.new(1, 56, 1, 56), Position = UDim2.fromOffset(-28, -28),
+Text = table.concat(lines, "\n"), RichText = true, Font = Enum.Font.Gotham, TextSize = 12,
+TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.45,
+TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = false,
+ZIndex = zi or 0, Active = false,
+}, parent)
+end
+-- one object moves back and forth (yoyo, so it never jumps); the dot grid drifts smoothly
+function FHK.dotDrift(f)
+if LEAN or not f then return end
+TweenService:Create(f, TweenInfo.new(6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.fromOffset(0, 0) }):Play()
+end
 function FHK.applyDotBg(on)
 local old = main:FindFirstChild("DotBg")
 if old then old:Destroy() end
@@ -9740,22 +9656,15 @@ ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 }) }, bgF)
 local dotClip = new("Frame", { Name = "DotClip", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
 U.round(dotClip, 20)
-local dotHolder = new("Frame", { Name = "DotHolder", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0 }, dotClip)
-local cols = { Color3.new(1, 1, 1), Color3.fromHex("#ffd6f0"), Color3.fromHex("#c4b5fd") }
-for x = -56, W + 56, 28 do
-for y = -56, H + 56, 28 do
-local k = (math.floor((x + y) / 28) % 3) + 1
-local dot = new("Frame", { Size = UDim2.fromOffset(3, 3), Position = UDim2.fromOffset(x + 12, y + 12), BackgroundColor3 = cols[k], BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 0 }, dotHolder)
-U.round(dot, 2)
-end
-end
+local dotHolder = FHK.dotField(dotClip, 60, 50, 0, "DotHolder")
 if not LEAN then
 dg.Offset = Vector2.new(-0.5, 0)
 TweenService:Create(dg, TweenInfo.new(7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.5, 0) }):Play()
-TweenService:Create(dotHolder, TweenInfo.new(6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.fromOffset(28, 28) }):Play()
+FHK.dotDrift(dotHolder)
 end
 end
 end
+
 
 FHK.rbWhite = Color3.new(1, 1, 1)
 FHK.rbColors = { "#FF6FB5", "#FFE27A", "#8DFFB0", "#6FD8FF", "#A48BFF" }
@@ -10070,7 +9979,7 @@ for _, d in ipairs(gui:GetDescendants()) do
 if d:IsA("UIGradient") then
 if d.Name == "FHRainbow" then d:Destroy()
 elseif d:GetAttribute("fhRbOff") then d.Enabled = true d:SetAttribute("fhRbOff", nil) end
-elseif d.Name == "FHStreaks" then
+elseif d.Name == "FHStreaks" or d.Name == "FHDotField" then
 d:Destroy()
 elseif d:IsA("UIStroke") then
 if d:GetAttribute("fhRbWhite") then d.Color = C.acc d:SetAttribute("fhRbWhite", nil) end
@@ -10095,7 +10004,7 @@ if on then
 main.BackgroundTransparency = 1
 if snow then
 if not snow:FindFirstChildOfClass("UICorner") then U.round(snow, 20) end
-FHK.driftGrad(new("UIGradient", { Name = "FHRainbow", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, snow), Vector2.new(-0.2, 0), Vector2.new(0.2, 0), 10)
+FHK.driftGrad(new("UIGradient", { Name = "FHRainbow", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, snow), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
 for li, layer in ipairs(look.layers) do
 local f = new("Frame", { Name = "FHStreaks", BackgroundColor3 = W, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0 }, snow)
 local cs, ns = FHK.stopSeq(layer.stops)
@@ -10317,18 +10226,10 @@ ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 }) }, sq), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
 local sqClip = new("Frame", { Name = "FHSqBg", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, ClipsDescendants = true, Active = false }, sq)
 U.round(sqClip, 27)
-local holder = new("Frame", { Name = "FHSqDots", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, Active = false }, sqClip)
-if not LEAN then TweenService:Create(holder, TweenInfo.new(6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.fromOffset(28, 28) }):Play() end
-local cols = { Color3.new(1, 1, 1), Color3.fromHex("#ffd6f0"), Color3.fromHex("#c4b5fd") }
-for x = -56, 416, 28 do
-for y = -56, 110, 28 do
-local k = (math.floor((x + y) / 28) % 3) + 1
-local dot = new("Frame", { Size = UDim2.fromOffset(3, 3), Position = UDim2.fromOffset(x + 12, y + 12), BackgroundColor3 = cols[k], BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 0 }, holder)
-U.round(dot, 2)
-end
-end
+local holder = FHK.dotField(sqClip, 24, 4, 0, "FHSqDots")
+if not LEAN then FHK.dotDrift(holder) end
 else
-FHK.driftGrad(new("UIGradient", { Name = "FHSqGrad", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, sq), Vector2.new(-0.2, 0), Vector2.new(0.2, 0), 10)
+FHK.driftGrad(new("UIGradient", { Name = "FHSqGrad", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, sq), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
 for li, layer in ipairs(look.layers) do
 local f = new("Frame", { Name = "FHSqBg", BackgroundColor3 = W, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, Active = false }, sq)
 local c = new("UICorner", { CornerRadius = corner and corner.CornerRadius or UDim.new(0, 27) }, f)
@@ -10346,6 +10247,7 @@ for _, c in ipairs(made) do if c.Parent then c.CornerRadius = corner.CornerRadiu
 end)
 end
 end
+
 function FHK.applyWindowAnim()
 local old = main:FindFirstChild("FHBgAnim")
 if old then old:Destroy() end
@@ -10357,6 +10259,51 @@ ColorSequenceKeypoint.new(0.5, C.bg:Lerp(C.acc, 0.12)),
 ColorSequenceKeypoint.new(1, C.bg),
 }) }, main)
 TweenService:Create(g, TweenInfo.new(9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0) }):Play()
+end
+function FHK.applyCorners(name)
+local gone = {}
+for _, d in ipairs(gui:GetDescendants()) do
+if d.Name == "FHCutTL" or d.Name == "FHCutBR" then gone[#gone + 1] = d end
+end
+for _, d in ipairs(gone) do d:Destroy() end
+if name ~= "Prismatichop" then return end
+for _, d in ipairs(gui:GetDescendants()) do
+if d:IsA("Frame") and d.BackgroundColor3 == C.card and d.AbsoluteSize.X > 120 and d.AbsoluteSize.Y > 30 and d:FindFirstChildOfClass("UICorner") then
+local function edge(nm, pos)
+local e = new("Frame", { Name = nm, AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, Size = UDim2.fromOffset(18, 2), Rotation = -45,
+BackgroundColor3 = C.acc, BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = d.ZIndex + 1 }, d)
+U.round(e, UDim.new(1, 0))
+end
+edge("FHCutTL", UDim2.fromOffset(6, 6))
+edge("FHCutBR", UDim2.new(1, -6, 1, -6))
+end
+end
+end
+
+-- Prismatichop: white text gets a slow pastel sheen and a soft pink outline; reverted for every other theme
+function FHK.applyTextFx(on)
+for _, d in ipairs(gui:GetDescendants()) do
+if (d:IsA("TextLabel") or d:IsA("TextButton")) and d:GetAttribute("fhTxtFx") then
+d:SetAttribute("fhTxtFx", nil)
+d.TextStrokeTransparency = 1
+local g = d:FindFirstChild("FHTextGrad")
+if g then g:Destroy() end
+end
+end
+if not on then return end
+local sheen = FHK.prismSeq({ "#FFFFFF", "#FFC2F5", "#BDF3FF", "#FFFFFF", "#E7D9FF" }, { 0, 0.3, 0.55, 0.8, 1 })
+for _, d in ipairs(gui:GetDescendants()) do
+if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Name ~= "FHStatValue" and d.Text ~= "" then
+local c = d.TextColor3
+if c.R + c.G + c.B > 2.4 then
+d:SetAttribute("fhTxtFx", true)
+d.TextStrokeColor3 = Color3.fromHex("#FF6FB5")
+d.TextStrokeTransparency = 0.72
+local g = new("UIGradient", { Name = "FHTextGrad", Color = sheen, Rotation = 90 }, d)
+FHK.driftGrad(g, Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 6)
+end
+end
+end
 end
 function FHK.applyTheme(idx)
 local t = FHK.THEMES[idx] or FHK.THEMES[1]
@@ -10401,6 +10348,8 @@ FHK.applyLogo(FHK.UI_NAME)
 FHK.applyRainbow(FHK.UI_NAME)
 FHK.applySquareBg(FHK.UI_NAME)
 FHK.applyWindowAnim()
+FHK.applyCorners(FHK.UI_NAME)
+FHK.applyTextFx(FHK.UI_NAME == "Prismatichop")
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
 FHK.ddRegistry = FHK.ddRegistry or {}
@@ -10614,11 +10563,11 @@ for _, t in ipairs(FHK.tabBtns) do
 local b = t.btn
 b.Size = on and UDim2.new(1 / n, 0, 1, 0) or UDim2.new(1, 0, 0, 36)
 local ic = t.img or b:FindFirstChild("DrawnIcon")
-if ic then ic.Position = on and UDim2.new(0.5, 0, 0, iy) or UDim2.new(0, 20, 0.5, 0) end
-t.label.Position = on and UDim2.new(0, 0, 0, ly) or UDim2.new(0, 40, 0, 0)
-t.label.Size = on and UDim2.new(1, 0, 0, 16) or UDim2.new(1, -44, 1, 0)
-t.label.TextXAlignment = on and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
-t.label.TextSize = on and 11 or 14
+if ic then ic.Position = UDim2.new(0.5, 0, 0, on and iy or 12) end
+t.label.Position = on and UDim2.new(0, 0, 0, ly) or UDim2.new(0, 0, 0, 23)
+t.label.Size = on and UDim2.new(1, 0, 0, 16) or UDim2.new(1, 0, 0, 12)
+t.label.TextXAlignment = Enum.TextXAlignment.Center
+t.label.TextSize = on and 11 or 10
 end
 end
 -- tab bar layouts: mode "top" (bar under the header) or "bottom" (bar at the bottom); nil = sidebar
@@ -11501,6 +11450,7 @@ end
 FHK.setAutoLoadFlag(cfg.autoLoad ~= false)
 FHK.cfgRef = cfg
 if cfg.autoLoad ~= false then FHK.queueAuto() end
+if cfg.tab == "AltSettings" then cfg.tab = "Alts" end
 if not pages[cfg.tab] then cfg.tab = "Main" end
 selectTab(cfg.tab)
 setCollapsed(cfg.collapsed, false)
