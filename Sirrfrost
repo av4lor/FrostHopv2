@@ -5086,7 +5086,7 @@ while on() and os.clock() < F.lootUntil and os.clock() < hardEnd do
 if interrupt() then return end
 local _, hrp = parts()
 if not hrp then return end
-setAct("Looting", "")
+setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
 local tried, got = sweep(center, 130, skipHT, interrupt, 60, dropsOnly, true, true)
 
 if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true
@@ -7850,7 +7850,6 @@ BackgroundColor3 = C.pill, BorderSizePixel = 0,
 }, header)
 U.round(pill, 12)
 U.stroke(pill, C.line, 1, 0.3)
-pill:SetAttribute("fhKind", "pill")
 do
 local psheen = new("UIGradient", { Name = "FHPillSheen", Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({
 NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(0.6, 1), NumberSequenceKeypoint.new(1, 1),
@@ -7871,7 +7870,6 @@ local function winScale() return uiScale.Scale end
 makeDraggable(header, main, W, H, winScale, nil, savePos)
 makeDraggable(btnDrag, main, W, H, winScale, function() setCollapsed(true, true) end, savePos)
 makeDraggable(dotsHandle, main, W, H, winScale, nil, savePos)
-square:SetAttribute("fhKind", "square")
 makeDraggable(square, square, 360, 54, function() return 1 end, function() setCollapsed(false, true) end, function()
 cfg.sq.x = square.Position.X.Offset
 cfg.sq.y = square.Position.Y.Offset
@@ -7962,7 +7960,6 @@ Size = UDim2.fromOffset(100, 36),
 }, sidebar)
 U.round(hl, 12)
 U.stroke(hl, C.acc, 1, 0.2)
-hl:SetAttribute("fhKind", "tab")
 U.glow(hl, 12, 5, 0.8)
 FHK.tabHl = { frame = hl, corner = hl:FindFirstChildOfClass("UICorner"), stroke = hl:FindFirstChildOfClass("UIStroke"), glow = hl:FindFirstChild("Glow") }
 -- Per-theme tab highlight shapes. Dothop is not listed, so it keeps the original highlight.
@@ -10480,7 +10477,7 @@ new("Frame", { Name = "FHSlant", AnchorPoint = Vector2.new(0.5, 0.5), Position =
 end
 end
 function FHK.applySlants(name)
-local on = name == "Prismatichop" or FHK.FAMILY[name] == "angled"
+local on = name == "Prismatichop"
 for _, d in ipairs(gui:GetDescendants()) do
 local kind = d:IsA("GuiObject") and d:GetAttribute("fhKind")
 if kind then
@@ -10492,12 +10489,6 @@ local par = d.Parent
 local capCol = (par and par:IsA("GuiObject") and par.BackgroundTransparency < 1) and par.BackgroundColor3 or C.bg
 if kind == "btn" then
 FHK.slantCorners(d, { "tl", "tr", "bl", "br" }, 10, C.line, capCol)
-elseif kind == "tab" then
-FHK.slantCorners(d, { "tl", "tr", "bl", "br" }, 8, C.acc, capCol)
-elseif kind == "pill" then
-FHK.slantCorners(d, { "tl", "br" }, 6, C.line, capCol)
-elseif kind == "square" then
-FHK.slantCorners(d, { "tl", "br" }, 10, C.line, capCol)
 else
 FHK.slantCorners(d, { "tl", "br" }, 12, C.line, capCol)
 end
@@ -10569,8 +10560,6 @@ FHK.applyCorners(FHK.UI_NAME)
 FHK.restyleSliders()
 FHK.applyTabLook(FHK.UI_NAME)
 FHK.applySlants(FHK.UI_NAME)
-FHK.applyEdgeDots()
-FHK.applyFamily(FHK.UI_NAME)
 FHK.applyTextFx(FHK.UI_NAME == "Prismatichop")
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
@@ -10815,7 +10804,6 @@ if on then
 set(sb, { Size = UDim2.new(1, 0, 0, bh), Position = top and UDim2.new(0, 0, 0, HEAD) or UDim2.new(0, 0, 1, -bh) })
 set(fill, { Visible = false })
 set(edge, { Visible = true, Position = top and UDim2.new(0, 0, 1, -1) or UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, 1) })
-FHK.applyEdgeDots()
 set(sl, { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 1, 0), AutomaticCanvasSize = Enum.AutomaticSize.None, ScrollingEnabled = false })
 if lay then lay.FillDirection = Enum.FillDirection.Horizontal lay.Padding = UDim.new(0, 0) end
 if pad then pad.PaddingTop = UDim.new(0, 0) pad.PaddingBottom = UDim.new(0, 0) pad.PaddingLeft = UDim.new(0, 0) pad.PaddingRight = UDim.new(0, 0) end
@@ -10843,126 +10831,6 @@ set(psub, { Visible = true })
 set(dots, { Visible = true })
 end
 task.defer(function() if FHK.hlRefresh then FHK.hlRefresh() end end)
-end
--- matched styles per theme (Prismatichop and Dothop keep their own look)
-FHK.FAMILY = { FrostHop = "glass", VoidHop = "double", ZeroHop = "terminal", SpectreHop = "dashboard", RiftHop = "angled",
-CipherHop = "terminal", ReactorHop = "dashboard", NullHop = "dashboard", TempestHop = "double", WarpHop = "chips", VenomHop = "dot",
-RaidHop = "angled", NovaCoreHop = "double", EclipseHop = "outline", BloodHop = "terminal", OniHop = "outline", HexHop = "dot",
-ByteHop = "dashboard", ShogunHop = "double", SamuraiHop = "ticket", ReaperHop = "angled", HellHop = "outline", DemonHop = "double",
-ViperHop = "dot", CobraHop = "chips", DragonHop = "ticket", KrakenHop = "chips", YakuzaHop = "terminal", ArcadeHop = "chips",
-HoloHop = "glass", DataHop = "dashboard", NeuroHop = "chips", Capsulehop = "chips", Gelhop = "chips", Lagoonhop = "glass",
-Aurahop = "glass", Opalhop = "outline", Dewhop = "glass", Prismhop = "glass" }
-FHK.FAMILY_LOOK = {
-glass = { cardCorner = 16, cardFill = 0.15, strokeT = 0.6, btnCorner = 0.5, tabCorner = 0.5 },
-outline = { cardCorner = 8, cardFill = 1, strokeAcc = true, strokeT = 0.2, btnOutline = true, btnCorner = 6, tabCorner = 6 },
-angled = { cardCorner = 0, btnCorner = 0, tabCorner = 0 },
-terminal = { cardCorner = 0, strokeAcc = true, strokeT = 0.7, code = true, btnCorner = 0, tabCorner = 0 },
-dashboard = { cardCorner = 8, btnCorner = 8, tabCorner = 8 },
-chips = { cardCorner = 18, btnCorner = 0.5, tabCorner = 0.5 },
-ticket = { cardCorner = 6, strokeAcc = true, strokeT = 0.5, strokeW = 2, btnCorner = 6, tabCorner = 6 },
-dot = { cardCorner = 6, strokeT = 1, btnCorner = 6, btnGhost = true, tabCorner = 6 },
-double = { cardCorner = 4, strokeAcc = true, strokeT = 0.6, strokeW = 3, btnOutline = true, btnStrokeW = 3, btnCorner = 4, tabCorner = 4 },
-}
-FHK.textTargets = function(d)
-local out = {}
-if d:IsA("TextLabel") or d:IsA("TextButton") then out[#out + 1] = d end
-for _, t in ipairs(d:GetDescendants()) do
-if t:IsA("TextLabel") or t:IsA("TextButton") then out[#out + 1] = t end
-end
-return out
-end
-FHK.saveBase = function(d)
-if d:GetAttribute("fhB_bt") == nil then d:SetAttribute("fhB_bt", d.BackgroundTransparency) end
-local uc = d:FindFirstChildOfClass("UICorner")
-if uc and d:GetAttribute("fhB_cr") == nil then d:SetAttribute("fhB_cr", uc.CornerRadius.Scale .. "," .. uc.CornerRadius.Offset) end
-local st = d:FindFirstChildOfClass("UIStroke")
-if st and d:GetAttribute("fhB_st") == nil then d:SetAttribute("fhB_st", st.Transparency .. "," .. st.Thickness .. "," .. st.Color:ToHex()) end
-for _, t in ipairs(FHK.textTargets(d)) do
-if t:GetAttribute("fhB_font") == nil then t:SetAttribute("fhB_font", string.match(tostring(t.Font), "Enum%.Font%.(%w+)") or "Gotham") end
-end
-end
-FHK.restoreBase = function(d)
-local bt = d:GetAttribute("fhB_bt")
-if bt ~= nil then d.BackgroundTransparency = bt end
-local uc = d:FindFirstChildOfClass("UICorner")
-local cr = d:GetAttribute("fhB_cr")
-if cr and uc then
-local sc, of = string.match(cr, "^([%d%.%-]+),([%d%.%-]+)$")
-if sc then uc.CornerRadius = UDim.new(tonumber(sc), tonumber(of)) end
-end
-local st = d:FindFirstChildOfClass("UIStroke")
-local sv = d:GetAttribute("fhB_st")
-if sv and st then
-local t, th, hex = string.match(sv, "^([%d%.%-]+),([%d%.%-]+),(%x+)$")
-if t then st.Transparency = tonumber(t) st.Thickness = tonumber(th) st.Color = Color3.fromHex("#" .. hex) end
-end
-for _, t in ipairs(FHK.textTargets(d)) do
-local f = t:GetAttribute("fhB_font")
-if f and Enum.Font[f] then t.Font = Enum.Font[f] end
-end
-end
-FHK.applyFamily = function(name)
-local fam = FHK.FAMILY[name]
-local look = FHK.FAMILY_LOOK[fam or ""] or {}
-local active = fam ~= nil and name ~= "Prismatichop" and name ~= "Dothop"
-for _, d in ipairs(gui:GetDescendants()) do
-local kind = d:IsA("GuiObject") and d:GetAttribute("fhKind")
-if kind == "card" or kind == "btn" or kind == "tab" then
-FHK.saveBase(d)
-local uc = d:FindFirstChildOfClass("UICorner")
-local st = d:FindFirstChildOfClass("UIStroke")
-if not active then
-FHK.restoreBase(d)
-elseif kind == "card" then
-if uc then uc.CornerRadius = UDim.new(0, look.cardCorner or 10) end
-d.BackgroundTransparency = look.cardFill or 0
-if st then
-if look.strokeAcc then st.Color = C.acc end
-st.Transparency = look.strokeT or 0.35
-st.Thickness = look.strokeW or 1
-end
-if look.code then for _, t in ipairs(FHK.textTargets(d)) do t.Font = Enum.Font.Code end end
-elseif kind == "btn" then
-local bc = look.btnCorner or 8
-if uc then uc.CornerRadius = bc == 0.5 and UDim.new(0.5, 0) or UDim.new(0, bc) end
-if look.btnOutline then
-d.BackgroundTransparency = 1
-d.TextColor3 = C.acc
-if st then st.Color = C.acc st.Thickness = look.btnStrokeW or 2 st.Transparency = 0 end
-elseif look.btnGhost then
-d.BackgroundTransparency = 1
-if st then st.Transparency = 0.5 end
-end
-if look.code then for _, t in ipairs(FHK.textTargets(d)) do t.Font = Enum.Font.Code end end
-elseif kind == "tab" then
-local tc = look.tabCorner or 8
-if uc then uc.CornerRadius = tc == 0.5 and UDim.new(0.5, 0) or UDim.new(0, tc) end
-end
-end
-end
-end
--- dotted tab/UI separator: every theme except Dothop and Prismatichop, in the tab-bottom layout only
-function FHK.applyEdgeDots()
-local edge = gui:FindFirstChild("FHEdge", true)
-if not edge then return end
-local dotted = FHK.tabBottom and FHK.UI_NAME ~= "Prismatichop"
-local wrap = edge:FindFirstChild("FHEdgeDots")
-if dotted then
-edge.BackgroundTransparency = 1
-if not wrap then
-wrap = new("Frame", { Name = "FHEdgeDots", BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
-Size = UDim2.new(1, 0, 0, 8), Position = UDim2.new(0, 0, 0, -4), ZIndex = edge.ZIndex }, edge)
-new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Text = string.rep("\226\128\162 ", 160),
-TextColor3 = C.line, TextSize = 8, Font = Enum.Font.GothamBold, TextWrapped = false,
-TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = edge.ZIndex }, wrap)
-end
-local lbl = wrap:FindFirstChildOfClass("TextLabel")
-if lbl then lbl.TextColor3 = C.line end
-wrap.Visible = true
-else
-edge.BackgroundTransparency = 0
-if wrap then wrap.Visible = false end
-end
 end
 function FHK.applyLayout(st)
 local ui = FHK.ui
