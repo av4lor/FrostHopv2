@@ -290,8 +290,6 @@ if not cfg.loadStuckV2 then cfg.loadStuck = 40 cfg.loadStuckV2 = true end
 
 
 
-local LEAN = cfg.roleAlt == true
-FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
 FHK.SESSION_GAP = 3600 -- BubbleHop starts a new session after an hour with no farming; a longer gap is not counted
 local shuttingDown = false
@@ -638,7 +636,7 @@ end
 return bad
 end
 local BOSS, PLT = {}, {}
-if not LEAN then 
+do 
 function BOSS.minute() return os.date("!*t", os.time()).min end
 function BOSS.window() return BOSS.minute() < 15 end
 function BOSS.onlyMondo() return cfg.hopMondo and not (cfg.hopVic or cfg.hopWindy or cfg.hopSprouts or cfg.hopBosses) end
@@ -881,14 +879,7 @@ end
 return table.concat(lines, "\n")
 end
 end
-if LEAN then 
-BOSS.window = function() return false end
-BOSS.onlyMondo = function() return false end
-BOSS.untilText = function() return "-" end
-BOSS.find = function() return nil end
-BOSS.findBoss = function() return nil end
-end
-if not LEAN then 
+do 
 local GROW_WORDS = { "growth", "percent", "progress", "grown" }
 local function hasWord(name)
 local n = string.lower(name)
@@ -1008,7 +999,7 @@ return report
 end
 end
 
-if not LEAN then 
+do 
 local RS = game:GetService("ReplicatedStorage")
 local function sq(x) return (string.gsub(string.lower(tostring(x)), "[^%w]", "")) end
 PLT.sq = sq
@@ -1721,7 +1712,7 @@ local rewards = { init = false, last = {}, earned = {} }
 -- planters are placed/collected items, not rewards: never count them
 local function isPlanterKey(k) return string.find(string.lower(tostring(k)), "planter", 1, true) ~= nil end
 local function saveRewards(force)
-if not FHK.canFile or (LEAN and not force) then return end
+if not FHK.canFile then return end
 pcall(writefile, FHK.REW_FILE, HttpService:JSONEncode({ init = rewards.init, last = rewards.last, earned = rewards.earned }))
 end
 local rewPath = FHK.readPath(FHK.REW_FILE, FHK.OLD_REW_FILE)
@@ -3431,7 +3422,7 @@ end
 end
 local C
 do
-if not LEAN then 
+do 
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}, { __mode = "k" }), lootUntil = 0, lootCenter = nil, lootSkip = false,
@@ -7488,7 +7479,7 @@ U.round(box, r)
 U.stroke(box, C.acc, 1, 0.45)
 U.glow(box, r, 5, 0.87)
 end
-if not LEAN then
+do
 local sh = new("Frame", { Name = "FHLogoSheen", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = box.ZIndex + 1, ClipsDescendants = true }, box)
 U.round(sh, circle and UDim.new(0.5, 0) or r)
 local sg = new("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({
@@ -7552,7 +7543,7 @@ BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = 
 U.round(main, 20)
 local mainStroke = U.stroke(main, C.line, 1, 0)
 local uiScale = new("UIScale", {}, main)
-if not LEAN then
+do
 local shimmer = new("UIGradient", {
 Color = ColorSequence.new({
 ColorSequenceKeypoint.new(0, C.line),
@@ -7567,7 +7558,7 @@ end
 local snow = new("Frame", {
 Name = "Snow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
 }, main)
-if cfg.bgSnow and not LEAN then
+if cfg.bgSnow then
 for _ = 1, 9 do
 local sz = math.random(2, 4)
 local x = math.random(5, 95) / 100
@@ -8608,7 +8599,7 @@ for k, d in pairs(dynRows) do
 if (rewards.earned[k] or 0) <= 0 then d.row.Visible = false end
 end
 end
-if not LEAN then
+do
 local cDis = card(pMain, "Discord")
 addNote(cDis, "Sends finds, kills, server changes, alt status and a dashboard report every 15 minutes. Paste a standard webhook URL (channel settings, Integrations, Webhooks). The user ID is only used for pings.", 60)
 addToggle(cDis, "Discord webhook", "whEnabled")
@@ -8728,10 +8719,6 @@ return "-"
 end)
 addStat(cAlt, "Relay", function() return RLY.netText() end)
 addStat(cAlt, "Relay detail", function() return tostring(RLY.net.text or "-") end)
-addStat(cAlt, "Lean alt mode", function()
-if LEAN then return "On (no farm / boss / planter code)" end
-return cfg.roleAlt and "Starts after the next server" or "Off"
-end)
 addStat(cAlt, "Room", function() return tostring(RLY.room() or "-") end)
 addStat(cAlt, "Main-alt joins", function() return tostring(tonumber(cfg.stats.altJoins) or 0) end)
 local keyNote
@@ -8780,12 +8767,10 @@ local applyRole
 local refMain, refAlt
 refMain = addToggle(cAlt, "Main account", "roleMain", function(v)
 if v and cfg.roleAlt then cfg.roleAlt = false saveCfg() refAlt(true) end
-if keyNote and v and LEAN then keyNote.Text = "Full mode loads after the next server hop." end
 if applyRole then applyRole() end
 end)
 refAlt = addToggle(cAlt, "Alt account (search only)", "roleAlt", function(v)
 if v and cfg.roleMain then cfg.roleMain = false saveCfg() refMain(true) end
-if keyNote and v ~= LEAN then keyNote.Text = v and "Lean alt mode (no farming / boss / planter code) loads after the next server hop." or "Full mode loads after the next server hop." end
 if applyRole then applyRole() end
 end)
 addToggle(cAlt, "Save finds and keep hopping", "altKeepHopping")
@@ -9262,7 +9247,7 @@ end
 ;(function()
 section("OPTIONS")
 local cAltNote = card(FHK.pAltSet, "This account")
-addNote(cAltNote, LEAN and "This is an alt account. Its settings are changed from the main account's Alts tab." or "Main account: pick an alt below, then tap a setting to change it on that alt.", 46)
+addNote(cAltNote, cfg.roleAlt and "This is an alt account. Its settings are changed from the main account's Alts tab." or "Main account: pick an alt below, then tap a setting to change it on that alt.", 46)
 do
 local cA = card(FHK.pAltSet, "Alt settings")
 addNote(cA, "Pick an alt, then tap a setting to turn it on or off on that alt. It reaches alts on this PC within about 3 seconds. Settings you have not set stay as the alt has them.", 60)
@@ -9308,7 +9293,7 @@ pcall(refreshAlts)
 end
 end)
 end
-local pSet = addTab("Settings", "Settings", LEAN and "Server limits, panel and FPS booster" or "Movement, panel, server limits and FPS booster")
+local pSet = addTab("Settings", "Settings", "Movement, panel, server limits and FPS booster")
 
 local cServer = card(pSet, "Server")
 addStepper(cServer, "Max players", "maxPlayers", 1, 6, 1)
@@ -9655,7 +9640,7 @@ end)
 end
 local function apply(key) applyKeys({ [key] = true }) end
 
-if not LEAN then
+do
 local cMove = card(pSet, "Movement")
 addToggle(cMove, "Custom walk speed", "walkSpeedOn")
 addSlider(cMove, "Walk speed", "walkSpeed", 16, 90, nil, nil, " st/s")
@@ -9816,7 +9801,7 @@ ZIndex = zi or 0, Active = false,
 end
 -- one object yoyos one grid cell diagonally (same motion as the original holder), so it never jumps
 function FHK.dotDrift(f)
-if LEAN or not f then return end
+if not f then return end
 local p = f.Position
 TweenService:Create(f, TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1, false),
 { Position = UDim2.new(p.X.Scale, p.X.Offset + DOT_M, p.Y.Scale, p.Y.Offset + DOT_M) }):Play()
@@ -9929,7 +9914,7 @@ ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 -- dots are clipped to the window's rounded shape (see FHK.dotShape)
 local R = math.min(math.max(0, cr.Scale * math.min(W, H) + cr.Offset), math.min(W, H) / 2)
 local fields = FHK.dotShape(bgF, W, H, R, 0, "DotHolder", "DotBand")
-if not LEAN then
+do
 dg.Offset = Vector2.new(-0.5, 0)
 TweenService:Create(dg, TweenInfo.new(7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.5, 0) }):Play()
 for _, f in ipairs(fields) do FHK.dotDrift(f) end
@@ -10237,7 +10222,7 @@ for i = #times - 1, 1, -1 do h[#h + 1] = hexes[i] t[#t + 1] = 1 - times[i] * 0.5
 return h, t
 end
 function FHK.driftGrad(g, a, b, secs)
-if LEAN or not g then return g end
+if not g then return g end
 g.Offset = a
 TweenService:Create(g, TweenInfo.new(secs, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = b }):Play()
 return g
@@ -10476,7 +10461,6 @@ local look = nil
 if name ~= "Dothop" then look = FHK.PRISM_LOOK[name] or FHK.genLook(name) end
 if name ~= "Dothop" and not look then
 sq.BackgroundColor3, sq.BackgroundTransparency = FHK.rbWhite, 0
-if LEAN then sq.BackgroundColor3 = C.bg return end
 FHK.driftGrad(new("UIGradient", { Name = "FHSqGrad", Rotation = 35, Color = ColorSequence.new({
 ColorSequenceKeypoint.new(0, C.bg),
 ColorSequenceKeypoint.new(0.5, C.bg:Lerp(C.acc, 0.12)),
@@ -10522,7 +10506,6 @@ end
 function FHK.applyWindowAnim()
 local old = main:FindFirstChild("FHBgAnim")
 if old then old:Destroy() end
-if LEAN then main.BackgroundColor3 = C.bg return end
 main.BackgroundColor3 = FHK.rbWhite
 local g = new("UIGradient", { Name = "FHBgAnim", Rotation = 35, Offset = Vector2.new(-0.6, 0), Color = ColorSequence.new({
 ColorSequenceKeypoint.new(0, C.bg),
@@ -10959,9 +10942,9 @@ FHK.applyStyle(i)
 end)
 if (cfg.uiStyleIdx or 1) > 1 then FHK.applyStyle(cfg.uiStyleIdx) end
 local cPanel = card(pSet, "Panel")
-if not LEAN then addToggle(cPanel, "Pop-ups for kills", "popups") end
+do addToggle(cPanel, "Pop-ups for kills", "popups") end
 addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
-if not LEAN then
+do
 RLY.F.popup = function(text)
 local f = new("TextLabel", {
 AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -44), Size = UDim2.fromOffset(260, 34),
@@ -11150,7 +11133,7 @@ local tick = 0
 local lastSave = os.clock()
 while gui.Parent and not shuttingDown do
 tick = tick + 1
-if not LEAN and tick % 2 == 0 then pollRewards() end
+if tick % 2 == 0 then pollRewards() end
 for _, fn in ipairs(live) do pcall(fn) end
 if os.clock() - lastSave > 20 then
 lastSave = os.clock()
