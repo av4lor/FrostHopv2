@@ -1,5 +1,5 @@
 local FHK = {}
-FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
+FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/Sirrfrosty/refs/heads/main/Frosthop%20v2.lua"
 FHK.UI_NAME = "FrostHop"
 FHK.VERSION = "v2.0"
 local genv = (getgenv and getgenv()) or _G
@@ -57,7 +57,6 @@ local cfg = {
 enabled = false,
 tab = "Main",
 collapsed = false,
-convertHoney = false,
 win = { x = -1, y = -1 },
 sq = { x = -1, y = -1 },
 hopVic = true,
@@ -80,13 +79,10 @@ spSupreme = true,
 hopBosses = false,
 hopTunnel = true,
 hopKing = true,
-hopCrab = true,
 bossWait = 15,
 hopMondo = false,
 mondoWait = 20,
 roleMain = false,
-themeIdx = 1,
-uiStyleIdx = 1,
 roleAlt = false,
 autoLoad = true,
 altKeepHopping = true,
@@ -159,10 +155,6 @@ sprinklerName = "Sprinkler Builder",
 gatherWait = 8,
 killKing = false,
 killTunnel = false,
-killCrab = false,
-crabMethod = "Walk",
-crabTokens = true,
-crabOil = false,
 babyLove = true,
 babyLoveId = "1472256444",
 autoPlanters = false,
@@ -185,7 +177,7 @@ skipDeterior = true,
 deterRecoverH = 24,
 fieldPlanted = {},
 plantV3 = false,
-session = { start = 0, pausedTotal = 0, pauseAt = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 },
+session = { secs = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 },
 stats = { vics = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, altJoins = 0 },
 }
 
@@ -260,8 +252,6 @@ end
 end
 end
 FHK.loadCfg()
-if type(cfg.session) ~= "table" then cfg.session = {} end
-if not tonumber(cfg.session.start) then cfg.session.start = tonumber(cfg.session.alive) or os.time() end
 
 if not cfg.plantV3 then
 cfg.harvestAfterTime = false
@@ -290,59 +280,26 @@ if not cfg.loadStuckV2 then cfg.loadStuck = 40 cfg.loadStuckV2 = true end
 
 
 
-local LEAN = cfg.roleAlt == true
-FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
-FHK.SESSION_GAP = 3600 -- BubbleHop starts a new session after an hour with no farming; a longer gap is not counted
 local shuttingDown = false
 FHK.sessionTick = function()
 cfg.session.alive = os.time()
 end
--- session timer, BubbleHop style: real time since cfg.session.start, loading screens and hops included.
--- Stop sets pauseAt (the pause begins); Start adds the paused span to pausedTotal. Nothing resets it on a hop.
--- Only the Reset session button starts a new session.
-FHK.sessionSync = function()
-local s = cfg.session
-if type(s) ~= "table" then return end
-local now = os.time()
-if (tonumber(s.start) or 0) <= 0 then s.start = now end
-local pa = tonumber(s.pauseAt) or 0
-if cfg.enabled then
-if pa > 0 then
-s.pausedTotal = (tonumber(s.pausedTotal) or 0) + math.max(0, now - pa)
-s.pauseAt = 0
+
+
+task.spawn(function()
+while not shuttingDown do
+task.wait(1)
+if cfg.enabled and game.JobId ~= "" then
+cfg.session.secs = (tonumber(cfg.session.secs) or 0) + 1
 end
--- Roblox was closed while the farm was running: the time after the last heartbeat is paused, not counted
-local alive = tonumber(s.alive) or 0
-if alive > 0 and now - alive > FHK.SESSION_GAP then
-s.pausedTotal = (tonumber(s.pausedTotal) or 0) + (now - alive)
 end
-elseif pa <= 0 then
-s.pauseAt = now
-end
-s.alive = now
-end
-FHK.sessionSecs = function()
-local s = cfg.session
-local t = os.time() - (tonumber(s.start) or os.time()) - (tonumber(s.pausedTotal) or 0)
-local pa = tonumber(s.pauseAt) or 0
-if pa > 0 then t = t - math.max(0, os.time() - pa) end
-return math.max(0, math.floor(t))
-end
-FHK.fmtSession = function(sec)
-sec = math.max(0, math.floor(sec))
-local h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
-if h > 0 then return h .. "h " .. m .. "m " .. s .. "s" end
-if m > 0 then return m .. "m " .. s .. "s" end
-return s .. "s"
-end
+end)
 local function saveCfg()
-FHK.sessionSync()
 if not FHK.canFile then return end
 FHK.sessionTick()
 pcall(writefile, FHK.CFG_FILE, HttpService:JSONEncode(cfg))
 end
-FHK.sessionSync()
 FHK.sessionTick()
 saveCfg()
 task.spawn(function()
@@ -439,7 +396,7 @@ while not shuttingDown do
 task.wait(1)
 local ready = game:IsLoaded() and workspace:FindFirstChild("Monsters") and workspace:FindFirstChild("FlowerZones")
 and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-if ready then return end
+if ready then FHK.netStreak = 0 return end
 if not cfg.enabled then
 t0, errSince = os.clock(), nil
 else
@@ -449,16 +406,6 @@ local stuckFor = tonumber(cfg.loadStuck) or 20
 local isStuck = stuckFor > 0 and os.clock() - t0 > stuckFor
 if (errSince and os.clock() - errSince >= 2) or isStuck then
 errSince, t0 = nil, os.clock()
--- from BubbleHop (App:RejoinStuck): 3 stuck rejoins within 10 minutes, then wait 5 minutes before trying again
-local nowT = os.time()
-local tries = nowT - (tonumber(cfg.loadRejoinAt) or 0) < 600 and (tonumber(cfg.loadRejoins) or 0) or 0
-cfg.loadRejoins, cfg.loadRejoinAt = tries + 1, nowT
-pcall(saveCfg)
-if tries >= 3 then
-local dl = os.clock() + 300
-while not shuttingDown and os.clock() < dl do task.wait(1) end
-errSince, t0 = nil, os.clock()
-end
 pcall(TeleportService.TeleportCancel, TeleportService)
 task.wait(0.2)
 if cfg.followJob ~= "" and os.time() - (tonumber(cfg.followAt) or 0) < 180 then
@@ -495,36 +442,23 @@ local t = seen[id]
 return t ~= nil and (os.time() - t) < (math.max(tonumber(cfg.seenMins) or 5, 5) * 60)
 end
 FHK.seenAt = function(id) return seen[id] end
+FHK.badJobs = {}
+FHK.markBad = function(id, secs)
+if type(id) == "string" and id ~= "" then FHK.badJobs[id] = os.time() + (secs or 900) end
+end
+FHK.isBad = function(id) local t = FHK.badJobs[id] return t ~= nil and t > os.time() end
+FHK.failKind = function(m)
+local t = string.lower(tostring(m or ""))
+if string.find(t, "full", 1, true) then return "full", 900 end
+if string.find(t, "no longer", 1, true) or string.find(t, "not available", 1, true) or string.find(t, "unavailable", 1, true)
+or string.find(t, "does not exist", 1, true) or string.find(t, "shut", 1, true) or string.find(t, "invalid", 1, true) then return "gone", 1800 end
+if string.find(t, "connect", 1, true) or string.find(t, "network", 1, true) or string.find(t, "internet", 1, true) or string.find(t, "timed out", 1, true) then return "net", 0 end
+return "other", 300
+end
 FHK.markSeen(game.JobId)
 local statusText = "Stopped"
 FHK.statusLabels = {}
 FHK.hopWords = { "Hopping", "Hop took", "Finding a server", "Server hopping", "Rate limited", "Teleport failed", "No server", "Data still saving", "Rejoining", "Connection problem", "Joining", "Alt find" }
-FHK.CONFIG_PRIVATE = { whUrl = true, whUserId = true, whAvatar = true, followJob = true, followAt = true, loadRejoins = true, loadRejoinAt = true }
-function FHK.exportConfig()
-local shared = {}
-for k, v in pairs(cfg) do
-if type(v) ~= "table" and not FHK.CONFIG_PRIVATE[k] then shared[k] = v end
-end
-return game:GetService("HttpService"):JSONEncode({ format = "FrostHop", version = 1, settings = shared })
-end
-function FHK.importConfig(text)
-if type(text) ~= "string" or #text == 0 or #text > 65536 then return false, "Paste a config under 64 KB" end
-local Http = game:GetService("HttpService")
-local ok, value = pcall(Http.JSONDecode, Http, text)
-if not ok or type(value) ~= "table" then return false, "Invalid config JSON" end
-if value.format ~= "FrostHop" or value.version ~= 1 then return false, "Unsupported config format or version" end
-local imported = value.settings
-if type(imported) ~= "table" then return false, "Config settings must be an object" end
-local n = 0
-for k, v in pairs(imported) do
-if type(v) ~= "table" and not FHK.CONFIG_PRIVATE[k] and cfg[k] ~= nil and type(cfg[k]) == type(v) then
-cfg[k] = v
-n = n + 1
-end
-end
-saveCfg()
-return true, n
-end
 local function setStatus(t)
 if FHK.hopShow then t = "Hopping server"
 else
@@ -638,7 +572,7 @@ end
 return bad
 end
 local BOSS, PLT = {}, {}
-if not LEAN then 
+do 
 function BOSS.minute() return os.date("!*t", os.time()).min end
 function BOSS.window() return BOSS.minute() < 15 end
 function BOSS.onlyMondo() return cfg.hopMondo and not (cfg.hopVic or cfg.hopWindy or cfg.hopSprouts or cfg.hopBosses) end
@@ -666,7 +600,6 @@ end
 BOSS.LIST = {
 { key = "tunnel", cfgKey = "hopTunnel", label = "Tunnel Bear", words = { "tunnel bear" }, spawnWords = { "tunnel bear" }, looseWords = { "tunnel" } },
 { key = "king", cfgKey = "hopKing", label = "King Beetle", words = { "king beetle" }, spawnWords = { "king beetle" } },
-{ key = "crab", cfgKey = "hopCrab", label = "Coconut Crab", words = { "coconut crab" }, spawnWords = { "coconut crab" } },
 }
 local spCache, spAt, spFallbackAt = {}, {}, {}
 local function squash(s) return (string.gsub(string.lower(tostring(s)), "[%s_%-]", "")) end
@@ -881,14 +814,7 @@ end
 return table.concat(lines, "\n")
 end
 end
-if LEAN then 
-BOSS.window = function() return false end
-BOSS.onlyMondo = function() return false end
-BOSS.untilText = function() return "-" end
-BOSS.find = function() return nil end
-BOSS.findBoss = function() return nil end
-end
-if not LEAN then 
+do 
 local GROW_WORDS = { "growth", "percent", "progress", "grown" }
 local function hasWord(name)
 local n = string.lower(name)
@@ -1008,7 +934,7 @@ return report
 end
 end
 
-if not LEAN then 
+do 
 local RS = game:GetService("ReplicatedStorage")
 local function sq(x) return (string.gsub(string.lower(tostring(x)), "[^%w]", "")) end
 PLT.sq = sq
@@ -1665,7 +1591,7 @@ end
 if red and white then return "festive sprout" end
 if v < 0.2 then return "debug sprout" end
 if ps[1].Transparency > 0.2 and (h > 0.8 or h < 0.02) and s > 0.2 then return "gummy sprout" end
-if s < 0.15 and v > 0.45 then return "rare sprout" end
+if s < 0.15 and v > 0.45 then return "basic sprout" end
 if h >= 0.08 and h < 0.17 and s > 0.4 and v > 0.5 then return "epic sprout" end
 if h >= 0.22 and h < 0.45 and s > 0.35 then
 if v > 0.85 and s > 0.5 then return "supreme sprout" end
@@ -1697,6 +1623,19 @@ end
 end
 return nil
 end
+do
+local rawSprout = FHK.RLY_SPROUT_POS
+local sc = { at = -1 }
+FHK.RLY_SPROUT_POS = function(prefer, only)
+if prefer or only then return rawSprout(prefer, only) end
+local now = os.clock()
+if now - sc.at >= 0.2 or (sc.i and not sc.i.Parent) then
+sc.at = now
+sc.p, sc.n, sc.i = rawSprout()
+end
+return sc.p, sc.n, sc.i
+end
+end
 genv.__FH_sproutPos = FHK.RLY_SPROUT_POS
 local function sproutReport()
 local counted, ignored = {}, {}
@@ -1721,7 +1660,7 @@ local rewards = { init = false, last = {}, earned = {} }
 -- planters are placed/collected items, not rewards: never count them
 local function isPlanterKey(k) return string.find(string.lower(tostring(k)), "planter", 1, true) ~= nil end
 local function saveRewards(force)
-if not FHK.canFile or (LEAN and not force) then return end
+if not FHK.canFile then return end
 pcall(writefile, FHK.REW_FILE, HttpService:JSONEncode({ init = rewards.init, last = rewards.last, earned = rewards.earned }))
 end
 local rewPath = FHK.readPath(FHK.REW_FILE, FHK.OLD_REW_FILE)
@@ -1839,8 +1778,16 @@ FHK.saveBlockUntil = os.clock() + 120 * FHK.saveStreak
 end
 return true
 end
+FHK.noteFail = function(msg)
+if FHK.isSaveErr(msg) then return "save" end
+local kind, secs = FHK.failKind(msg)
+if kind == "net" then FHK.netStreak = (FHK.netStreak or 0) + 1 return kind end
+if FHK.lastTarget and (kind == "full" or kind == "gone") then FHK.markBad(FHK.lastTarget, secs) end
+return kind
+end
 conns[#conns + 1] = TeleportService.TeleportInitFailed:Connect(function(_, _, msg)
 FHK.noteSaveErr(msg, true)
+FHK.noteFail(msg)
 tpFailed = true
 tpBusy = false
 end)
@@ -1982,7 +1929,7 @@ for _, s in ipairs(data.data) do
 if s.id and not have[s.id] then
 have[s.id] = true
 local p, m = s.playing or 0, s.maxPlayers or 6
-list[#list + 1] = { id = s.id, p = p, m = m, g = s.ping }
+list[#list + 1] = { id = s.id, p = p, m = m, g = s.ping, t = os.time() }
 local mp = tonumber(cfg.maxPing) or 0
 if p < m and p <= cfg.maxPlayers and (mp <= 0 or s.ping == nil or s.ping <= mp) then good = good + 1 end
 end
@@ -2018,7 +1965,7 @@ if not list or #list == 0 then return nil end
 local function anyFresh(l)
 local n = 0
 for _, s in ipairs(l) do
-if s.id ~= game.JobId and s.p < s.m and not FHK.isSeen(s.id) then n = n + 1 end
+if s.id ~= game.JobId and s.p < s.m and not FHK.isSeen(s.id) and not FHK.isBad(s.id) then n = n + 1 end
 end
 return n >= 3
 end
@@ -2034,7 +1981,7 @@ local lim = cfg.maxPlayers
 local function collect(maxP, relaxSeen)
 local out = {}
 for _, s in ipairs(list) do
-if s.id ~= game.JobId and s.p < s.m and s.p <= maxP
+if s.id ~= game.JobId and s.p < s.m and s.p <= maxP and not FHK.isBad(s.id) and (not s.t or os.time() - s.t <= 120)
 and (hard <= 0 or s.g == nil or s.g <= hard)
 and (relaxSeen or not FHK.isSeen(s.id)) then
 out[#out + 1] = { s = s, r = math.random() }
@@ -2927,6 +2874,7 @@ print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug
 hopping = true
 FHK.hopShow = true
 local function tpTo(sv)
+FHK.lastTarget = (not sv.random) and sv.id or nil
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
 return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 end
@@ -2953,7 +2901,7 @@ if not s then
 s = nextServer
 nextServer = nil
 if s and (s.fromAlt and s.ts and os.time() - s.ts >= RLY.FIND_TTL or os.clock() - nextServerAt > 90) then s = nil end
-if s and not s.fromAlt and s.id and FHK.isSeen(s.id) then s = nil end
+if s and not s.fromAlt and s.id and (FHK.isSeen(s.id) or FHK.isBad(s.id)) then s = nil end
 end
 if not s then
 setStatus("Finding a server...")
@@ -3022,7 +2970,7 @@ local okL, list = pcall(fetchShared)
 local cands = {}
 if okL and type(list) == "table" then
 for i, sv in ipairs(list) do
-if sv.id ~= game.JobId and sv.p < sv.m and not FHK.isSeen(sv.id) then cands[#cands + 1] = { sv = sv, k = sv.p + i * 1e-6 } end
+if sv.id ~= game.JobId and sv.p < sv.m and not FHK.isSeen(sv.id) and not FHK.isBad(sv.id) then cands[#cands + 1] = { sv = sv, k = sv.p + i * 1e-6 } end
 end
 end
 table.sort(cands, function(a, b) return a.k < b.k end)
@@ -3032,6 +2980,7 @@ local sv = cands[i].sv
 FHK.markSeen(sv.id)
 setStatus("Teleport failed, trying lowest player server " .. i .. "/10 (" .. tostring(sv.p) .. " players)")
 tpFailed = false
+FHK.lastTarget = sv.id
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 local t1 = os.clock()
 while hopping and os.clock() - t1 < 1 and not tpBusy do task.wait(0.1) end
@@ -3067,6 +3016,7 @@ hopping = false
 FHK.hopShow = false
 runId = runId + 1
 FHK.noteSaveErr(why)
+FHK.noteFail(why)
 local msg = string.sub(tostring(why or "error"), 1, 40)
 setStatus("Connection problem (" .. msg .. "), rejoining")
 saveCfg()
@@ -3094,12 +3044,13 @@ end
 if srv then
 FHK.markSeen(srv.id)
 setStatus("Rejoining (try " .. n .. ")")
+FHK.lastTarget = srv.id
 pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
 else
 setStatus("Rejoining any server (try " .. n .. ")")
 pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
 end
-task.wait(n < 4 and 8 or 15)
+task.wait(FHK.netStreak > 0 and math.min(30, 4 * 2 ^ math.min(FHK.netStreak - 1, 3)) or (n < 4 and 8 or 15))
 end
 end)
 end
@@ -3409,7 +3360,7 @@ end
 end)
 end
 local function resetSession()
-cfg.session = { start = os.time(), pausedTotal = 0, pauseAt = cfg.enabled and 0 or os.time(), alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
+cfg.session = { secs = 0, alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
 rewards.earned = {}
 rewards.srv = {}
 if FHK.WH.onReset then FHK.WH.onReset() end
@@ -3419,7 +3370,6 @@ end
 local refreshControls
 local function setEnabled(v)
 cfg.enabled = v
-FHK.sessionSync()
 saveCfg()
 if refreshControls then refreshControls() end
 if v then
@@ -3431,7 +3381,7 @@ end
 end
 local C
 do
-if not LEAN then 
+do 
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}, { __mode = "k" }), lootUntil = 0, lootCenter = nil, lootSkip = false,
@@ -3629,6 +3579,18 @@ end
 return nil
 end
 
+function F.fieldZone(pos, margin)
+local z = zoneAt(pos)
+if z or not margin then return z end
+local best, bg = nil, margin
+for _, zz in ipairs(zoneList or {}) do
+if zz.Parent then
+local g = F.zoneGap(zz, pos)
+if g <= bg then best, bg = zz, g end
+end
+end
+return best
+end
 function F.zoneGap(z, pos)
 local rel = z.CFrame:PointToObjectSpace(pos)
 local dx = math.max(math.abs(rel.X) - z.Size.X / 2, 0)
@@ -4007,6 +3969,14 @@ if string.find(squashName(ch.Name), "babylove", 1, true) then return true end
 end
 return false
 end
+local function honeyKind(p, tex, low)
+if low == "treat" or string.find(low, "honey", 1, true) then return "honey" end
+if string.sub(low, 1, 5) == "royal" then return "royal" end
+if string.find(tex, HONEY_ID, 1, true) then return "honey" end
+if string.find(tex, TREAT_ID, 1, true) then return "treat" end
+if F.JELLY_ID and string.find(tex, F.JELLY_ID, 1, true) then return "royal" end
+return nil
+end
 local function kindOf(p)
 local c = F.kindCache[p]
 if c then return c end
@@ -4015,6 +3985,8 @@ local low = squashName(p.Name)
 local k = "ability"
 if isBabyLove(p, tex, low) then
 k = "babylove"
+elseif honeyKind(p, tex, low) then
+k = honeyKind(p, tex, low)
 elseif isRareToken(p) or F.rareItemOf(p) then
 k = "rare"
 elseif F.otherItemOf(p) then
@@ -4166,7 +4138,7 @@ if c ~= nil then return c end
 local k = kindOf(p)
 if k == "babylove" then return false end
 local tex = texOf(p)
-local banned = (k == "honey" or k == "treat")
+local banned = (k == "honey" or k == "treat" or k == "royal")
 local isReward = F.rareItemOf(p) ~= nil or F.otherItemOf(p) ~= nil
 if not isReward then
 for id in string.gmatch(tex, "%d%d%d%d%d+") do
@@ -4298,13 +4270,22 @@ if hrp and hum and hum.HipHeight > 0 then return hum.HipHeight + hrp.Size.Y / 2 
 return 3
 end
 F.FIELD_ONLY = { ["Blueberry"] = true, ["Strawberry"] = true, ["Pineapple"] = true, ["Sunflower Seed"] = true }
+local kidsCache, kidsAt = {}, -1
+-- the Collectibles children are re-read at most every 0.1 s instead of on every scan
+local function collectibleKids()
+local now = os.clock()
+if now - kidsAt > 0.1 then
+kidsAt = now
+local folder = workspace:FindFirstChild("Collectibles")
+kidsCache = folder and folder:GetChildren() or {}
+end
+return kidsCache
+end
 local function tokensNear(center, radius, skipHT, maxDy, dropsOnly, noAb)
 local out = {}
 local _, myHrp = parts()
-local myZone = myHrp and zoneAt(myHrp.Position)
-local folder = workspace:FindFirstChild("Collectibles")
-if not folder then return out end
-for _, c in ipairs(folder:GetChildren()) do
+local myZone = myHrp and F.fieldZone(myHrp.Position, 8)
+for _, c in ipairs(collectibleKids()) do
 local p = tokenPart(c)
 if p and p.Parent then
 local pos = p.Position
@@ -4327,10 +4308,10 @@ F.fyCache[p] = { y = fy or false, x = pos.X, z = pos.Z, at = nowF }
 end
 if fy and pos.Y - fy > 12 then okTok = false end
 end
-okTok = okTok and not (skipHT and (k == "honey" or k == "treat"))
+okTok = okTok and not (ri and cfg[ri[2]] == false) and not (skipHT and (k == "honey" or k == "treat"))
 
-if okTok and k == "babylove" and (not F.babyOK or F.vicAlive()) then okTok = false end
-if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and zoneAt(pos) == myZone end
+if okTok and k == "babylove" and not F.babyOK then okTok = false end
+if okTok and ri and F.FIELD_ONLY[ri[1]] then okTok = myZone ~= nil and F.fieldZone(pos, 8) == myZone end
 
 do
 local now2 = os.clock()
@@ -4339,10 +4320,9 @@ local fs = F.firstSeen[p]
 if okTok and k == "ability" and (not fs or (texOf(p) == "" and now2 - fs < 4)) then okTok = false end
 end
 if okTok and noAb and (k == "ability" or k == "damage") then okTok = false end
-if okTok and k == "ability" and (F.postKill or os.clock() < (F.rewardHoldUntil or 0)) then okTok = false end
-if okTok and (dropsOnly or F.abilityLocked()) then okTok = (k == "rare") or (k == "other") or (k == "babylove" and F.babyOK == true and not hopping and not F.vicAlive()) end
+if okTok and (dropsOnly or F.abilityLocked()) then okTok = (k == "rare") or (k == "other") or (k == "babylove" and F.babyOK == true and not hopping) end
 if okTok then
-out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil, other = (k == "other") or nil, walkOnly = (ri and cfg[ri[2]] == false) or nil }
+out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil, other = (k == "other") or nil }
 end
 end
 end
@@ -4438,16 +4418,6 @@ return math.clamp(F.MIN_SPEED + math.floor(dist / 5) * 5, F.MIN_SPEED, F.TOP_SPE
 end
 F.RARE_SPEED = 300 -- rank 1-20: straight fast tween, no route
 F.ROUTE_DWELL = 4
--- the on-the-way route and the nearby pickup must not take these, even when the main collector would skip them
-function F.unwantedRoute(t)
-local k = t.kind
-if k == "ability" or k == "honey" or k == "treat" or k == "royaljelly" then return true end
-local tex = texOf(t.part) or ""
-if string.find(tex, F.JELLY_ID, 1, true) or string.find(tex, HONEY_ID, 1, true) or string.find(tex, TREAT_ID, 1, true) then return true end
-local nm = string.lower(t.part.Name)
-return string.find(nm, "royal", 1, true) ~= nil or string.find(nm, "jelly", 1, true) ~= nil
-or string.find(nm, "honey", 1, true) ~= nil or string.find(nm, "treat", 1, true) ~= nil
-end
 -- tokens that sit near the straight line between me and the target, nearest first
 function F.routeWaypoints(tok)
 local _, hrp = parts()
@@ -4460,7 +4430,7 @@ local dir = ab.Unit
 local out = {}
 local looting = F.inLoot or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0)) or F.sprLooting or F.abilityLocked()
 for _, t in ipairs(tokensNear((a + b) / 2, len / 2 + F.ROUTE_WIDTH, false, 40, nil, looting)) do
-if t.part ~= tok.part and not F.unwantedRoute(t) and not (looting and (t.kind == "ability" or t.kind == "damage")) then
+if t.part ~= tok.part and not (looting and (t.kind == "ability" or t.kind == "damage")) then
 local rel = Vector3.new(t.pos.X - a.X, 0, t.pos.Z - a.Z)
 local along = rel:Dot(dir)
 local side = (rel - dir * along).Magnitude
@@ -4475,8 +4445,17 @@ return out
 end
 -- tween to the far token in one continuous run, flying through every token on the way
 F.ROUTE_REPLAN = 0.1
+F.ROUTE_NEAR = 22 -- pick up tokens this close first, before following the corridor
+F.ROUTE_RARE_BONUS = 6 -- a rare token counts as this many studs closer
+F.ROUTE_CHAIN = 6 -- at most this many nearby pickups in a row, then the corridor again
 -- tween to the far token, re-checking the route every F.ROUTE_REPLAN seconds so tokens that spawn
 -- on the way (or right next to me, during sprouts) are picked up instead of missed
+-- PLANNER: every token within F.ROUTE_PLAN_R is a candidate, not only a corridor. Each step picks the
+-- candidate with the best value per second (value from F.rtValue: 1-20 = 10, 21+ = 5, other = 3, plain = 1).
+-- The current target is kept unless a new one is clearly better, so the route does not zig-zag.
+F.ROUTE_PLAN_R = 70
+F.ROUTE_SWITCH = 1.15
+F.ROUTE_SPEED_EST = 200
 function F.routeFly(tok, abort)
 local speed = F.TOP_SPEED
 local result = "ok"
@@ -4489,7 +4468,7 @@ setNoclip(true)
 pcall(function()
 local deadline = os.clock() + 8
 local done = setmetatable({}, { __mode = "k" })
-local part, last, planAt = nil, true, 0
+local part, planAt = nil, 0
 local gy, gyAt, gyX, gyZ, gyPart
 while true do
 local now = os.clock()
@@ -4501,22 +4480,27 @@ if not hrp then result = "aborted" return end
 
 if not part or not part.Parent or done[part] or now - planAt >= F.ROUTE_REPLAN then
 planAt = now
-part, last = tok.part, true
-local best, bd = nil, 1e18
-if F.sprFast then
-for _, t in ipairs(tokensNear(hrp.Position, 14, false, 40, nil, false)) do
-if t.part ~= tok.part and not done[t.part] and not F.isCollecting(t.part) and not F.unwantedRoute(t) then
-local d = (t.pos - hrp.Position).Magnitude
-if d < bd then best, bd = t.part, d end
+local looting = F.inLoot or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0)) or F.sprLooting or F.abilityLocked()
+local here = hrp.Position
+local cands = tokensNear(here, F.ROUTE_PLAN_R, true, 40, nil, looting)
+-- the chosen target is always a candidate, even when it is beyond the planner radius
+cands[#cands + 1] = { part = tok.part, pos = tok.part.Position, kind = tok.kind, rare = tok.rare }
+local bestP, bestS, curS = nil, 0, 0
+for _, t in ipairs(cands) do
+local tp = t.part
+if tp.Parent and not done[tp] and not F.isCollecting(tp) then
+local secs = (t.pos - here).Magnitude / F.ROUTE_SPEED_EST + F.RT_DWELL
+local s = F.rtValue(t) / secs
+if tp == part then curS = s end
+if s > bestS then bestP, bestS = tp, s end
 end
 end
-end
-if best then
-part, last = best, false
+if part and part.Parent and not done[part] and curS > 0 and bestS < curS * F.ROUTE_SWITCH then
+-- keep the current target
+elseif bestP then
+part = bestP
 else
-for _, e in ipairs(F.routeWaypoints(tok)) do
-if not done[e.part] and e.part.Parent and not F.isCollecting(e.part) then part, last = e.part, false break end
-end
+part = tok.part
 end
 end
 
@@ -4538,8 +4522,8 @@ local rot = hrp.CFrame - hrp.CFrame.Position
 if dist <= math.max(step, 1.5) then
 hrp.CFrame = CFrame.new(goal) * rot
 hrp.AssemblyLinearVelocity = Vector3.zero
-if last then return end
--- sit on the token for a few frames so the server registers the touch
+if part == tok.part then return end
+-- picked up on the way: touch it, then replan right away
 for _ = 1, F.ROUTE_DWELL do
 if not part.Parent or F.isCollecting(part) then break end
 local _, h = parts()
@@ -4568,6 +4552,7 @@ if F.curRoute == myRoute then F.curRoute = nil end
 setNoclip(false)
 return result
 end
+
 local function collect(tok, abort)
 local p = tok.part
 local _, hrp = parts()
@@ -4583,8 +4568,7 @@ local protected = isRare or isOther or tok.kind == "babylove"
 if not protected and F.abilityLocked() then return false end
 
 
--- a rare the player has switched off from fast tween is walked to, never flown or tweened to
-local walkIt = tok.walkOnly == true
+local walkIt = false
 local tweenSpd = (F.rankOf(tok) <= 20) and F.RARE_SPEED or "scale"
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -4594,7 +4578,7 @@ if r and hum and not F.dodging then hum:MoveTo(r.Position) end
 end
 if walkIt then F.walkOverride = isOther and F.OTHER_WALK or nil end
 local okg, res
-if not isOther and F.rankOf(tok) > 20 and not walkIt then
+if not isOther and F.rankOf(tok) > 20 then
 okg, res = pcall(F.routeFly, tok, ab)
 elseif not isOther and not walkIt then
 -- priority 1-20: under 1s old = new route (cancels the running one); 1-2s = wait for a route already running, never start one;
@@ -4922,7 +4906,6 @@ end
 end
 local best, bd = nil, 1e18
 local bestB, bdB = nil, 1e18
-local others = {}
 local now = os.clock()
 for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly, lootMode)) do
 if lootMode then
@@ -4932,21 +4915,14 @@ if rank <= 20 then
 local sc = rank * 1e8 + fs
 if sc < bd then best, bd = tk, sc end
 else
-others[#others + 1] = tk
+local ageB = (fs > 0) and (os.clock() - fs) or 0
+local scB = (tk.pos - hrp.Position).Magnitude - F.AGE_W * ageB
+if scB < bdB then bestB, bdB = tk, scB end
 end
 else
 local sc = F.rewardScore(tk)
 if sc < bd then best, bd = tk, sc end
 end
-end
-if #others > 0 then
-local entries = {}
-for _, tk in ipairs(others) do
-entries[#entries + 1] = { position = tk.pos, value = 1, rank = F.rankOf(tk), token = tk.part, tk = tk }
-end
-local sorted = FHK.Logic.pickLoot(entries, hrp.Position, F.TOP_SPEED, F.lastOtherPart)
-bestB = sorted[1] and sorted[1].tk or nil
-F.lastOtherPart = bestB and bestB.part or nil
 end
 local t = best or bestB
 F.tok = t
@@ -4996,10 +4972,10 @@ end
 end
 if below then return nil end
 
-for _, key in ipairs({ "tunnel", "king", "crab" }) do
+for _, key in ipairs({ "tunnel", "king" }) do
 for _, b in ipairs(BOSS.LIST) do
 if b.key == key then
-local want = (key == "tunnel" and cfg.killTunnel) or (key == "king" and cfg.killKing) or (key == "crab" and cfg.killCrab)
+local want = (key == "tunnel" and cfg.killTunnel) or (key == "king" and cfg.killKing)
 if want then
 local m = BOSS.alive(b)
 if m and rootOf(m) and not monsterDead(m) and BOSS.mine(b, m) then return { m = m, kind = "boss", label = b.label } end
@@ -5111,7 +5087,7 @@ while on() and os.clock() < F.lootUntil and os.clock() < hardEnd do
 if interrupt() then return end
 local _, hrp = parts()
 if not hrp then return end
-setAct("Looting")
+setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
 local tried, got = sweep(center, 130, skipHT, interrupt, 60, dropsOnly, true, true)
 
 if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true
@@ -5132,36 +5108,6 @@ F.inLoot = false
 F.sprLooting = false
 end
 
--- after a boss kill: collect the reward tokens around it. With no reward at all, the phase ends after 5s; once a
--- reward has been collected, it ends 3s after the last one. Ability tokens stay blocked (F.postKill and the hold),
--- and nothing is written to the status line during it.
-function F.rewardPhase(center)
-F.postKill = true
-local t0 = os.clock()
-local got, lastGot = false, nil
-while on() and not interrupt() do
-local _, hrp = parts()
-if not hrp then break end
-local now = os.clock()
-if cfg.farmTokens then
-local tried = sweep(center, 130, false, interrupt, 60, true, true, true)
-if tried then
-got = true
-lastGot = os.clock()
-F.rewardHoldUntil = lastGot + 3
-end
-end
-if not got and now - t0 >= 5 then break end
-if got and os.clock() - lastGot >= 3 then break end
-if not got and cfg.farmTokens and flat(hrp.Position, center) > 40 then
-goTo(groundBelow(center + Vector3.new(0, 4, 0)), 12, interrupt, nil, "walk")
-else
-task.wait(0.1)
-end
-end
-F.postKill = false
-return got
-end
 F.LM = {
 lair = { "kingbeetleslairentrance", "kingbeetleslair" },
 tunnelEntrance = { "tunnelbearentrance" },
@@ -5367,17 +5313,8 @@ if not ok then error(a, 0) end
 return a, b
 end
 
-function F.vicAlive()
-local ms = workspace:FindFirstChild("Monsters")
-if not ms then return false end
-for _, m in ipairs(ms:GetChildren()) do
-if string.find(m.Name, "Vicious Bee", 1, true) and rootOf(m) and not monsterDead(m) then return true end
-end
-return false
-end
 function F.babyGrab(center, abort, plat)
 if not cfg.babyLove or hopping then return false end
-if F.vicAlive() then return false end
 if not center and not F.lock then return false end
 if F.tb and (F.tb.baby or (F.tb.stage or 0) >= 2) then return false end
 local _, hrp = parts()
@@ -5403,208 +5340,6 @@ F.babyOK = false
 if not ok then error(did, 0) end
 return did
 end
--- from BubbleHop (Logic.pickLoot), nearest-first with stickiness; used only for tokens ranked 21+
-FHK.Logic = { LOOT_CLUSTER = 4, LOOT_SWEEP = 0.1, LOOT_SWITCH = 1.3, LOOT_MODE = "nearest", LOOT_TOP_RANK = 20 }
-function FHK.Logic.pickLoot(tokens, origin, speed, keep)
-	local cell, grid = FHK.Logic.LOOT_CLUSTER, {}
-	local function cellKey(x, z)
-		return (x + 4096) * 8192 + (z + 4096)
-	end
-	for _, entry in ipairs(tokens) do
-		entry.cx, entry.cz = math.floor(entry.position.X / cell), math.floor(entry.position.Z / cell)
-		local key = cellKey(entry.cx, entry.cz)
-		local bucket = grid[key]
-		if not bucket then
-			bucket = {}
-			grid[key] = bucket
-		end
-		bucket[#bucket + 1] = entry
-	end
-	speed = math.max(speed or 0, 1)
-	for _, entry in ipairs(tokens) do
-		local x, z = entry.position.X, entry.position.Z
-		local total, count = 0, 0
-		for dx = -1, 1 do
-			for dz = -1, 1 do
-				for _, other in ipairs(grid[cellKey(entry.cx + dx, entry.cz + dz)] or {}) do
-					local ox, oz = other.position.X - x, other.position.Z - z
-					if ox * ox + oz * oz <= cell * cell then
-						total = total + other.value
-						count = count + 1
-					end
-				end
-			end
-		end
-		local fx, fz = x - origin.X, z - origin.Z
-		entry.distance = math.sqrt(fx * fx + fz * fz)
-		if FHK.Logic.LOOT_MODE == "nearest" then
-			entry.score = 1 / (entry.distance / speed + FHK.Logic.LOOT_SWEEP)
-		else
-			entry.score = total / (entry.distance / speed + count * FHK.Logic.LOOT_SWEEP)
-		end
-		entry.top = (entry.rank or math.huge) <= FHK.Logic.LOOT_TOP_RANK
-	end
-	table.sort(tokens, function(a, b)
-		if a.top ~= b.top then
-			return a.top
-		end
-		if a.top then
-			if a.rank ~= b.rank then
-				return a.rank < b.rank
-			end
-			return a.distance < b.distance
-		end
-		return a.score > b.score
-	end)
-	if keep ~= nil and tokens[1] and not tokens[1].top then
-		for index = 2, #tokens do
-			local entry = tokens[index]
-			if entry.token == keep then
-				if entry.score * FHK.Logic.LOOT_SWITCH >= tokens[1].score then
-					table.remove(tokens, index)
-					table.insert(tokens, 1, entry)
-				end
-				break
-			end
-		end
-	end
-	return tokens
-end
--- ===== honey conversion at your hive (copied from BubbleHop's App:Convert flow, adapted) =====
-FHK.conv = { pending = false, retry = nil, presses = 0, stop = nil, converting = false }
-FHK.CONVERT = { stall = 15, wait = 480, finish = 30 }
-function FHK.pollen()
-local core = lp:FindFirstChild("CoreStats")
-return core and core:FindFirstChild("Pollen"), core and core:FindFirstChild("Capacity")
-end
-function FHK.bagFull()
-local p, c = FHK.pollen()
-return p ~= nil and c ~= nil and c.Value > 0 and p.Value >= c.Value
-end
-function FHK.stopConversion()
-local C = FHK.conv
-local stop = C.stop
-C.stop, C.converting = nil, false
-if stop then pcall(stop) end
-end
-function FHK.startConvert(hiveRef, hive, phase, platform, pollen, cancelled)
-local C = FHK.conv
-if phase.Value ~= "Idle" then return true end
-local ok, button = pcall(function() return require(game:GetService("ReplicatedStorage").Activatables.Hives).ButtonEffect end)
-if cancelled() or phase.Value ~= "Idle" then return phase.Value ~= "Idle" end
-if not (ok and type(button) == "function") then return false end
-if not pcall(button, lp, platform) then return false end
-local deadline = os.clock() + 3
-while phase.Value == "Idle" and pollen.Value > 0 and not cancelled() and os.clock() < deadline do task.wait(0.1) end
-if phase.Value == "Idle" and pollen.Value > 0 then return false end
-C.stop = function()
-if hiveRef.Value == hive and phase.Value == "ProducingHoney" and pollen.Value > 0 then pcall(button, lp, platform) end
-end
-C.converting = true
-return true
-end
-function FHK.waitConvert(phase, pollen, cancelled)
-local started, lastProgress, remaining = os.clock(), os.clock(), pollen.Value
-while not cancelled() and pollen.Value > 0 and phase.Value ~= "Idle" do
-local now = os.clock()
-if pollen.Value < remaining then lastProgress, remaining = now, pollen.Value end
-if now - lastProgress >= FHK.CONVERT.stall or now - started >= FHK.CONVERT.wait then break end
-task.wait(0.25)
-end
-return true
-end
-function FHK.convertNow(cancelled)
-local C = FHK.conv
-local pollen, capacity = FHK.pollen()
-if not capacity or not pollen or capacity.Value <= 0 then return false end
-if pollen.Value <= 0 then C.pending, C.retry, C.presses = false, nil, 0 return false end
-if not C.pending and pollen.Value < capacity.Value then return false end
-C.pending = true
-if C.retry and os.clock() < C.retry then return false end
-local function postpone(reason)
-if not cancelled() then
-C.retry = os.clock() + 10
-setStatus("Honey conversion " .. reason .. ", retrying in 10s")
-end
-return false
-end
-local hiveRef, spawn = lp:FindFirstChild("Honeycomb"), lp:FindFirstChild("SpawnPos")
-local hive = hiveRef and hiveRef.Value
-local phase = hive and hive:FindFirstChild("Phase")
-local platform = hive and hive:FindFirstChild("Platform")
-platform = platform and platform.Value
-if not phase or not platform or not spawn or not spawn.Value then return postpone("could not find the claimed hive") end
-setStatus("Returning to hive")
-local spos = spawn.Value.Position
-pcall(goTo, spos, 3, cancelled, F.TOP_SPEED)
-local _, hrp = parts()
-if not hrp or Vector3.new(hrp.Position.X - spos.X, 0, hrp.Position.Z - spos.Z).Magnitude > 10 then return postpone("could not reach the hive") end
-if pollen.Value <= 0 then C.pending, C.retry, C.presses = false, nil, 0 return true end
-if not FHK.startConvert(hiveRef, hive, phase, platform, pollen, cancelled) then
-FHK.stopConversion()
-return postpone("did not start at the hive")
-end
-setStatus("Converting honey")
-local finished = FHK.waitConvert(phase, pollen, cancelled)
-FHK.stopConversion()
-if cancelled() or (not finished and pollen.Value > 0) then return false end
-if pollen.Value > 0 then return postpone("stopped with pollen still in the bag") end
-C.pending, C.retry, C.presses = false, nil, 0
-return true
-end
--- called once per farm loop pass: only when the toggle is on, you are farming, and nothing else needs you
-function FHK.tickConvert()
-if not (cfg.convertHoney and not cfg.roleAlt and cfg.enabled and cfg.farmOn) then return end
-if F.pause or F.dodging or F.lock or (F.lootBusyNow and F.lootBusyNow()) then return end
-if not (FHK.conv.pending or FHK.bagFull()) then return end
-pcall(FHK.convertNow, function() return shuttingDown or not cfg.enabled or not cfg.farmOn or cfg.roleAlt end)
-end
-
--- ===== alt settings from the main (same PC, through a file per alt) =====
-FHK.ALT_ITEMS = {
-{ key = "farmTokens", label = "Farm tokens" },
-{ key = "sproutSwing", label = "Sprout swing" },
-{ key = "hopSprouts", label = "Hop sprouts" },
-{ key = "hopVic", label = "Hop Vicious" },
-{ key = "hopWindy", label = "Hop Windy" },
-{ key = "hopMondo", label = "Hop Mondo" },
-{ key = "hopBosses", label = "Hop bosses" },
-{ key = "killKing", label = "Kill King Beetle" },
-{ key = "killTunnel", label = "Kill Tunnel Bear" },
-{ key = "killCrab", label = "Kill Coconut Crab" },
-{ key = "convertHoney", label = "Convert honey" },
-}
-FHK.ALT_KEYS = {}
-for _, it in ipairs(FHK.ALT_ITEMS) do FHK.ALT_KEYS[it.key] = true end
-function FHK.altPath(name) return FHK.FOLDER .. "/altset_" .. string.lower(name) .. ".json" end
-function FHK.pushAlt(name)
-if not FHK.canFile then return false end
-local low = string.lower(name)
-cfg.altSet = type(cfg.altSet) == "table" and cfg.altSet or {}
-local payload = { rev = os.time() * 1000 + math.random(0, 999), settings = cfg.altSet[low] or {} }
-local ok = pcall(writefile, FHK.altPath(name), game:GetService("HttpService"):JSONEncode(payload))
-pcall(saveCfg)
-return ok
-end
-function FHK.altApply()
-if not (cfg.roleAlt and FHK.canFile) then return end
-local path = FHK.altPath(lp.Name)
-if not isfile(path) then return end
-local ok, v = pcall(function() return game:GetService("HttpService"):JSONDecode(readfile(path)) end)
-if not ok or type(v) ~= "table" or v.rev == cfg.altSetRev then return end
-for k, val in pairs(type(v.settings) == "table" and v.settings or {}) do
-if FHK.ALT_KEYS[k] and type(val) == type(cfg[k]) then cfg[k] = val end
-end
-cfg.altSetRev = v.rev
-pcall(saveCfg)
-end
-task.spawn(function()
-while not shuttingDown do
-task.wait(3)
-pcall(FHK.altApply)
-end
-end)
-
 function F.sproutUp()
 local fn = genv.__FH_sproutPos
 if not (cfg.hopSprouts and fn) then return false end
@@ -5623,10 +5358,9 @@ if z then return F.inZone(z, p, p.Y, 6) end
 return p
 end
 F.KING_MIN, F.KING_WAIT, F.TUNNEL_MIN, F.TUNNEL_WAIT = 45, 52, 35, 45
-F.KING_RING = F.KING_MIN + 15 -- King Beetle: 15 studs further out than before
 -- min: closer than this, walk back out. wait: farther than this, stand still. between them: hold.
 -- mode "circle": walk around the boss on a ring at the min distance. mode "line": walk straight away from it.
-function F.kiteAway(m, label, want, waitAt, mode, noWait)
+function F.kiteAway(m, label, want, waitAt, mode)
 want = want or F.KITE_DIST
 waitAt = waitAt or (want + 10)
 local _, h, hum = parts()
@@ -5635,15 +5369,6 @@ if not h or not r then return end
 local c = r.Position
 local away = Vector3.new(h.Position.X - c.X, 0, h.Position.Z - c.Z)
 local dist = away.Magnitude
-if noWait then
--- walk a ring at the wanted distance and keep moving the whole time, never standing still for the boss to come
-local ang = dist > 0.1 and (math.atan2(away.Z, away.X) + 0.7) or 0.7
-local goal = F.fieldClamp(c, Vector3.new(c.X + math.cos(ang) * want, h.Position.Y, c.Z + math.sin(ang) * want))
-if hum then hum:MoveTo(goal) end
-setAct("Attacking " .. label, "circling the boss, staying " .. want .. " studs back")
-task.wait(0.2)
-return
-end
 if dist > waitAt then
 if hum then hum:MoveTo(h.Position) end
 setAct("Attacking " .. label, "waiting, it is " .. math.floor(dist) .. " studs away")
@@ -5665,152 +5390,13 @@ setAct("Attacking " .. label, "holding between " .. want .. " and " .. waitAt ..
 end
 task.wait(0.2)
 end
--- ===== Coconut Crab (ported from BubbleHop's walking method) =====
--- stay inside Coconut Field, keep clear of the crab and the lanes its coconuts fall in, pick up tokens while it fights
-function F.crabField()
-local fz = workspace:FindFirstChild("FlowerZones")
-local z = fz and fz:FindFirstChild("Coconut Field")
-if z and z:IsA("BasePart") then return z end
-return nil
-end
--- Oil during the crab fight (from BubbleHop): uses one Oil when the buff has run out and you own at least one
-function F.crabOil()
-if not cfg.crabOil then return false end
-if os.clock() < (F.oilNext or 0) then return false end
-F.oilNext = os.clock() + 1
-local okE, eggs = pcall(function() return require(ReplicatedStorage:WaitForChild("ClientStatCache", 2)):Get().Eggs end)
-if not okE or type(eggs) ~= "table" or (tonumber(eggs.Oil) or 0) < 1 then return false end
-local okB, started = pcall(function() return require(ReplicatedStorage.Gui.TileDisplay.BuffTile).GetBuffInfo("Oil") end)
-if not okB then return false end
-if type(started) == "number" and 600 - (os.time() - started) > 0 then return false end
-local ev = ReplicatedStorage:FindFirstChild("Events")
-local cmd = ev and ev:FindFirstChild("PlayerActivesCommand")
-if not cmd then return false end
-F.oilNext = os.clock() + 10
-setAct("Attacking Coconut Crab", "using Oil")
-pcall(function() cmd:FireServer({ Name = "Oil" }) end)
-return true
-end
-function F.crabBegin()
-local st = { disks = {}, coconuts = 0, field = F.crabField() }
-local particles = workspace:FindFirstChild("Particles")
-if particles then
-st.conn = particles.ChildAdded:Connect(function(child)
-if child.Name == "WarningDisk" and child:IsA("BasePart") and child.Size.X > 38 then
-st.disks[child] = true
-st.coconuts = st.coconuts + 1
-end
-end)
-end
-return st
-end
-function F.crabEnd(st)
-if st and st.conn then pcall(function() st.conn:Disconnect() end) st.conn = nil end
-end
-function F.crabAvoid(st, center)
-local avoid = { { p = center, r = 50 } }
-for step = 1, 5 do
-avoid[#avoid + 1] = { p = center + Vector3.new(30 * step, 0, 0), r = 30 }
-avoid[#avoid + 1] = { p = center - Vector3.new(30 * step, 0, 0), r = 30 }
-end
-if st.coconuts == 0 or st.coconuts >= 8 then
-st.coconuts = 0
-for step = 1, 4 do
-avoid[#avoid + 1] = { p = center + Vector3.new(0, 0, 40 * step), r = 40 }
-avoid[#avoid + 1] = { p = center - Vector3.new(0, 0, 40 * step), r = 40 }
-end
-end
-for disk in pairs(st.disks) do
-if disk.Parent then
-avoid[#avoid + 1] = { p = disk.Position, r = disk.Size.X / 2 + 3 }
-else
-st.disks[disk] = nil
-end
-end
-return avoid
-end
-function F.crabHit(avoid, pos, extra)
-for _, a in ipairs(avoid) do
-if flat(pos, a.p) < a.r + (extra or 0) then return true end
-end
-return false
-end
--- one step of the fight: returns true when it did something
-function F.crabStep(m, st)
-local _, hrp, hum = parts()
-local r = rootOf(m)
-if not (hrp and r) then return false end
-local field = st.field
-if not (field and field.Parent) then
-F.kiteAway(m, "Coconut Crab", F.KING_MIN, F.KING_WAIT, "circle")
-return true
-end
-local center = r.Position
-local avoid = F.crabAvoid(st, center)
-local here = hrp.Position
-if zoneAt(here) ~= field then
-setAct("Attacking Coconut Crab", "walking back into Coconut Field")
-goTo(F.inZone(field, here, here.Y, 10), 4, function() return monsterDead(m) end)
-return true
-end
-if F.crabHit(avoid, here, 0) then
-local best, bd
-local hx, hz = math.max(field.Size.X / 2 - 8, 1), math.max(field.Size.Z / 2 - 8, 1)
-for i = 0, 10 do
-for j = 0, 10 do
-local w = field.CFrame:PointToWorldSpace(Vector3.new(-hx + hx * 2 * i / 10, field.Size.Y / 2 + 3, -hz + hz * 2 * j / 10))
-if not F.crabHit(avoid, w, 4) then
-local d = flat(w, here)
-if not bd or d < bd then best, bd = w, d end
-end
-end
-end
-if not best then
-local far = -1
-for i = 0, 10 do
-for j = 0, 10 do
-local w = field.CFrame:PointToWorldSpace(Vector3.new(-hx + hx * 2 * i / 10, field.Size.Y / 2 + 3, -hz + hz * 2 * j / 10))
-local d = flat(w, center)
-if d > far then best, far = w, d end
-end
-end
-end
-setAct("Attacking Coconut Crab", "moving out of the crab's reach")
-if hum and best then hum:MoveTo(Vector3.new(best.X, here.Y, best.Z)) end
-task.wait(0.15)
-return true
-end
-if cfg.farmTokens and cfg.crabTokens ~= false then
-local bestT, bdT
-for _, tk in ipairs(tokensNear(field.Position, math.max(field.Size.X, field.Size.Z) / 2 + 10, true, 50)) do
-if zoneAt(tk.pos) == field and not F.crabHit(avoid, tk.pos, 3) then
-local d = (tk.pos - here).Magnitude
-if not bestT or d < bdT then bestT, bdT = tk, d end
-end
-end
-if bestT then
-setAct("Attacking Coconut Crab", "picking up tokens in Coconut Field")
-collect(bestT, function()
-if monsterDead(m) then return true end
-local _, h2 = parts()
-local r2 = rootOf(m)
-return h2 ~= nil and r2 ~= nil and F.crabHit(F.crabAvoid(st, r2.Position), h2.Position, 0)
-end)
-return true
-end
-end
-setAct("Attacking Coconut Crab", "holding a safe spot in Coconut Field")
-if hum then hum:MoveTo(here) end
-return false
-end
-
 local function kingKite(m)
 while on() and not monsterDead(m) do
 if os.clock() - (F.preAt or 0) > 0.5 then
 F.preAt = os.clock()
 if F.sproutUp() then break end
 end
-F.kiteAway(m, "King Beetle", F.KING_RING, nil, "circle", true)
+F.kiteAway(m, "King Beetle", F.KING_MIN, F.KING_WAIT, "circle")
 end
 end
 
@@ -5917,14 +5503,12 @@ end
 local function combat(t)
 local m = t.m
 local isTunnel = t.label == "Tunnel Bear"
-local crabAny = t.label == "Coconut Crab"
-local isCrab = crabAny
 
 local isVic, isWindy = t.kind == "vic", t.kind == "windy"
 local giftedVic = isVic and string.find(m.Name, "Gifted", 1, true) ~= nil
 local windyHigh = isWindy and (FHK.levelInfo(m)) >= 7
 local noAbility = isVic or isWindy or isTunnel
-local dmgAllowed = not isTunnel and not isVic and not isWindy and not isCrab
+local dmgAllowed = not isTunnel and not isVic and not isWindy
 local root = rootOf(m)
 if not root then F.lock = nil return end
 F.lock = t
@@ -5938,7 +5522,7 @@ setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
 
 
 local ground = groundBelow(root.Position)
-local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel or crabAny) and "tween" or nil
+local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
 local _, hrpT = parts()
 local isKing = t.label == "King Beetle"
@@ -5947,7 +5531,7 @@ kingKite(m)
 if not monsterDead(m) then F.lock = nil return end
 end
 
-if not isTunnel and not isKing and not isCrab then
+if not isTunnel and not isKing then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
@@ -5961,11 +5545,10 @@ while on() and not monsterDead(m) and os.clock() - tw < 3 do
 setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
-elseif not isKing and not isCrab then
+elseif not isKing then
 plat = makePlatform(m, 0, false)
 end
-local crabSt = isCrab and F.crabBegin() or nil
-if not plat and not isTunnel and not isCrab then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
+if not plat and not isTunnel then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
@@ -5982,13 +5565,11 @@ if isTunnel and r then
 F.tunnelKite(m)
 did = true
 end
-if crabAny then F.crabOil() end
-if isCrab and r and crabSt and F.crabStep(m, crabSt) then did = true end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
 lastHpAt = os.clock()
 hp = monsterHP(m)
-if hp and not crabAny and os.clock() - lastHpShow > 1 then
+if hp and os.clock() - lastHpShow > 1 then
 lastHpShow = os.clock()
 setAct("Attacking " .. t.label, FHK.nearestField(r.Position) .. " | HP " .. tostring(math.floor(hp)))
 end
@@ -5998,7 +5579,7 @@ lastFracAt = os.clock()
 local fr = monsterHPFrac(m)
 if fr then lastFrac = fr end
 end
-if not isTunnel and not isCrab and not isVic and r and not monsterDead(m) and F.babyGrab(r.Position, function() return monsterDead(m) end, plat) then did = true end
+if not isTunnel and r and not monsterDead(m) and F.babyGrab(r.Position, function() return monsterDead(m) end, plat) then did = true end
 if cfg.damageTokens and r and dmgAllowed then
 local best, bd = nil, 1e9
 for _, tk in ipairs(tokensNear(r.Position, 45, true, 50)) do
@@ -6016,7 +5597,7 @@ F.excursion = false
 end
 end
 
-if cfg.farmTokens and r and not isTunnel and not isCrab then
+if cfg.farmTokens and r and not isTunnel then
 local best, bd = nil, 1e9
 
 
@@ -6037,13 +5618,12 @@ collect(best, function() return monsterDead(m) end)
 F.excursion = false
 end
 end
-if not plat and not isTunnel and not isCrab and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
+if not plat and not isTunnel and r and (flat(hrp.Position, r.Position) > 25 or (travel and math.abs(hrp.Position.Y - r.Position.Y) > 30)) then
 goTo(groundBelow(r.Position), 10, function() return monsterDead(m) end, nil, travel)
 did = true
 end
 if not did then task.wait(0.15) end
 end
-F.crabEnd(crabSt)
 local _, hrpNow = parts()
 if isTunnel and not monsterDead(m) and not hrpNow then F.tunnelDeathAt = os.clock() F.tb, F.tunnelStart = nil, nil end
 if isTunnel and on() then F.tunnelMove(F.TB_SPOT) end
@@ -6058,12 +5638,13 @@ return
 end
 
 local hh = m:FindFirstChildOfClass("Humanoid")
-local wasKilled = isTunnel or isKing or crabAny or lastFrac == nil or lastFrac <= 0.2 or (hh ~= nil and hh.Health <= 0)
+local wasKilled = lastFrac == nil or lastFrac <= 0.2 or (hh ~= nil and hh.Health <= 0)
 if monsterDead(m) and on() and not wasKilled then
 F.killed[m] = true
 setAct("Boss despawned", t.label)
 elseif monsterDead(m) and on() then
 F.killed[m] = true
+F.lockAbility(lootWaitFor(t.kind))
 if os.clock() - started > 2 then
 cfg.session.kills = (cfg.session.kills or 0) + 1
 cfg.stats.kills = (cfg.stats.kills or 0) + 1
@@ -6076,17 +5657,11 @@ end
 saveCfg()
 if F.popup and cfg.popups then pcall(F.popup, t.label .. " killed") end
 end
-local lootAt = groundBelow(lastPos)
-if crabAny then
-local cf = F.crabField()
-if cf then lootAt = Vector3.new(cf.Position.X, cf.Position.Y + cf.Size.Y / 2 + 3, cf.Position.Z) end
-end
-local _, hs, hms = parts()
-if hs and hms then hms:MoveTo(hs.Position) end
-F.fastRewards = isTunnel or crabAny
-local gotReward = F.rewardPhase(lootAt)
+if cfg.farmTokens then
+F.fastRewards = isTunnel
+lootAround(groundBelow(lastPos), isTunnel and math.max(lootWaitFor(t.kind), 25) or lootWaitFor(t.kind), false, true)
 F.fastRewards = false
-if not gotReward and on() and not F.pullHop then hop() end
+end
 end
 end
 
@@ -6742,51 +6317,6 @@ return true
 end
 
 
-function F.crabPhase()
-if not cfg.killCrab then return false end
-local b
-for _, x in ipairs(BOSS.LIST) do if x.key == "crab" then b = x end end
-if not b or BOSS.alive(b) then F.crabStart, F.cb = nil, nil F.attempt.crab = os.clock() return false end
-if F.crabQuiet and os.clock() < F.crabQuiet then return false end
-local _, state = BOSS.timer(b)
-if state == "cooldown" then F.crabStart, F.cb = nil, nil return false end
-local _, hrp = parts()
-if not hrp then return false end
-local field = F.crabField()
-local sp = BOSS.spawner(b)
-local epos = (field and field.Position) or (sp and F.pivotOf(sp))
-if not epos then F.crabNote = "no Coconut Field or Coconut Crab spawner in this server" return false end
-F.mode = "Bosses"
-F.crabStart = F.crabStart or os.clock()
-local gw = tonumber(cfg.gatherWait) or 8
-if os.clock() - F.crabStart > 100 + gw then
-F.crabStart, F.crabQuiet, F.cb = nil, os.clock() + 120, nil
-F.attempt.crab = os.clock()
-return false
-end
-BOSS.arm(b)
-local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
-local cb = F.cb
-if not cb then cb = { at = os.clock(), babyTries = 0 } F.cb = cb end
--- then Coconut Field: let the bees gather and wait for the crab to spawn
-local top = field and Vector3.new(epos.X, epos.Y + field.Size.Y / 2 + 3, epos.Z) or epos
-if (field and zoneAt(hrp.Position) ~= field) or (not field and flat(hrp.Position, epos) > 20) then
-setAct("Coconut Crab", "going to Coconut Field")
-goTo(top, 6, appeared)
-return true
-end
-cb.gat = cb.gat or os.clock()
-local left = gw - (os.clock() - cb.gat)
-if left > 0 and not F.beesReady() then
-setAct("Coconut Crab", string.format("bees gathering in Coconut Field (%ds)", math.ceil(left)))
-task.wait(0.15)
-return true
-end
-setAct("Coconut Crab", "in Coconut Field, waiting for it to spawn")
-task.wait(0.3)
-return true
-end
-
 function F.kingPhase()
 if not cfg.killKing then return false end
 local b
@@ -6881,8 +6411,7 @@ end
 end
 best = best or bestB
 if not best then break end
-local nameB = tostring(best.rare or (F.otherItemOf(best.part) and F.otherItemOf(best.part)[1]) or "item")
-if F.rankOf(best) <= 20 then setAct("Rare drop", nameB) else setAct("Collecting", nameB) end
+setAct("Rare drop", tostring(best.rare or "item"))
 local abR = interrupt
 if best == bestB then abR = function() return interrupt() or F.hasTopRare() end end
 collect(best, abR)
@@ -7048,67 +6577,162 @@ F.sprDoneSet = {}
 return true
 end
 
+-- per-tool swing memory, kept in a file so it survives server hops:
+-- good = the method that last worked for the tool, bad = methods that missed too often and never worked
+local SWING_FILE = FHK.FOLDER .. "/swing_" .. lp.UserId .. ".json"
+local swingDB = {}
 do
--- Auto swing, BubbleHop method: the game's own collector routine (LocalCollect.Run) handles its cooldown, the swing
--- animation and the ToolCollect call. Only if that can't be loaded or errors does it fall back to the held tool's
--- Activate, then its ClickEvent remote. Checked every 0.05 s (BubbleHop's clickrate), only while farming a sprout.
-local swingWarned = {}
-local function swingWarn(key, msg)
-if swingWarned[key] then return end
-swingWarned[key] = true
-warn("[FrostHop swing] " .. msg)
+local okR, raw = pcall(function() if FHK.canFile and isfile(SWING_FILE) then return readfile(SWING_FILE) end return nil end)
+if okR and type(raw) == "string" and raw ~= "" then
+local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
+if okD and type(data) == "table" then
+for name, rec in pairs(data) do
+if type(name) == "string" and type(rec) == "table" then
+swingDB[name] = { good = type(rec.good) == "string" and rec.good or nil, bad = type(rec.bad) == "table" and rec.bad or {} }
 end
-local collectRun, collectRetryAt = nil, 0
-local function getCollectRun()
-if collectRun or os.clock() < collectRetryAt then return collectRun end
-collectRetryAt = os.clock() + 30
-local ok, fn = pcall(function()
-return require(game:GetService("ReplicatedStorage").Collectors.LocalCollect).Run
+end
+end
+end
+end
+local swingDirty, swingSaveAt = false, 0
+local function getRec(name)
+local rec = swingDB[name]
+if not rec then
+rec = { bad = {} }
+swingDB[name] = rec
+end
+rec.bad = rec.bad or {}
+rec.miss = rec.miss or {}
+return rec
+end
+local function saveSwing()
+if not FHK.canFile then return end
+local out = {}
+for name, rec in pairs(swingDB) do
+if rec.good or next(rec.bad) then out[name] = { good = rec.good, bad = rec.bad } end
+end
+pcall(writefile, SWING_FILE, HttpService:JSONEncode(out))
+swingDirty, swingSaveAt = false, os.clock()
+end
+genv.__FH_saveSwing = saveSwing -- lets shutdown (outside this block) save the swing memory
+-- saves at most every 2 s, and only when something changed
+task.spawn(function()
+while not shuttingDown do
+task.wait(2)
+if swingDirty and os.clock() - swingSaveAt >= 2 then saveSwing() end
+end
 end)
-collectRun = ok and type(fn) == "function" and fn or nil
-return collectRun
+-- AUTO SWING. Three ways to swing, tried one at a time. A way is working when the swing animation
+-- restarts after it fires. After MISSES_TO_ROTATE misses in a row it moves on to the next way.
+-- The way that worked last is remembered per tool (swing file) and used first next time.
+local function swingEv(name)
+local e = game:GetService("ReplicatedStorage"):FindFirstChild("Events")
+return e and e:FindFirstChild(name)
 end
-local function swingOnce(hum, c)
-local run = getCollectRun()
-if run and pcall(run) then return "collector" end
-local tool = c:FindFirstChildOfClass("Tool")
-if not tool then
-local bp = lp:FindFirstChild("Backpack")
-tool = bp and bp:FindFirstChildOfClass("Tool")
-if tool and hum then hum:EquipTool(tool) end
+local SWING_METHODS = {
+{ key = "activate", fire = function(t) t:Activate() end },
+{ key = "collect", fire = function() local r = swingEv("ToolCollect") if r then r:FireServer() end end },
+{ key = "click", fire = function(t) local c = t:FindFirstChild("ClickEvent", true) if c and c:IsA("RemoteEvent") then c:FireServer() end end },
+}
+local FIRE_GAP, JUDGE_AFTER, MISSES_TO_ROTATE = 0.45, 0.25, 2
+local swSt = { m = 1, tool = nil, pending = false, judgeAt = 0, lastFire = 0, misses = 0, snap = nil }
+local function swSnapshot(hum)
+local snap = {}
+if hum then for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do snap[tr] = tr.TimePosition end end
+return snap
 end
-if not tool then return nil end
-if pcall(tool.Activate, tool) then return "tool" end
-local click = tool:FindFirstChild("ClickEvent", true)
-if click and click:IsA("RemoteEvent") and pcall(click.FireServer, click) then return "click" end
-return nil
+-- true when a non-looping animation restarted since the snapshot (looping idles are ignored)
+local function swRestarted(hum, snap)
+if not hum then return false end
+for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do
+if not tr.Looped then
+local was = snap[tr]
+if (was == nil and tr.TimePosition < 0.25) or (was ~= nil and tr.TimePosition < was) then return true end
+end
+end
+return false
+end
+local function swUseTool(name)
+local rec = getRec(name)
+if swSt.tool ~= name then
+swSt.tool = name
+swSt.m, swSt.misses, swSt.pending = 1, 0, false
+for i, mm in ipairs(SWING_METHODS) do if mm.key == rec.good then swSt.m = i end end
+end
+return rec
+end
+local lastEquipTry = 0
+local EQUIP_EVERY = 0.5
+local function swingTick(tool, hum)
+local now = os.clock()
+local rec = swUseTool(tool.Name)
+local m = SWING_METHODS[swSt.m]
+if swSt.pending then
+if now < swSt.judgeAt then return end
+swSt.pending = false
+if swRestarted(hum, swSt.snap) then
+swSt.misses = 0
+if rec.good ~= m.key then rec.good = m.key swingDirty = true end
+F.dbg.swing = "swing ok: " .. m.key
+else
+swSt.misses = swSt.misses + 1
+if swSt.misses >= MISSES_TO_ROTATE then
+swSt.misses = 0
+if rec.good == m.key then rec.good = nil swingDirty = true end
+swSt.m = swSt.m % #SWING_METHODS + 1
+F.dbg.swing = "no swing, trying " .. SWING_METHODS[swSt.m].key
+end
+end
+end
+if now - swSt.lastFire < FIRE_GAP then return end
+swSt.lastFire = now
+swSt.snap = swSnapshot(hum)
+local okF, err = pcall(SWING_METHODS[swSt.m].fire, tool)
+if not okF then F.dbg.swing = "error: " .. tostring(err) end
+swSt.pending, swSt.judgeAt = true, now + JUDGE_AFTER
 end
 task.spawn(function()
 while not shuttingDown do
-task.wait(0.05)
 if not (on() and cfg.sproutSwing and cfg.hopSprouts) then
 F.dbg.swing = "off (sproutSwing/hopSprouts/farm off)"
+swSt.pending = false
+task.wait(0.5)
 else
 local ok, err = pcall(function()
+local c, hrp, hum = parts()
+if not (c and hrp and hum) then return end
 local fn = genv.__FH_sproutPos
 local pos = fn and fn()
-local c, hrp, hum = parts()
-if not c then return end
-if not pos then swingWarn("nopos", "no sprout position found yet") return end
+if not pos then F.dbg.swing = "no sprout found" return end
 if flat(hrp.Position, pos) > 60 then F.dbg.swing = "sprout more than 60 studs away" return end
-local how = swingOnce(hum, c)
-if how then
-F.dbg.swing = "swinging via " .. how
-else
-swingWarn("noswing", "collector, tool and ClickEvent all failed")
-F.dbg.swing = "no swing method available"
+local tool = c:FindFirstChildOfClass("Tool")
+if not tool then
+local now = os.clock()
+if now - lastEquipTry >= EQUIP_EVERY then
+lastEquipTry = now
+local bp = lp:FindFirstChild("Backpack")
+local pick
+if bp then
+for _, t in ipairs(bp:GetChildren()) do
+if t:IsA("Tool") then
+if t:FindFirstChild("ClickEvent", true) then pick = t break end
+pick = pick or t
+end
+end
+end
+if pick then hum:EquipTool(pick) F.dbg.swing = "equipped " .. pick.Name
+else F.dbg.swing = "no tool in backpack" end
+end
+return
+end
+swingTick(tool, hum)
+end)
+if not ok then F.dbg.swing = "error: " .. tostring(err) end
+task.wait(0.1)
+end
 end
 end)
-if not ok then swingWarn(tostring(err), "error: " .. tostring(err)) end
-end
-end
-end)
-end
+
 F.dodging = false
 F.dodgeIgnore = setmetatable({}, { __mode = "k" })
 F.DODGE_SKIP = { "stump", "snail", "vicious", "windy", "mondo", "tunnel bear", "king beetle" }
@@ -7232,7 +6856,6 @@ if sproutPhase() then return end
 local t = findTargetCached()
 if t and not (F.tunnelDeathAt and t.label == "Tunnel Bear") then combat(t) return end
 if F.kingStart and F.kingPhase() then return end
-if F.crabStart and F.crabPhase() then return end
 if F.sproutFirst() then return end
 if F.rarePhase() then return end
 if F.othersPhase() then return end
@@ -7240,7 +6863,6 @@ do
 local ph = {
 { "tunnel", tunnelPhase, F.tunnelStart, 1 },
 { "king", F.kingPhase, F.kingStart, 2 },
-{ "crab", F.crabPhase, F.crabStart, 3 },
 }
 table.sort(ph, function(a, b2)
 local ai, bi = a[3] ~= nil, b2[3] ~= nil
@@ -7263,7 +6885,6 @@ end
 task.spawn(function()
 while not shuttingDown do
 task.wait()
-FHK.tickConvert()
 if on() and parts() and not F.pause and not F.dodging then
 F.stepping = true
 local ok, err = pcall(step)
@@ -7315,17 +6936,7 @@ t:Play()
 return t
 end
 function U.hoverFx(b, base, st)
-local key
-if typeof(base) == "Color3" then
-for _, k in ipairs({ "btn", "card", "sel", "status", "pill", "acc", "deep", "bg", "side", "line" }) do
-if C[k] == base then key = k break end
-end
-end
-local function cur()
-if type(base) == "function" then return base() end
-if key then return C[key] end
-return base
-end
+local function cur() return type(base) == "function" and base() or base end
 b.MouseEnter:Connect(function()
 local c = cur()
 local target = (c.R + c.G + c.B > 1.5) and C.text or C.acc
@@ -7401,37 +7012,6 @@ if m > 0 then return string.format("%dm %ds", m, s) end
 return s .. "s"
 end
 local live = {}
--- theme-coloured sparkle (rays in the text colour, core in the accent), used by click bursts and the collapse effect
-function U.buildSpark(root, S, lite, z)
-z = z or 1
-local parts = {}
-local c = S / 2
-local function part(w, h, rot, color, tr, zi)
-local f = Instance.new("Frame")
-f.AnchorPoint = Vector2.new(0.5, 0.5)
-f.Position = UDim2.fromOffset(c, c)
-f.Size = UDim2.fromOffset(w, h)
-f.Rotation = rot
-f.BackgroundColor3 = color
-f.BackgroundTransparency = tr
-f.BorderSizePixel = 0
-f.ZIndex = zi
-local u = Instance.new("UICorner")
-u.CornerRadius = UDim.new(1, 0)
-u.Parent = f
-f.Parent = root
-parts[#parts + 1] = f
-return f
-end
-local ray = math.max(1.2, S * 0.12)
-part(S * 0.9, ray, 0, C.text, 0, z)
-part(S * 0.9, ray, 90, C.text, 0, z)
-part(S * 0.6, math.max(1, S * 0.08), 45, C.acc, 0.1, z)
-part(S * 0.6, math.max(1, S * 0.08), -45, C.acc, 0.1, z)
-part(S * 0.3, S * 0.3, 0, C.acc, 0, z + 1)
-part(S * 0.12, S * 0.12, 0, C.text, 0, z + 2)
-return parts
-end
 function U.buildCrystal(root, S, lite, z)
 z = z or 1
 local parts = {}
@@ -7487,14 +7067,6 @@ else
 U.round(box, r)
 U.stroke(box, C.acc, 1, 0.45)
 U.glow(box, r, 5, 0.87)
-end
-if not LEAN then
-local sh = new("Frame", { Name = "FHLogoSheen", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = box.ZIndex + 1, ClipsDescendants = true }, box)
-U.round(sh, circle and UDim.new(0.5, 0) or r)
-local sg = new("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({
-NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 1), NumberSequenceKeypoint.new(0.5, 0.8), NumberSequenceKeypoint.new(0.6, 1), NumberSequenceKeypoint.new(1, 1),
-}) }, sh)
-TweenService:Create(sg, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, -1, false), { Offset = Vector2.new(1, 0) }):Play()
 end
 local inner = math.floor(size * 0.72)
 local crystalRoot = new("Frame", {
@@ -7552,7 +7124,7 @@ BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = 
 U.round(main, 20)
 local mainStroke = U.stroke(main, C.line, 1, 0)
 local uiScale = new("UIScale", {}, main)
-if not LEAN then
+do
 local shimmer = new("UIGradient", {
 Color = ColorSequence.new({
 ColorSequenceKeypoint.new(0, C.line),
@@ -7567,7 +7139,7 @@ end
 local snow = new("Frame", {
 Name = "Snow", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 0,
 }, main)
-if cfg.bgSnow and not LEAN then
+if cfg.bgSnow then
 for _ = 1, 9 do
 local sz = math.random(2, 4)
 local x = math.random(5, 95) / 100
@@ -7625,7 +7197,7 @@ if activeParticles >= MAX_PARTICLES or not fx.Parent then return end
 activeParticles = activeParticles + 1
 local size = math.random(9, 15)
 local root = newParticleRoot(size)
-local parts = U.buildSpark(root, size, true, 1)
+local parts = U.buildCrystal(root, size, true, 1)
 local rot0 = math.random(0, 359)
 root.Position = UDim2.fromOffset(px, py)
 root.Rotation = rot0
@@ -7677,7 +7249,6 @@ BorderSizePixel = 0, Text = "", AutoButtonColor = false, Visible = false, ZIndex
 }, gui)
 U.round(square, 27)
 U.stroke(square, C.acc, 1, 0.55)
-FHK.sqFrame = square
 U.makeLogoBox(square, 38, { Position = UDim2.fromOffset(8, 8), ZIndex = 3 }, nil, true)
 local sqTitle = U.lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2.new(1, -200, 0, 20), Text = "", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqSub = U.lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
@@ -7705,7 +7276,7 @@ sub = statusText
 end
 do
 local short = tostring(sub)
-short = short:gsub("Attacking ", "Hit "):gsub("Tunnel Bear", "Tunnel"):gsub("King Beetle", "King"):gsub("Coconut Crab", "Crab"):gsub("Mondo Chick", "Mondo")
+short = short:gsub("Attacking ", "Hit "):gsub("Tunnel Bear", "Tunnel"):gsub("King Beetle", "King"):gsub("Mondo Chick", "Mondo")
 short = short:gsub("waiting for it to appear", "waiting for it")
 sqSub.Text = short
 end
@@ -7813,7 +7384,7 @@ root.BackgroundTransparency = 1
 root.BorderSizePixel = 0
 root.AnchorPoint = Vector2.new(0.5, 0.5)
 root.Size = UDim2.fromOffset(size, size)
-local parts = U.buildSpark(root, size, true, 1)
+local parts = U.buildCrystal(root, size, true, 1)
 root.Position = UDim2.fromOffset(wx + math.random() * ww, wy + math.random() * wh)
 root.Rotation = math.random(0, 359)
 root.Parent = layer
@@ -7862,12 +7433,12 @@ end
 end
 local sidebar = new("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, main)
 U.round(sidebar, 20)
-new("Frame", { Name = "FHInnerFill", Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
-new("Frame", { Name = "FHEdge", Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
-U.makeLogoBox(sidebar, 40, { Name = "FHSideLogo", Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
+new("Frame", { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0 }, sidebar)
+new("Frame", { Position = UDim2.new(1, -1, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0 }, sidebar)
+U.makeLogoBox(sidebar, 40, { Position = UDim2.new(0, 12, 0, 13), ZIndex = 3 })
 local displayName = (lp.DisplayName and lp.DisplayName ~= "") and lp.DisplayName or lp.Name
-U.lbl(sidebar, { Name = "FHSideName", TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = FHK.UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
-U.lbl(sidebar, { Name = "FHSideUser", Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+U.lbl(sidebar, { Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), Text = FHK.UI_NAME, Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3 })
+U.lbl(sidebar, { Position = UDim2.new(0, 60, 0, 33), Size = UDim2.new(1, -66, 0, 18), Text = displayName, TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sideList = new("ScrollingFrame", {
 Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72), BackgroundTransparency = 1, BorderSizePixel = 0,
 ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
@@ -7881,18 +7452,15 @@ Size = UDim2.new(1, 0, 0, 24), Text = text, Font = Enum.Font.GothamBold, TextSiz
 TextColor3 = C.faint, LayoutOrder = U.nextOrder(sideList), TextYAlignment = Enum.TextYAlignment.Bottom, ZIndex = 3,
 })
 U.pad(l, 0, 0, 3, 6)
-FHK.sectionLbls = FHK.sectionLbls or {}
-FHK.sectionLbls[#FHK.sectionLbls + 1] = l
 end
 local header = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, 0), Size = UDim2.new(1, -SIDE, 0, HEAD), BackgroundTransparency = 1,
 }, main)
-local pageTitle = U.lbl(header, { Name = "FHPageTitle", Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "Main", Font = Enum.Font.GothamBold, TextSize = 21 })
-local pageSub = U.lbl(header, { Name = "FHPageSub", Position = UDim2.new(0, 18, 0, 38), Size = UDim2.new(1, -170, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
+local pageTitle = U.lbl(header, { Position = UDim2.new(0, 18, 0, 12), Size = UDim2.new(1, -190, 0, 26), Text = "Main", Font = Enum.Font.GothamBold, TextSize = 21 })
+local pageSub = U.lbl(header, { Position = UDim2.new(0, 18, 0, 38), Size = UDim2.new(1, -170, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 local body = new("Frame", {
 Position = UDim2.new(0, SIDE, 0, HEAD), Size = UDim2.new(1, -SIDE, 1, -HEAD), BackgroundTransparency = 1, ClipsDescendants = true,
 }, main)
-FHK.ui = { main = main, sidebar = sidebar, sideList = sideList, header = header, body = body, SIDE = SIDE, HEAD = HEAD }
 do
 local function headerButton(text, size, x, fontSize)
 local b = new("TextButton", {
@@ -7904,24 +7472,16 @@ b.MouseLeave:Connect(function() U.tween(b, { TextColor3 = C.dim }) end)
 return b
 end
 local btnClose = headerButton("x", 26, -10, 20)
-btnClose.Name = "FHClose"
 local btnDrag = headerButton("-", 26, -40, 22)
-btnDrag.Name = "FHDrag"
 local pill = new("Frame", {
-Name = "FHPill", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -72, 0, 32), Size = UDim2.new(0, 64, 0, 24),
+AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -72, 0, 32), Size = UDim2.new(0, 64, 0, 24),
 BackgroundColor3 = C.pill, BorderSizePixel = 0,
 }, header)
 U.round(pill, 12)
 U.stroke(pill, C.line, 1, 0.3)
-do
-local psheen = new("UIGradient", { Name = "FHPillSheen", Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({
-NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(0.6, 1), NumberSequenceKeypoint.new(1, 1),
-}) }, pill)
-TweenService:Create(psheen, TweenInfo.new(2.2, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, -1, false), { Offset = Vector2.new(1, 0) }):Play()
-end
 U.lbl(pill, { Size = UDim2.new(1, 0, 1, 0), Text = FHK.VERSION, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local dotsHandle = U.lbl(main, {
-Name = "FHDots", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
+AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, SIDE / 2, 1, -1), Size = UDim2.new(0, 60, 0, 14),
 Text = ". . .", TextSize = 10, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Center, Active = true,
 })
 local function savePos()
@@ -7931,25 +7491,14 @@ saveCfg()
 end
 local function winScale() return uiScale.Scale end
 makeDraggable(header, main, W, H, winScale, nil, savePos)
-makeDraggable(btnDrag, main, W, H, winScale, function() setCollapsed(true, true) end, savePos)
+makeDraggable(btnDrag, main, W, H, winScale, nil, savePos)
 makeDraggable(dotsHandle, main, W, H, winScale, nil, savePos)
 makeDraggable(square, square, 360, 54, function() return 1 end, function() setCollapsed(false, true) end, function()
 cfg.sq.x = square.Position.X.Offset
 cfg.sq.y = square.Position.Y.Offset
 saveCfg()
 end)
-btnClose.MouseButton1Click:Connect(function()
-cfg.enabled, cfg.farmOn = false, false
-pcall(saveCfg)
-shuttingDown = true
-pcall(function() local Fx = RLY.F if Fx and Fx.ncConn then Fx.ncConn:Disconnect() Fx.ncConn = nil end end)
-pcall(function() local Fx = RLY.F if Fx and Fx.platform then Fx.platform:Destroy() Fx.platform = nil end end)
-pcall(function()
-local c = lp.Character
-if c then for _, d in ipairs(c:GetDescendants()) do if d:IsA("BasePart") then d.CanCollide = true end end end
-end)
-pcall(function() gui:Destroy() end)
-end)
+btnClose.MouseButton1Click:Connect(function() setCollapsed(true, true) end)
 
 end
 local pages, wraps, tabs = {}, {}, {}
@@ -7973,9 +7522,6 @@ Bosses = { { "l", 4, 18, 4, 8 }, { "l", 4, 8, 9, 13 }, { "l", 9, 13, 12, 6 }, { 
 Planters = { { "l", 6, 12, 18, 12 }, { "l", 6, 12, 8, 20 }, { "l", 18, 12, 16, 20 }, { "l", 8, 20, 16, 20 },
 { "l", 12, 12, 12, 7 }, { "c", 12, 5, 2.6 } },
 }
-ICON_DRAW.AltSettings = { { "c", 12, 7.5, 4 },
-{ "l", 5, 21, 5.94, 17.5 }, { "l", 5.94, 17.5, 8.5, 14.94 }, { "l", 8.5, 14.94, 12, 14 },
-{ "l", 12, 14, 15.5, 14.94 }, { "l", 15.5, 14.94, 18.06, 17.5 }, { "l", 18.06, 17.5, 19, 21 } }
 local function drawIcon(parent, key, color)
 local box = new("Frame", {
 Name = "DrawnIcon", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
@@ -8024,56 +7570,11 @@ Size = UDim2.fromOffset(100, 36),
 U.round(hl, 12)
 U.stroke(hl, C.acc, 1, 0.2)
 U.glow(hl, 12, 5, 0.8)
-FHK.tabHl = { frame = hl, corner = hl:FindFirstChildOfClass("UICorner"), stroke = hl:FindFirstChildOfClass("UIStroke"), glow = hl:FindFirstChild("Glow") }
--- Per-theme tab highlight shapes. Dothop is not listed, so it keeps the original highlight.
-FHK.TAB_RECIPES = {
-pill = { r = 999, glow = true, stroke = 0.2 }, float = { r = 999, glow = true, stroke = 0.4 },
-glow = { r = 12, glow = true, stroke = 0.2 }, square = { r = 0, glow = false, stroke = 0 },
-dot = { r = 8, glow = false, stroke = 0.3, dot = true }, bracket = { r = 6, glow = false, stroke = 0.5 },
-rail = { r = 10, glow = false, stroke = 0.1 }, chamfer = { r = 3, glow = true, stroke = 0 },
-underline = { r = 0, glow = false, stroke = 1, dot = true }, soft = { r = 12, glow = false, stroke = 0.2 },
-}
-FHK.TAB_LOOK = {
-FrostHop = "float", VoidHop = "glow", ZeroHop = "square", SpectreHop = "pill", RiftHop = "rail", CipherHop = "bracket",
-ReactorHop = "rail", NullHop = "underline", TempestHop = "chamfer", WarpHop = "float", VenomHop = "chamfer", RaidHop = "soft",
-NovaCoreHop = "rail", EclipseHop = "dot", BloodHop = "chamfer", OniHop = "rail", HexHop = "chamfer", ByteHop = "bracket",
-ShogunHop = "chamfer", SamuraiHop = "soft", ReaperHop = "glow", HellHop = "soft", DemonHop = "rail", ViperHop = "soft",
-CobraHop = "float", DragonHop = "rail", KrakenHop = "pill", YakuzaHop = "underline", ArcadeHop = "square", HoloHop = "soft",
-DataHop = "square", NeuroHop = "dot", Capsulehop = "pill", Gelhop = "float", Lagoonhop = "pill", Aurahop = "glow",
-Opalhop = "underline", Dewhop = "pill", Prismhop = "soft", Prismatichop = "chamfer", GhostHop = "glow", KineticHop = "pill",
-OverdriveHop = "square", BlackoutHop = "soft", HaloHop = "soft", ApexHop = "chamfer", MafiaHop = "chamfer", RetroHop = "rail",
-WolfHop = "underline", TigerHop = "soft", FalconHop = "rail", RavenHop = "bracket", NinjaHop = "chamfer", WraithHop = "glow",
-KarmaHop = "float", MechaHop = "square",
-}
-function FHK.applyTabLook(name)
-local h = FHK.tabHl
-if not h then return end
-local rc = FHK.TAB_LOOK[name] and FHK.TAB_RECIPES[FHK.TAB_LOOK[name]]
-local r = rc and rc.r or 12
-if h.corner then h.corner.CornerRadius = r >= 999 and UDim.new(0.5, 0) or UDim.new(0, r) end
-if h.stroke then h.stroke.Transparency = rc and rc.stroke or 0.2 end
-if h.glow then h.glow.Visible = rc == nil or rc.glow == true end
-local dot = h.frame:FindFirstChild("FHTabDot")
-if rc and rc.dot then
-if not dot then
-dot = new("Frame", { Name = "FHTabDot", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3),
-Size = UDim2.fromOffset(4, 4), BackgroundColor3 = C.acc, BorderSizePixel = 0, ZIndex = h.frame.ZIndex + 1 }, h.frame)
-U.round(dot, UDim.new(0.5, 0))
-end
-dot.Visible = true
-elseif dot then
-dot.Visible = false
-end
-end
 local HL = { info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), target = nil, tw = nil, job = 0 }
 function HL.calc(t)
 local sc = uiScale.Scale
 if sc <= 0 then sc = 1 end
 local ap, as, sp = t.btn.AbsolutePosition, t.btn.AbsoluteSize, sidebar.AbsolutePosition
-if FHK.tabBottom then
-if as.X <= 0 or as.Y <= 0 then return nil end
-return UDim2.fromOffset((ap.X - sp.X) / sc + 4, (ap.Y - sp.Y) / sc + 4), UDim2.fromOffset(as.X / sc - 8, as.Y / sc - 8)
-end
 local lw = sideList.AbsoluteSize.X
 if lw <= 0 or as.Y <= 0 then return nil end
 local cy = ap.Y + as.Y / 2
@@ -8105,7 +7606,6 @@ if p2 then return apply(p2, s2) end
 end
 end)
 end
-FHK.hlRefresh = function() HL.move(HL.target, false) end
 sideList:GetPropertyChangedSignal("CanvasPosition"):Connect(function() HL.move(HL.target, false) end)
 main:GetPropertyChangedSignal("Visible"):Connect(function()
 if main.Visible and HL.target then task.defer(HL.move, HL.target, false) end
@@ -8115,7 +7615,7 @@ local first = currentTab == nil
 for n, t in pairs(tabs) do
 local on = (n == name)
 t.on = on
-U.tween(t.selBg, { BackgroundTransparency = on and 1 or FHK.tabIdleT() }, U.TI_SLOW)
+U.tween(t.selBg, { BackgroundTransparency = 1 }, U.TI_SLOW)
 U.tween(t.label, { TextColor3 = on and C.text or C.dim })
 paintIcon(t, on and C.acc or C.dim)
 end
@@ -8155,7 +7655,7 @@ local selStroke = U.stroke(selBg, C.acc, 1, 1)
 local _, glowStroke = U.glow(selBg, 12, 5, 1)
 local t = { btn = b, selBg = selBg, selStroke = selStroke, glowStroke = glowStroke, on = false, key = iconKey }
 local img = new("ImageLabel", {
-BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 12),
+BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0),
 Size = UDim2.fromOffset(18, 18), Image = "rbxassetid://" .. tostring(ICON_IMG[iconKey] or 0), ImageColor3 = C.dim,
 ScaleType = Enum.ScaleType.Fit, ZIndex = 4,
 }, b)
@@ -8165,18 +7665,15 @@ if img.Parent and (not ICON_IMG[iconKey] or not img.IsLoaded) then
 img:Destroy()
 t.img = nil
 t.parts = drawIcon(b, iconKey, t.on and C.acc or C.dim)
-local dIc = b:FindFirstChild("DrawnIcon") if dIc then dIc.Position = FHK.tabBottom and UDim2.new(0.5, 0, 0, FHK.tabIconY or 17) or UDim2.new(0.5, 0, 0, 12) end
 end
 end)
-t.label = U.lbl(b, { Position = UDim2.new(0, 0, 0, 23), Size = UDim2.new(1, 0, 0, 12), Text = name, TextSize = 10, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 4 })
+t.label = U.lbl(b, { Position = UDim2.new(0, 40, 0, 0), Size = UDim2.new(1, -44, 1, 0), Text = name, TextSize = 14, Font = Enum.Font.GothamMedium, TextColor3 = C.dim, ZIndex = 4 })
 tabs[name] = t
-FHK.tabBtns = FHK.tabBtns or {}
-FHK.tabBtns[#FHK.tabBtns + 1] = t
 b.MouseEnter:Connect(function()
 if not t.on then U.tween(selBg, { BackgroundTransparency = 0.65 }) end
 end)
 b.MouseLeave:Connect(function()
-if not t.on then U.tween(selBg, { BackgroundTransparency = FHK.tabIdleT() }) end
+if not t.on then U.tween(selBg, { BackgroundTransparency = 1 }) end
 end)
 local wrap
 local okGroup, grp = pcall(Instance.new, "CanvasGroup")
@@ -8291,24 +7788,6 @@ plus.MouseButton1Click:Connect(function() bump(1) end)
 minus.MouseButton1Click:Connect(function() bump(-1) end)
 end
 local sliderRefresh = {}
-FHK.sliderBars = FHK.sliderBars or {}
--- slider bars follow the selected style: round styles keep the pill, square styles get the style's small radius
-function FHK.restyleSliders()
-local st = (FHK.UI_STYLES and FHK.UI_STYLES[cfg.uiStyleIdx or 1]) or { r = 10, round = true }
-local sq = math.min(7, math.floor((st.r or 0) * 0.5 + 0.5))
-local rad = st.round and UDim.new(0.5, 0) or UDim.new(0, sq)
-for _, b in ipairs(FHK.sliderBars) do
-for _, o in ipairs({ b.track, b.fill }) do
-local uc = o:FindFirstChildOfClass("UICorner")
-if uc then uc.CornerRadius = rad end
-o.BackgroundTransparency = 0
-o.ClipsDescendants = false
-end
-b.trackStroke.Enabled = true
-b.trackGlow.Visible = true
-b.fillGlow.Visible = true
-end
-end
 local function addSlider(c, text, key, lo, hi, pairKey, isMin, suffix, scale)
 local HANDLE, TRACK_H = 26, 14
 suffix = suffix or ""
@@ -8328,21 +7807,18 @@ AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, HANDLE / 2, 0.5, 0), 
 BackgroundColor3 = C.deep, BorderSizePixel = 0, ZIndex = 2,
 }, hit)
 U.round(track, UDim.new(0.5, 0))
-local trackStroke = U.stroke(track, C.line, 1, 0.1)
-local trackGlow = U.glow(track, UDim.new(0.5, 0), 4, 0.9)
+U.stroke(track, C.line, 1, 0.1)
+U.glow(track, UDim.new(0.5, 0), 4, 0.9)
 local fill = new("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.acc, BorderSizePixel = 0, ZIndex = 3 }, track)
 U.round(fill, UDim.new(0.5, 0))
 new("UIGradient", { Color = ColorSequence.new(C.acc:Lerp(C.line, 0.35), C.acc) }, fill)
-local fillGlow = U.glow(fill, UDim.new(0.5, 0), 3, 0.78)
+U.glow(fill, UDim.new(0.5, 0), 3, 0.78)
 local knob = new("Frame", {
 AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(HANDLE, HANDLE),
 BackgroundTransparency = 1, ZIndex = 5,
 }, track)
 local knobScale = new("UIScale", {}, knob)
-FHK.sliderBars[#FHK.sliderBars + 1] = {
-track = track, fill = fill, trackStroke = trackStroke, trackGlow = trackGlow, fillGlow = fillGlow,
-}
-FHK.restyleSliders()
+U.buildCrystal(knob, HANDLE, false, 5)
 local function frac() return (cfg[key] - lo) / math.max(1, hi - lo) end
 local function place(f, animate)
 f = math.clamp(f, 0, 1)
@@ -8485,11 +7961,6 @@ U.stroke(tag, C.line, 1, 0.3)
 U.lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local sub = U.lbl(f, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 20), Text = statusText, TextSize = 13, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 FHK.statusLabels[#FHK.statusLabels + 1] = sub
-local sess = U.lbl(f, { Position = UDim2.new(0, 0, 0, 58), Size = UDim2.new(1, 0, 0, 18), Text = "", TextSize = 13, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Left })
-live[#live + 1] = function()
-local s = "Session: " .. FHK.fmtSession(FHK.sessionSecs())
-if sess.Text ~= s then sess.Text = s end
-end
 local startBtn = new("TextButton", {
 Position = UDim2.new(0, 0, 1, -38), Size = UDim2.new(0.58, -4, 0, 38), BackgroundColor3 = C.acc, BorderSizePixel = 0,
 Text = "Start", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.bg, AutoButtonColor = false,
@@ -8523,11 +7994,8 @@ c.head.Text = cfg.enabled and "Running" or "Stopped"
 U.tween(c.dot, { BackgroundColor3 = cfg.enabled and C.acc or C.faint })
 U.tween(c.dotGlow, { Transparency = cfg.enabled and 0.7 or 1 })
 c.start.Text = cfg.enabled and "Stop" or "Start"
--- Start is a solid accent button; Stop is the outlined counterpart so the two never look alike
-U.tween(c.start, { BackgroundColor3 = cfg.enabled and C.deep or C.acc, TextColor3 = cfg.enabled and C.text or C.bg })
-c.startStroke.Color = C.acc
-c.startStroke.Thickness = cfg.enabled and 2 or 1
-U.tween(c.startStroke, { Transparency = cfg.enabled and 0 or 1 })
+U.tween(c.start, { BackgroundColor3 = cfg.enabled and C.sel or C.acc, TextColor3 = cfg.enabled and C.acc or C.bg })
+U.tween(c.startStroke, { Transparency = cfg.enabled and 0.2 or 1 })
 U.tween(c.hop, { TextColor3 = cfg.enabled and C.text or C.faint, BackgroundColor3 = cfg.enabled and C.btn or C.card })
 end
 end
@@ -8538,7 +8006,7 @@ for i, d in ipairs(defs) do
 local t = new("Frame", { Size = UDim2.new(0.25, -4.5, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i }, f)
 U.round(t, 14)
 U.stroke(t, C.line, 1, 0.35)
-local v = U.lbl(t, { Name = "FHStatValue", Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
+local v = U.lbl(t, { Position = UDim2.new(0, 10, 0, 8), Size = UDim2.new(1, -12, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 19, TextTruncate = Enum.TextTruncate.AtEnd })
 U.lbl(t, { Position = UDim2.new(0, 10, 0, 36), Size = UDim2.new(1, -12, 0, 16), Text = d[1], TextSize = 11, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 live[#live + 1] = function() local s = d[2]() if v.Text ~= s then v.Text = s end end
 end
@@ -8551,10 +8019,9 @@ local pVic = addTab("Vichop", "Vichop", "Hops servers and stays while a Vicious 
 local pSpr = addTab("Sprouts", "Sprouts", "Hops servers and stays while a sprout is alive")
 local pWin = addTab("Windy", "Windy", "Hops servers and stays while Windy Bee is alive")
 local pBoss, pPlant
-if not LEAN then
+do
 pBoss = addTab("Bosses", "Bosses", "Mondo Chick hopping")
 pPlant = addTab("Planters", "Planters", "Harvests and replants your planters before each hop")
-FHK.pAltSet = addTab("Alts", "AltSettings", "Main and alt accounts, and alt settings")
 end
 do
 addStatusCard(pMain)
@@ -8562,7 +8029,7 @@ addTiles(pMain, {
 { "vics (session)", function() return fmt(cfg.session.vics) end },
 { "sprouts (session)", function() return fmt(cfg.session.sprouts) end },
 { "stingers", function() return fmt(stingersEarned()) end },
-{ "session time", function() return FHK.fmtSession(FHK.sessionSecs()) end },
+{ "session time", function() return U.fmtTime(cfg.session.secs) end },
 })
 local cRew = card(pMain, "Rewards earned (session)")
 local rewardVals = {}
@@ -8608,13 +8075,13 @@ for k, d in pairs(dynRows) do
 if (rewards.earned[k] or 0) <= 0 then d.row.Visible = false end
 end
 end
-if not LEAN then
+do
 local cDis = card(pMain, "Discord")
 addNote(cDis, "Sends finds, kills, server changes, alt status and a dashboard report every 15 minutes. Paste a standard webhook URL (channel settings, Integrations, Webhooks). The user ID is only used for pings.", 60)
 addToggle(cDis, "Discord webhook", "whEnabled")
 addTextBox(cDis, "Webhook URL", "whUrl", "https://discord.com/api/webhooks/...")
 addTextBox(cDis, "Discord user ID", "whUserId", "numbers only")
-addTextBox(cDis, "Avatar image URL", "whAvatar", "blank = your Roblox headshot")
+addTextBox(cDis, "Avatar image URL", "whAvatar", "blank = FrostHop logo")
 addToggle(cDis, "Ping me on finds", "whPings")
 addStat(cDis, "Connection", function() return FHK.WH.statusText() end)
 addButton(cDis, "Send test message", function(b) FHK.WH.testNow(b) end)
@@ -8631,21 +8098,8 @@ addToggle(cDis, "Alt status and finds", "whEvAlt")
 addToggle(cDis, "15 minute report", "whEvReport")
 end
 local cMain = card(pMain)
-addToggle(cMain, "Convert honey at hive when bag is full", "convertHoney")
 addToggle(cMain, "Don't hop", "dontHop")
 addSlider(cMain, "Alt follow check time", "checkTime", 1, 60, nil, nil, "s")
-addButton(cMain, "Copy settings", function(b)
-local ok, t = pcall(FHK.exportConfig)
-local done = ok and setclipboard and pcall(setclipboard, t)
-b.Text = done and "Settings copied" or "Copy failed"
-task.delay(2, function() b.Text = "Copy settings" end)
-end)
-addButton(cMain, "Paste settings", function(b)
-local okc, t = pcall(getclipboard)
-local ok, res = FHK.importConfig(okc and t or "")
-b.Text = ok and ("Applied " .. tostring(res) .. " settings") or tostring(res)
-task.delay(2, function() b.Text = "Paste settings" end)
-end)
 addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
 local cFarm = card(pMain, "Farming")
 addToggle(cFarm, "Auto farm (walk / tween)", "farmOn")
@@ -8660,7 +8114,7 @@ end)
 addStat(cFarm, "Tokens (session)", function() return fmt(cfg.session.tokens or 0) end)
 addStat(cFarm, "Kills (session)", function() return fmt(cfg.session.kills or 0) end)
 do
-local cAcc = card(FHK.pAltSet, "Accounts")
+local cAcc = card(pMain, "Accounts")
 local accRows = {}
 for i = 1, 8 do
 local r = row(cAcc, 46)
@@ -8728,10 +8182,6 @@ return "-"
 end)
 addStat(cAlt, "Relay", function() return RLY.netText() end)
 addStat(cAlt, "Relay detail", function() return tostring(RLY.net.text or "-") end)
-addStat(cAlt, "Lean alt mode", function()
-if LEAN then return "On (no farm / boss / planter code)" end
-return cfg.roleAlt and "Starts after the next server" or "Off"
-end)
 addStat(cAlt, "Room", function() return tostring(RLY.room() or "-") end)
 addStat(cAlt, "Main-alt joins", function() return tostring(tonumber(cfg.stats.altJoins) or 0) end)
 local keyNote
@@ -8780,12 +8230,10 @@ local applyRole
 local refMain, refAlt
 refMain = addToggle(cAlt, "Main account", "roleMain", function(v)
 if v and cfg.roleAlt then cfg.roleAlt = false saveCfg() refAlt(true) end
-if keyNote and v and LEAN then keyNote.Text = "Full mode loads after the next server hop." end
 if applyRole then applyRole() end
 end)
 refAlt = addToggle(cAlt, "Alt account (search only)", "roleAlt", function(v)
 if v and cfg.roleMain then cfg.roleMain = false saveCfg() refMain(true) end
-if keyNote and v ~= LEAN then keyNote.Text = v and "Lean alt mode (no farming / boss / planter code) loads after the next server hop." or "Full mode loads after the next server hop." end
 if applyRole then applyRole() end
 end)
 addToggle(cAlt, "Save finds and keep hopping", "altKeepHopping")
@@ -8978,7 +8426,7 @@ end
 end
 end
 end
-buildAltCard(FHK.pAltSet)
+buildAltCard(pMain)
 footer(pMain)
 end
 do
@@ -8989,7 +8437,7 @@ addStat(cVicStats, "Session kills (all targets)", function() return fmt(cfg.sess
 addStat(cVicStats, "Gifted vics (session)", function() return fmt(cfg.session.gifted) end)
 addStat(cVicStats, "All time vics", function() return fmt(cfg.stats.vics) end)
 addStat(cVicStats, "All time Vicious kills", function() return fmt(cfg.stats.vicKills or 0) end)
-addStat(cVicStats, "Session time", function() return FHK.fmtSession(FHK.sessionSecs()) end)
+addStat(cVicStats, "Session time", function() return U.fmtTime(cfg.session.secs) end)
 local rb = addButton(cVicStats, "Reset session", function() resetSession() end)
 rb.Size = UDim2.new(1, 0, 0, 32)
 local cVicSet = card(pVic)
@@ -9072,7 +8520,7 @@ end)
 wtb.Size = UDim2.new(1, 0, 0, 32)
 footer(pWin)
 end
-if not LEAN then 
+do 
 addStatusCard(pBoss)
 local cBossStats = card(pBoss)
 addStat(cBossStats, "Mondo Chick window", function()
@@ -9090,6 +8538,7 @@ addToggle(cBossSet, "Auto kill King Beetle", "killKing")
 addToggle(cBossSet, "Auto kill Tunnel Bear", "killTunnel")
 addStepper(cBossSet, "Bee gather wait (s)", "gatherWait", 0, 60, 1)
 addToggle(cBossSet, "Baby Love token", "babyLove")
+addTextBox(cBossSet, "Baby Love texture ID", "babyLoveId", "optional")
 local bossResult = addNote(cBossSet, "Press the button while Mondo Chick is alive to see if it is detected.", 80)
 local btb = addButton(cBossSet, "Test Mondo detection", function()
 bossResult.Text = "checking..."
@@ -9099,17 +8548,10 @@ bossResult.Text = n .. " would count\n" .. text
 end)
 end)
 btb.Size = UDim2.new(1, 0, 0, 32)
-local cCrab = card(pBoss, "Coconut Crab")
-for _, b in ipairs(BOSS.LIST) do
-if b.key == "crab" then addStat(cCrab, "Status", function() return BOSS.statusText(b) end) end
-end
-addToggle(cCrab, "Auto kill Coconut Crab", "killCrab")
-FHK.crabCard = cCrab
 local cBoss2 = card(pBoss)
-addToggle(cBoss2, "Hop for Tunnel / King / Crab", "hopBosses")
+addToggle(cBoss2, "Hop for Tunnel / King", "hopBosses")
 addToggle(cBoss2, "Tunnel Bear", "hopTunnel")
 addToggle(cBoss2, "King Beetle", "hopKing")
-addToggle(cBoss2, "Coconut Crab", "hopCrab")
 local boss2Result = addNote(cBoss2, "Press the button to see what timer each boss shows.", 80)
 local b2tb = addButton(cBoss2, "Test boss timers", function()
 boss2Result.Text = BOSS.report()
@@ -9117,7 +8559,7 @@ end)
 b2tb.Size = UDim2.new(1, 0, 0, 32)
 footer(pBoss)
 end
-if not LEAN then 
+do 
 addStatusCard(pPlant)
 
 local function collapsible(page, title, startOpen)
@@ -9261,54 +8703,7 @@ footer(pPlant)
 end
 ;(function()
 section("OPTIONS")
-local cAltNote = card(FHK.pAltSet, "This account")
-addNote(cAltNote, LEAN and "This is an alt account. Its settings are changed from the main account's Alts tab." or "Main account: pick an alt below, then tap a setting to change it on that alt.", 46)
-if not LEAN then
-local cA = card(FHK.pAltSet, "Alt settings")
-addNote(cA, "Pick an alt, then tap a setting to turn it on or off on that alt. It reaches alts on this PC within about 3 seconds. Settings you have not set stay as the alt has them.", 60)
-local sel, selBtn, rows = 1, nil, {}
-local function curAlt()
-local list = RLY.alts()
-if #list == 0 then return nil end
-if sel > #list then sel = 1 end
-return list[sel]
-end
-local function refreshAlts()
-local a = curAlt()
-if selBtn then selBtn.Text = a and ("Alt: " .. tostring(a.name)) or "No alts configured" end
-for _, r in ipairs(rows) do
-local set = a and cfg.altSet and cfg.altSet[string.lower(a.name)]
-local v = set and set[r.key]
-r.btn.Text = r.label .. ": " .. (v == nil and "not set" or (v and "ON" or "OFF"))
-end
-end
-selBtn = addButton(cA, "Alt: none", function()
-local list = RLY.alts()
-if #list > 0 then sel = sel % #list + 1 end
-refreshAlts()
-end)
-for _, it in ipairs(FHK.ALT_ITEMS) do
-local btn = addButton(cA, it.label .. ": not set", function()
-local a = curAlt()
-if not a then return end
-local low = string.lower(a.name)
-cfg.altSet = type(cfg.altSet) == "table" and cfg.altSet or {}
-cfg.altSet[low] = type(cfg.altSet[low]) == "table" and cfg.altSet[low] or {}
-local cur = cfg.altSet[low][it.key]
-cfg.altSet[low][it.key] = (cur ~= true)
-FHK.pushAlt(a.name)
-refreshAlts()
-end)
-rows[#rows + 1] = { key = it.key, label = it.label, btn = btn }
-end
-task.spawn(function()
-while not shuttingDown do
-task.wait(1)
-pcall(refreshAlts)
-end
-end)
-end
-local pSet = addTab("Settings", "Settings", LEAN and "Server limits, panel and FPS booster" or "Movement, panel, server limits and FPS booster")
+local pSet = addTab("Settings", "Settings", "Movement, panel, server limits and FPS booster")
 
 local cServer = card(pSet, "Server")
 addStepper(cServer, "Max players", "maxPlayers", 1, 6, 1)
@@ -9339,16 +8734,66 @@ local alive = true
 local claims = setmetatable({}, { __mode = "k" })
 local forced = setmetatable({}, { __mode = "k" })
 
+local function readProp(o, p) return o[p] end
+local function writeProp(o, p, v) o[p] = v end
+local function isGone(o) return o.Parent == nil end
+local FPS_KEYS = { "fpsHideBees", "fpsDestroyTextures", "fpsDestroyDecor", "fpsBoost", "fpsHidePlayers", "fpsHideTokens", "fpsHideMarks", "fpsHideEffects" }
+local function anyBoostOn()
+for _, k in ipairs(FPS_KEYS) do if cfg[k] then return true end end
+return false
+end
+-- values kept forced on claimed objects, because the game sometimes turns effects or parts back on
+local FORCED = { LocalTransparencyModifier = 1, Transparency = 1, Enabled = false }
+local forcedList, forcedSet, forcedCur = {}, {}, 1
+
 local function claim(obj, prop, value, key)
-pcall(function()
 local props = claims[obj]
 if not props then props = {} claims[obj] = props end
 local c = props[prop]
-if not c then c = { old = obj[prop], keys = {} } props[prop] = c end
+if not c then
+local ok, old = pcall(readProp, obj, prop)
+if not ok then return end
+c = { old = old, keys = {} }
+props[prop] = c
+end
 c.keys[key] = true
-obj[prop] = value
-if prop == "LocalTransparencyModifier" or prop == "Transparency" or prop == "Enabled" then forced[obj] = true end
-end)
+if FORCED[prop] ~= nil and not forcedSet[obj] then
+forcedSet[obj] = true
+forcedList[#forcedList + 1] = obj
+end
+if FORCED[prop] ~= nil and not c.watched then
+c.watched = true
+-- forceBatch re-applies FORCED values; no per-object signal connection (that was the cost)
+end
+local okc, cur = pcall(readProp, obj, prop)
+if okc and cur ~= value then pcall(writeProp, obj, prop, value) end
+end
+
+-- re-applies forced values in small time slices, so it never causes a frame spike
+local function forceBatch(budget)
+local t0 = os.clock()
+while #forcedList > 0 do
+if forcedCur > #forcedList then forcedCur = 1 end
+local obj = forcedList[forcedCur]
+local props = claims[obj]
+local okG, gone = pcall(isGone, obj)
+if (not props) or next(props) == nil or (okG and gone) then
+local last = #forcedList
+forcedList[forcedCur] = forcedList[last]
+forcedList[last] = nil
+forcedSet[obj] = nil
+else
+for prop in pairs(props) do
+local want = FORCED[prop]
+if want ~= nil then
+local okR, cur = pcall(readProp, obj, prop)
+if okR and cur ~= want then pcall(writeProp, obj, prop, want) end
+end
+end
+forcedCur = forcedCur + 1
+end
+if os.clock() - t0 > budget then return end
+end
 end
 
 local function release(key)
@@ -9357,7 +8802,7 @@ for prop, c in pairs(props) do
 if c.keys[key] then
 c.keys[key] = nil
 if next(c.keys) == nil then
-pcall(function() obj[prop] = c.old end)
+pcall(writeProp, obj, prop, c.old)
 props[prop] = nil
 end
 end
@@ -9383,8 +8828,17 @@ claim(d, "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None, key)
 end
 end
 
+local wsCache, wsCacheAt = {}, 0
+local function cachedWorkspaceChild(name)
+local now = os.clock()
+if now - wsCacheAt > 1 then wsCache, wsCacheAt = {}, now end
+local f = wsCache[name]
+if f == nil then f = workspace:FindFirstChild(name) or false wsCache[name] = f end
+return f or nil
+end
 local function inFolder(d, parent, name)
-local f = parent and parent:FindFirstChild(name)
+local f
+if parent == workspace then f = cachedWorkspaceChild(name) else f = parent and parent:FindFirstChild(name) end
 return f ~= nil and (d == f or d:IsDescendantOf(f))
 end
 
@@ -9393,7 +8847,7 @@ return inFolder(d, workspace, "Collectibles") or inFolder(d, workspace.CurrentCa
 end
 
 local function isMark(d)
-local root = workspace:FindFirstChild("Particles")
+local root = cachedWorkspaceChild("Particles")
 if not (root and d:IsDescendantOf(root)) then return false end
 while d and d ~= root do
 local n = string.lower(d.Name)
@@ -9509,7 +8963,6 @@ claim(d, "Haze", 0, "fpsBoost")
 elseif d:IsA("BasePart") and not d:IsA("Terrain") then
 claim(d, "CastShadow", false, "fpsBoost")
 claim(d, "Reflectance", 0, "fpsBoost")
-claim(d, "Material", Enum.Material.SmoothPlastic, "fpsBoost")
 if d:IsA("MeshPart") then claim(d, "RenderFidelity", Enum.RenderFidelity.Performance, "fpsBoost") end
 end
 end,
@@ -9536,9 +8989,9 @@ local function hideFx(d)
 claim(d, "Enabled", false, "fpsHideEffects")
 fxSet[d] = true
 end
-local function dispatch(d, only)
+local function dispatch(d, only, topArg)
 if not alive or not d.Parent then return end
-local top = topOf(d)
+local top = topArg or topOf(d)
 if not top then
 if want("fpsBoost", only) and d:IsDescendantOf(Lighting) then pcall(handlers.fpsBoost, d) end
 return
@@ -9549,7 +9002,7 @@ if want("fpsHideEffects", only) and isEffect(d) then pcall(hideFx, d) end
 local tn = top.Name
 if tn == "Decorations" then
 if want("fpsDestroyDecor", only) then pcall(F2_decor, d) end
-return
+if not d.Parent then return end
 elseif tn == "Bees" then
 if want("fpsHideBees", only) then pcall(hide, d, "fpsHideBees") end
 if want("fpsBoost", only) then pcall(boostEffectOnly, d) end
@@ -9591,10 +9044,10 @@ claim(terrain, prop, 0, "fpsBoost")
 end
 end
 -- same settings change as before, but applied once the character has stood still for about a second,
--- so the mesh/quality reload does not hitch movement. Still applied after 20 s at most.
+-- so the mesh/quality reload does not hitch movement. Still applied after 5 s at most.
 task.spawn(function()
 local stillFor, waited = 0, 0
-while cfg.fpsBoost and not shuttingDown and waited < 20 do
+while cfg.fpsBoost and not shuttingDown and waited < 5 do
 local c = lp.Character
 local hum = c and c:FindFirstChildOfClass("Humanoid")
 if hum and hum.MoveDirection.Magnitude < 0.1 then stillFor = stillFor + 0.25 else stillFor = 0 end
@@ -9603,59 +9056,159 @@ waited = waited + 0.25
 task.wait(0.25)
 end
 if not cfg.fpsBoost or shuttingDown then return end
-pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
-pcall(function() claim(settings().Rendering, "MeshPartDetailLevel", Enum.MeshPartDetailLevel.Level04, "fpsBoost") end)
-pcall(function() claim(UserSettings():GetService("UserGameSettings"), "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1, "fpsBoost") end)
-end)
 if terrain then
 pcall(function() claim(terrain, "Decoration", false, "fpsBoost") end)
 pcall(function() if sethiddenproperty then sethiddenproperty(terrain, "Decoration", false) end end)
 end
+pcall(function() claim(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, "fpsBoost") end)
+pcall(function() claim(settings().Rendering, "MeshPartDetailLevel", Enum.MeshPartDetailLevel.Level04, "fpsBoost") end)
+pcall(function() claim(UserSettings():GetService("UserGameSettings"), "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1, "fpsBoost") end)
+end)
 end
 
 local running = {}
-local function applyKeys(keys)
-local jobs, only = {}, {}
-for k in pairs(keys) do
-running[k] = (running[k] or 0) + 1
-jobs[k], only[k] = running[k], true
+local SCOPED = { fpsHideMarks = "Particles", fpsHideBees = "Bees", fpsHideTokens = "Collectibles", fpsDestroyDecor = "Decorations" }
+local SWEEP_BUDGET = 0.0045 -- seconds of work per frame; long jobs are spread over frames
+local sweepId = 0
+
+-- instance classes the booster can act on. Cached per ClassName, so each class is checked once.
+local relClassCache = {}
+local function relevant(d)
+local cn = d.ClassName
+local r = relClassCache[cn]
+if r == nil then
+r = d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
+or d:IsA("SpecialMesh") or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
+or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Light")
+or d:IsA("Highlight") or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("ImageLabel")
+or d:IsA("ImageButton") or d:IsA("Humanoid") or d:IsA("Atmosphere") or d:IsA("Clouds") or d:IsA("PostEffect")
+relClassCache[cn] = r
 end
-task.spawn(function()
-if only.fpsBoost then boostWorld() end
+return r
+end
+
+-- walks the roots with an explicit stack (no full descendant list), calling visit() on relevant
+-- instances with their top-level folder. Work is capped per frame; keepGoing() is checked after each pause.
+local function walkBudgeted(roots, visit, keepGoing)
+local stack, tops, n = {}, {}, 0
+for _, r in ipairs(roots) do
+for _, c in ipairs(r:GetChildren()) do
+n = n + 1
+stack[n] = c
+tops[n] = (r == workspace) and c or r
+end
+end
 local t0 = os.clock()
-local scoped = { fpsHideMarks = "Particles", fpsHideBees = "Bees", fpsHideTokens = "Collectibles" }
-local roots, allScoped = {}, true
-for k in pairs(only) do
-if scoped[k] then
-local f = workspace:FindFirstChild(scoped[k])
-if f then roots[#roots + 1] = f end
+while n > 0 do
+local d, top = stack[n], tops[n]
+stack[n], tops[n] = nil, nil
+n = n - 1
+if d.Parent then
+if relevant(d) then pcall(visit, d, top) end
+if d.Parent then
+local kids = d:GetChildren()
+for i = 1, #kids do
+n = n + 1
+stack[n] = kids[i]
+tops[n] = top
+end
+end
+end
+if os.clock() - t0 > SWEEP_BUDGET then
+task.wait()
+if not keepGoing() then return end
+t0 = os.clock()
+end
+end
+end
+
+-- the instances each booster needs: scoped folders when only scoped boosters are on,
+-- other players' characters for Hide players, otherwise the whole workspace
+local function sweepRoots()
+local roots, seen, scopedOnly = {}, {}, true
+local function add(inst) if inst and not seen[inst] then seen[inst] = true roots[#roots + 1] = inst end end
+for _, k in ipairs(FPS_KEYS) do
+if cfg[k] then
+if SCOPED[k] then
+add(cachedWorkspaceChild(SCOPED[k]))
+if k == "fpsHideTokens" then add(workspace.CurrentCamera) end
+elseif k == "fpsHidePlayers" then
+for _, p in ipairs(Players:GetPlayers()) do
+if p ~= lp and p.Character then add(p.Character) end
+end
 else
-allScoped = false
+scopedOnly = false
 end
 end
-if allScoped and #roots > 0 then else roots = { workspace } end
-local budget = 0.012
-local list = {}
-for _, root in ipairs(roots) do
-for _, d in ipairs(root:GetDescendants()) do list[#list + 1] = d end
 end
-for _, d in ipairs(list) do
-dispatch(d, only)
-if os.clock() - t0 > budget then
+if not scopedOnly then return { workspace } end
+return roots
+end
+
+local function runSweep()
+sweepId = sweepId + 1
+local id = sweepId
+local roots = sweepRoots()
+task.spawn(function()
+walkBudgeted(roots, function(d, top) dispatch(d, nil, top) end, function()
+return id == sweepId and alive and not shuttingDown and anyBoostOn()
+end)
+end)
+end
+
+-- instances added after the sweep (spawned tokens, bees, particles, parts) are queued and handled in small batches
+local queue, queued = {}, false
+local function drain()
+local batch = queue
+queue, queued = {}, false
+local t0 = os.clock()
+for _, d in ipairs(batch) do
+if not alive then return end
+pcall(dispatch, d)
+if os.clock() - t0 > SWEEP_BUDGET then
 task.wait()
 t0 = os.clock()
-if not alive then return end
-for k, j in pairs(jobs) do
-if not cfg[k] or running[k] ~= j then only[k], jobs[k] = nil, nil end
-end
-if next(only) == nil then return end
 end
 end
-end)
+end
+local function onAdded(d)
+if not relevant(d) or not anyBoostOn() then return end
+queue[#queue + 1] = d
+if not queued then
+queued = true
+task.defer(drain)
+end
+end
+
+-- a DescendantAdded listener exists only while a booster that needs it is on, so with boosters off there is no listener at all
+local watchers = {}
+local function refreshWatchers()
+local want = {}
+if anyBoostOn() then
+for _, r in ipairs(sweepRoots()) do want[r] = true end
+end
+if cfg.fpsBoost then want[Lighting] = true end
+for r, c in pairs(watchers) do
+if not want[r] then
+pcall(function() c:Disconnect() end)
+watchers[r] = nil
+end
+end
+for r in pairs(want) do
+if not watchers[r] then
+watchers[r] = r.DescendantAdded:Connect(onAdded)
+end
+end
+end
+
+local function applyKeys(keys)
+if keys.fpsBoost then boostWorld() end
+runSweep()
+refreshWatchers()
 end
 local function apply(key) applyKeys({ [key] = true }) end
 
-if not LEAN then
+do
 local cMove = card(pSet, "Movement")
 addToggle(cMove, "Custom walk speed", "walkSpeedOn")
 addSlider(cMove, "Walk speed", "walkSpeed", 16, 90, nil, nil, " st/s")
@@ -9713,1271 +9266,18 @@ end
 RLY.F.buildRare()
 addNote(RLY.F.cRare, "Tokens are matched by their name / string attributes. Use Test token detection to see what your tokens are called.", 44)
 end
-local cTheme = card(pSet, "Theme")
-FHK.THEMES = {
-{ name = "FrostHop", p = { bg = Color3.fromHex("#080D18"), side = Color3.fromHex("#0B1220"), card = Color3.fromHex("#111D2D"), sel = Color3.fromHex("#1A3452"), line = Color3.fromHex("#2B4968"), acc = Color3.fromHex("#69D9FF"), text = Color3.fromHex("#E5F8FF"), dim = Color3.fromHex("#91A5C2"), faint = Color3.fromHex("#5C7291"), deep = Color3.fromHex("#0A1424"), ice = Color3.fromHex("#BDEBFF") } },
-{ name = "VoidHop", bg = "#0A0A12", acc = "#7B5CFF", hi = "#C9B8FF" },
-{ name = "ZeroHop", bg = "#0E0E0E", acc = "#FF3B3B", hi = "#FFD0D0" },
-{ name = "SpectreHop", bg = "#0C1A1A", acc = "#39FFB6", hi = "#A8FFE0" },
-{ name = "RiftHop", bg = "#120A1F", acc = "#FF2E9A", hi = "#7AD7FF" },
-{ name = "CipherHop", bg = "#071A0E", acc = "#00FF7F", hi = "#B8FFD1" },
-{ name = "ReactorHop", bg = "#0F1A0C", acc = "#A6FF00", hi = "#FFD60A" },
-{ name = "NullHop", bg = "#05070A", acc = "#3DDBFF", hi = "#9AA7B5" },
-{ name = "TempestHop", bg = "#0A1622", acc = "#2D6CDF", hi = "#8EB8FF" },
-{ name = "WarpHop", bg = "#0B0F2A", acc = "#5E7BFF", hi = "#B4C6FF" },
-{ name = "VenomHop", bg = "#0B1A08", acc = "#7CFF00", hi = "#2D5A00" },
-{ name = "RaidHop", bg = "#1A0B1F", acc = "#B026FF", hi = "#E6B3FF" },
-{ name = "NovaCoreHop", bg = "#0A0A0F", acc = "#FF6A00", hi = "#00D4FF" },
-{ name = "EclipseHop", bg = "#050505", acc = "#FF7A00", hi = "#1A1A1A" },
-{ name = "BloodHop", bg = "#140404", acc = "#C0102A", hi = "#FFB3B8" },
-{ name = "OniHop", bg = "#0F0B12", acc = "#E63946", hi = "#F1C0C4" },
-{ name = "HexHop", bg = "#0B0F0B", acc = "#39D353", hi = "#C6F6D5" },
-{ name = "ByteHop", bg = "#0A0F1E", acc = "#4CC9F0", hi = "#D6F4FF" },
-{ name = "ShogunHop", bg = "#0F0F14", acc = "#B4162B", hi = "#E8E2E8" },
-{ name = "SamuraiHop", bg = "#0A0A0A", acc = "#D4AF37", hi = "#F5F0E1" },
-{ name = "ReaperHop", bg = "#0A0609", acc = "#7A1FA2", hi = "#E1BEE7" },
-{ name = "HellHop", bg = "#120303", acc = "#FF4500", hi = "#FFD2B8" },
-{ name = "DemonHop", bg = "#0E0005", acc = "#D81B60", hi = "#F8BBD0" },
-{ name = "ViperHop", bg = "#061209", acc = "#A3E635", hi = "#ECFCCB" },
-{ name = "CobraHop", bg = "#0B1A14", acc = "#14B8A6", hi = "#CCFBF1" },
-{ name = "DragonHop", bg = "#0A1404", acc = "#E0A100", hi = "#FFF8E1" },
-{ name = "KrakenHop", bg = "#04111B", acc = "#1E88E5", hi = "#BBDEFB" },
-{ name = "YakuzaHop", bg = "#0B0B0B", acc = "#E53935", hi = "#FFCDD2" },
-{ name = "ArcadeHop", bg = "#0F0520", acc = "#FF00AA", hi = "#00F0FF" },
-{ name = "HoloHop", bg = "#0E1420", acc = "#B388FF", hi = "#E3F2FD" },
-{ name = "DataHop", bg = "#071018", acc = "#38BDF8", hi = "#E0F2FE" },
-{ name = "NeuroHop", bg = "#0A0814", acc = "#F472B6", hi = "#FCE7F3" },
-{ name = "Capsulehop", bg = "#0f172a", acc = "#22d3ee", hi = "#e2e8f0" },
-{ name = "Gelhop", bg = "#0b1220", acc = "#60a5fa", hi = "#f1f5f9" },
-{ name = "Lagoonhop", bg = "#042f2e", acc = "#2dd4bf", hi = "#ccfbf1" },
-{ name = "Aurahop", bg = "#1e1b4b", acc = "#34d399", hi = "#eef2ff" },
-{ name = "Opalhop", bg = "#0b1020", acc = "#f0abfc", hi = "#f8fafc" },
-{ name = "Dothop", bg = "#4c2fe0", acc = "#9b5cff", hi = "#ffffff" },
-{ name = "Dewhop", bg = "#0c4a6e", acc = "#ffffff", hi = "#ecfeff" },
-{ name = "Prismhop", bg = "#0c0a22", acc = "#6bd6ff", hi = "#f2f5ff" },
-{ name = "Prismatichop", bg = "#0a0716", acc = "#6df7ff", hi = "#ffc2f5" },
-}
-for _, t in ipairs(FHK.THEMES) do
-if not t.p then
-t.p = nil
-end
-end
-function FHK.themePalette(t)
-if t.p then return t.p end
-local white, black = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
-local bg, acc = Color3.fromHex(t.bg), Color3.fromHex(t.acc)
-local text = Color3.fromHex(t.hi):Lerp(white, 0.2)
-return {
-bg = bg, side = bg:Lerp(acc, 0.05), card = bg:Lerp(acc, 0.09), sel = bg:Lerp(acc, 0.28), line = bg:Lerp(acc, 0.4),
-acc = acc, text = text, dim = text:Lerp(bg, 0.35), faint = text:Lerp(bg, 0.55), deep = bg:Lerp(black, 0.4), ice = acc:Lerp(white, 0.5),
-}
-end
--- Dothop dot grid, same cells as the original 28px grid. The whole grid is one monospace TextLabel where each
--- character is a "." sized to advance exactly one cell, so the drift moves one object instead of hundreds.
-local DOT_GRID = 28
-local dotMetricsCache
-local function dotMetrics()
-if dotMetricsCache then return dotMetricsCache end
-local ok, res = pcall(function()
-local TS = game:GetService("TextService")
-local big = Vector2.new(1e5, 1e5)
-local adv = TS:GetTextSize(string.rep(".", 40), 100, Enum.Font.RobotoMono, big).X / 4000
-local lineUnit = TS:GetTextSize(".", 100, Enum.Font.RobotoMono, big).Y / 100
-local size = math.max(1, math.floor(DOT_GRID / adv + 0.5))
-return { size = size, lineMul = DOT_GRID / (lineUnit * size) }
-end)
-dotMetricsCache = ok and res or { size = 12, lineMul = 1 }
-return dotMetricsCache
-end
--- w, h = the panel size the original grid was built for (dots from -56 to w+56 and -56 to h+56)
--- DOT_M = margin around the panel. It is 3 cells, and the colour pattern repeats every 3 cells on each diagonal,
--- so the drift can move the grid by exactly DOT_M and loop with no visible jump.
-local DOT_M = 3 * DOT_GRID
-function FHK.dotField(parent, w, h, zi, name, ox, oy)
-local m = dotMetrics()
-local nx, ny = math.ceil((w + 2 * DOT_M) / DOT_GRID) + 2, math.ceil((h + 2 * DOT_M) / DOT_GRID) + 2
-local hexes = { "#FFFFFF", "#FFD6F0", "#C4B5FD" }
-local lines = {}
-for j = 0, ny - 1 do
-local row = {}
-for i = 0, nx - 1 do
-row[#row + 1] = '<font color="' .. hexes[(i + j - 4) % 3 + 1] .. '">.</font>'
-end
-lines[#lines + 1] = table.concat(row)
-end
-return new("TextLabel", {
-Name = name or "FHDotField", BackgroundTransparency = 1, BorderSizePixel = 0,
-Position = UDim2.fromOffset(ox or -DOT_M, oy or -DOT_M), Size = UDim2.fromOffset(nx * DOT_GRID, ny * DOT_GRID),
-Text = table.concat(lines, "\n"), RichText = true, Font = Enum.Font.RobotoMono, TextSize = m.size,
-LineHeight = m.lineMul, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.45, TextWrapped = false,
-TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-ZIndex = zi or 0, Active = false,
-}, parent)
-end
--- one object yoyos one grid cell diagonally (same motion as the original holder), so it never jumps
-function FHK.dotDrift(f)
-if LEAN or not f then return end
-local p = f.Position
-TweenService:Create(f, TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1, false),
-{ Position = UDim2.new(p.X.Scale, p.X.Offset + DOT_M, p.Y.Scale, p.Y.Offset + DOT_M) }):Play()
-end
--- Dothop idle tabs sit on a soft card-coloured pill so the tab bar is not bare; other themes keep them clear
-FHK.tabIdleT = function() return FHK.dotTabs and 0.4 or 1 end
-FHK.refreshTabBacking = function()
-for _, t in ipairs(FHK.tabBtns or {}) do
-if not t.on and t.selBg then
-t.selBg.BackgroundColor3 = C.card
-t.selBg.BackgroundTransparency = FHK.tabIdleT()
-end
-end
-end
--- Dots clipped to a rounded shape (width W, height H, corner radius R). ClipsDescendants only clips to rectangles,
--- so the shape is built from thin horizontal strips: the straight middle is one strip spanning the full width, and in
--- each rounded corner the strips are inset by the arc's x-offset at their height. Every strip has its own dot field on
--- the same grid lattice, so the dots line up across strips and drift together.
-function FHK.dotShape(parent, W, H, R, zi, fieldName, bandName)
-R = math.max(0, math.min(R, H / 2))
-local G, M = DOT_GRID, DOT_M
-local hexes = { "#FFFFFF", "#FFD6F0", "#C4B5FD" }
-local m = dotMetrics()
-local fields = {}
-local function arcInset(yc)
-local dy
-if yc < R then dy = R - yc elseif yc > H - R then dy = yc - (H - R) else return 0 end
-return R - math.sqrt(math.max(0, R * R - dy * dy))
-end
-local function band(y0, h)
-local inset = arcInset(y0 + h / 2)
-local w = W - 2 * inset
-if w <= 0 or h <= 0 then return end
-local clip = new("Frame", {
-Name = bandName or "DotBand", Position = UDim2.fromOffset(inset, y0), Size = UDim2.fromOffset(w, h),
-BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = zi or 0, ClipsDescendants = true, Active = false,
-}, parent)
--- field origin: the grid lattice point at or before (strip edge - M), so the field still covers the strip after a full drift
-local ox = math.floor((inset - M) / G) * G
-local oy = math.floor((y0 - M) / G) * G
-local nx = math.ceil((inset + w - ox) / G) + 1
-local ny = math.ceil((y0 + h - oy) / G) + 1
-local bi, bj = math.floor(ox / G + 0.5), math.floor(oy / G + 0.5)
-local lines = {}
-for j = 0, ny - 1 do
-local row = {}
-for i = 0, nx - 1 do
-row[#row + 1] = '<font color="' .. hexes[(bi + i + bj + j - 4) % 3 + 1] .. '">.</font>'
-end
-lines[#lines + 1] = table.concat(row)
-end
-fields[#fields + 1] = new("TextLabel", {
-Name = fieldName or "DotHolder", BackgroundTransparency = 1, BorderSizePixel = 0,
-Position = UDim2.fromOffset(ox - inset, oy - y0), Size = UDim2.fromOffset(nx * G, ny * G),
-Text = table.concat(lines, "\n"), RichText = true, Font = Enum.Font.RobotoMono, TextSize = m.size,
-LineHeight = m.lineMul, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.45, TextWrapped = false,
-TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = zi or 0, Active = false,
-}, clip)
-end
-local y = 0
-while y < R do local h = math.min(4, R - y) band(y, h) y = y + h end
-if H - 2 * R > 0 then band(R, H - 2 * R) end
-y = H - R
-while y < H do local h = math.min(4, H - y) band(y, h) y = y + h end
-return fields
-end
-function FHK.applyDotBg(on)
-FHK.dotTabs = on and true or false
-FHK.refreshTabBacking()
-local old = main:FindFirstChild("DotBg")
-if old then old:Destroy() end
-main.BackgroundTransparency = on and 1 or 0
-for _, d in ipairs(main:GetDescendants()) do
-if d:IsA("GuiObject") then
-local orig = d:GetAttribute("fhDotOrig")
-if on and (d.BackgroundColor3 == C.card or d.BackgroundColor3 == C.side) then
-if orig == nil then d:SetAttribute("fhDotOrig", d.BackgroundTransparency) end
-d.BackgroundTransparency = 0.8
-elseif (not on) and orig ~= nil then
-d.BackgroundTransparency = orig
-d:SetAttribute("fhDotOrig", nil)
-end
-if d:IsA("TextButton") then
-local g = d:FindFirstChild("DotBtnGrad")
-if on and d.BackgroundColor3 == C.acc and not g then
-d.BackgroundColor3 = Color3.new(1, 1, 1)
-new("UIGradient", { Name = "DotBtnGrad", Color = ColorSequence.new({
-ColorSequenceKeypoint.new(0, Color3.fromHex("#7b5cff")),
-ColorSequenceKeypoint.new(1, Color3.fromHex("#ff7ab6")),
-}) }, d)
-elseif (not on) and g then
-g:Destroy()
-d.BackgroundColor3 = C.acc
-end
-end
-end
-end
-if on then
-local bgF = new("Frame", { Name = "DotBg", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, main)
-local mc = main:FindFirstChildOfClass("UICorner")
-local cr = mc and mc.CornerRadius or UDim.new(0, 20)
-U.round(bgF, cr)
-local dg = new("UIGradient", { Rotation = 135, Color = ColorSequence.new({
-ColorSequenceKeypoint.new(0, Color3.fromHex("#4c2fe0")),
-ColorSequenceKeypoint.new(0.275, Color3.fromHex("#9b5cff")),
-ColorSequenceKeypoint.new(0.5, Color3.fromHex("#ff7ab6")),
-ColorSequenceKeypoint.new(0.725, Color3.fromHex("#9b5cff")),
-ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
-}) }, bgF)
--- dots are clipped to the window's rounded shape (see FHK.dotShape)
-local R = math.min(math.max(0, cr.Scale * math.min(W, H) + cr.Offset), math.min(W, H) / 2)
-local fields = FHK.dotShape(bgF, W, H, R, 0, "DotHolder", "DotBand")
-if not LEAN then
-dg.Offset = Vector2.new(-0.5, 0)
-TweenService:Create(dg, TweenInfo.new(7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.5, 0) }):Play()
-for _, f in ipairs(fields) do FHK.dotDrift(f) end
-end
-end
-end
-
-
-FHK.rbWhite = Color3.new(1, 1, 1)
-FHK.rbColors = { "#FF6FB5", "#FFE27A", "#8DFFB0", "#6FD8FF", "#A48BFF" }
-FHK.rbTimes = { 0, 0.28, 0.5, 0.74, 1 }
-function FHK.prismSeq(hexes, times, trans)
-local ck, nk = {}, {}
-for i, t in ipairs(times) do
-local hv = hexes[(i - 1) % #hexes + 1]
-ck[#ck + 1] = ColorSequenceKeypoint.new(t, type(hv) == "string" and Color3.fromHex(hv) or hv)
-nk[#nk + 1] = NumberSequenceKeypoint.new(t, trans and trans[i] or 0)
-end
-return ColorSequence.new(ck), NumberSequence.new(nk)
-end
-function FHK.lineStops(lines)
-local s = { { 0, "#000000", 1 } }
-for _, L in ipairs(lines) do
-s[#s + 1] = { L[1], L[2], L[3] }
-s[#s + 1] = { L[1] + 0.003, L[2], L[3] }
-s[#s + 1] = { L[1] + 0.006, L[2], 1 }
-end
-s[#s + 1] = { 1, "#000000", 1 }
-return s
-end
-function FHK.stopSeq(stops)
-local ck, nk, last = {}, {}, -1
-for _, s in ipairs(stops) do
-local t = s[1]
-if t <= last then t = last + 0.0005 end
-last = t
-ck[#ck + 1] = ColorSequenceKeypoint.new(t, type(s[2]) == "string" and Color3.fromHex(s[2]) or s[2])
-nk[#nk + 1] = NumberSequenceKeypoint.new(t, s[3] or 0)
-end
-return ColorSequence.new(ck), NumberSequence.new(nk)
-end
-FHK.PRISM_LOOK = {
-Prismhop = {
-bg = { hex = { "#24124F", "#0C0A22", "#141A44", "#2A0F45" }, t = { 0, 0.35, 0.7, 1 } },
-layers = {
-{ rot = 72, stops = FHK.lineStops({ { 0.06, "#FF6FB5", 0.7 }, { 0.24, "#6FD8FF", 0.75 }, { 0.42, "#FFE27A", 0.7 }, { 0.61, "#A48BFF", 0.75 }, { 0.8, "#8DFFB0", 0.7 } }) },
-{ rot = 64, stops = FHK.lineStops({ { 0.14, "#6FD8FF", 0.8 }, { 0.33, "#FF6FB5", 0.8 }, { 0.52, "#A48BFF", 0.8 }, { 0.9, "#FFE27A", 0.8 } }) },
-},
-rot = 60, cardT = 0.35,
-},
-Prismatichop = {
-bg = { hex = { "#1B0B3A", "#0A0716", "#062A33", "#2A0B2E" }, t = { 0, 0.4, 0.75, 1 } },
-layers = {
-{ rot = 35, stops = {
-{ 0, "#000000", 1 }, { 0.3, "#000000", 1 }, { 0.3005, "#0C3A46", 0.4 }, { 0.52, "#0C3A46", 0.4 }, { 0.5205, "#000000", 1 },
-{ 0.66, "#000000", 1 }, { 0.6605, "#7A1F6B", 0.45 }, { 0.72, "#7A1F6B", 0.45 }, { 0.7205, "#000000", 1 },
-{ 0.8, "#000000", 1 }, { 0.8005, "#FFD56B", 0.7 }, { 0.8015, "#FFD56B", 0.7 }, { 0.802, "#000000", 1 }, { 1, "#000000", 1 },
-} },
-{ rot = 120, stops = FHK.lineStops({ { 0.2, "#6DF7FF", 0.8 }, { 0.7, "#FF5FD2", 0.8 } }) },
-},
-rot = 130, cardT = 0.3, knobRot = 45,
-},
-}
--- keeps rainbow accent elements in sync with their state (filled = accent colour when active)
-function FHK.rbSync()
-local W = FHK.rbWhite
-for _, h in ipairs(FHK.rbHosts or {}) do
-local o = h.obj
-if o.Parent then
-if h.kind == "fill" then
-if o.BackgroundColor3 == C.acc then o.BackgroundColor3 = W o:SetAttribute("fhRbWhite", "bg") end
-local act = o.BackgroundColor3 == W
-h.grad.Enabled = act
-for _, g in ipairs(h.orig) do g.Enabled = not act end
-if h.knob then h.knob.BackgroundColor3 = act and W or C.dim end
-else
-local act = o.Transparency < 0.5
-h.grad.Enabled = act
-o.Color = act and W or C.acc
-end
-end
-end
-end
-function FHK.applyPrismLogo(box, name)
-local old = box:FindFirstChild("ThemeLogo") if old then old:Destroy() end
-local og = box:FindFirstChild("FHLogoGrad") if og then og:Destroy() end
-local rb = FHK.prismSeq(FHK.rbColors, FHK.rbTimes)
-if name == "Prismhop" then
-box.BackgroundColor3 = FHK.rbWhite
-box:SetAttribute("fhPrismBox", true)
-new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = rb }, box)
-new("TextLabel", {
-Name = "ThemeLogo", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
-Position = UDim2.fromScale(0.5, 0.54), Size = UDim2.fromScale(0.5, 0.5), Text = "▲",
-Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.fromHex("#0B0A1E"), ZIndex = box.ZIndex + 2,
-}, box)
-else
-local gem = new("TextLabel", {
-Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.fromScale(0.9, 0.9), AnchorPoint = Vector2.new(0.5, 0.5),
-Position = UDim2.fromScale(0.5, 0.5), Text = "⬟", Font = Enum.Font.GothamBold, TextScaled = true,
-TextColor3 = FHK.rbWhite, ZIndex = box.ZIndex + 2,
-}, box)
-new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = rb }, gem)
-end
-end
--- every other theme gets a generated background (4 families) and an accent gradient from its own palette
-function FHK.genLook(name)
-if name == "FrostHop" or name == "Dothop" then return nil end
-local t, idx
-for k, th in ipairs(FHK.THEMES) do if th.name == name then t, idx = th, k end end
-if not (t and t.bg) then return nil end
-local bg = Color3.fromHex(t.bg)
-local acc = Color3.fromHex(t.acc)
-local hi = Color3.fromHex(t.hi)
-local dark = bg:Lerp(Color3.new(0, 0, 0), 0.4)
-local tint = bg:Lerp(acc, 0.16)
-local fam = idx % 4
-local layers
-if fam == 0 then
-layers = {
-{ rot = 72, stops = FHK.lineStops({ { 0.08, acc, 0.7 }, { 0.36, hi, 0.8 }, { 0.62, acc, 0.7 }, { 0.86, hi, 0.8 } }) },
-{ rot = 64, stops = FHK.lineStops({ { 0.2, hi, 0.85 }, { 0.5, acc, 0.85 }, { 0.78, hi, 0.85 } }) },
-}
-elseif fam == 1 then
-layers = {
-{ rot = 35, stops = {
-{ 0, bg, 1 }, { 0.3, bg, 1 }, { 0.3005, acc, 0.6 }, { 0.5, acc, 0.6 }, { 0.5005, bg, 1 },
-{ 0.7, bg, 1 }, { 0.7005, hi, 0.75 }, { 0.72, hi, 0.75 }, { 0.7205, bg, 1 }, { 1, bg, 1 },
-} },
-}
-elseif fam == 2 then
-layers = {
-{ rot = 45, stops = { { 0, acc, 1 }, { 0.5, acc, 0.8 }, { 1, acc, 1 } } },
-{ rot = 135, stops = { { 0, hi, 1 }, { 0.45, hi, 0.9 }, { 0.6, hi, 1 }, { 1, hi, 1 } } },
-}
-else
-layers = {
-{ rot = 90, stops = FHK.lineStops({ { 0.1, acc, 0.8 }, { 0.3, hi, 0.85 }, { 0.5, acc, 0.8 }, { 0.7, hi, 0.85 }, { 0.9, acc, 0.8 } }) },
-}
-end
-return {
-bg = { hex = { dark, bg, tint, dark }, t = { 0, 0.4, 0.75, 1 } },
-layers = layers,
-rot = 60 + (idx % 3) * 30,
-cardT = 0.3,
-accent = ColorSequence.new({ ColorSequenceKeypoint.new(0, acc), ColorSequenceKeypoint.new(1, hi) }),
-}
-end
--- drawn logo for themes without a bespoke one: accent tile with a dark symbol (no font glyphs, so nothing renders as a box)
-function FHK.buildSymbolLogo(box, name)
-local idx, t = 1, nil
-for k, th in ipairs(FHK.THEMES) do if th.name == name then idx, t = k, th end end
-if not (t and t.bg) then return end
-local bg = Color3.fromHex(t.bg)
-local acc = Color3.fromHex(t.acc)
-local hi = Color3.fromHex(t.hi)
-local ink = bg:Lerp(Color3.new(0, 0, 0), 0.25)
-local white = FHK.rbWhite
-box.BackgroundColor3 = white
-box:SetAttribute("fhPrismBox", true)
-new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, acc), ColorSequenceKeypoint.new(1, hi) }) }, box)
-local root = new("Frame", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = box.ZIndex + 2 }, box)
-local z = box.ZIndex + 3
-local function piece(x, y, w, h, rot, col, round)
-local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(w, h), Rotation = rot, BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = z }, root)
-U.round(f, round and UDim.new(0.5, 0) or UDim.new(0, 2))
-end
-local function ring(x, y, d, th, col)
-local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(d, d), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z }, root)
-U.round(f, UDim.new(0.5, 0))
-new("UIStroke", { Color = col, Thickness = th, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
-end
-local kind = idx % 6
-if kind == 0 then
-ring(0.5, 0.5, 0.6, 2.5, ink) piece(0.5, 0.5, 0.22, 0.22, 0, ink, true)
-elseif kind == 1 then
-piece(0.5, 0.5, 0.44, 0.44, 45, ink, false) piece(0.5, 0.5, 0.2, 0.2, 45, white, false)
-elseif kind == 2 then
-piece(0.32, 0.6, 0.12, 0.44, 0, ink, true) piece(0.5, 0.42, 0.12, 0.64, 0, ink, true) piece(0.68, 0.55, 0.12, 0.5, 0, ink, true)
-elseif kind == 3 then
-piece(0.5, 0.5, 0.66, 0.11, 0, ink, true) piece(0.5, 0.5, 0.66, 0.11, 60, ink, true) piece(0.5, 0.5, 0.66, 0.11, 120, ink, true)
-elseif kind == 4 then
-piece(0.4, 0.56, 0.14, 0.56, -30, ink, true) piece(0.6, 0.56, 0.14, 0.56, 30, ink, true)
-else
-ring(0.5, 0.5, 0.7, 2, ink) ring(0.5, 0.5, 0.46, 2, ink) piece(0.5, 0.5, 0.2, 0.2, 0, ink, true)
-end
-end
-function FHK.logoPal(name)
-local idx, t = 1, nil
-for k, th in ipairs(FHK.THEMES) do if th.name == name then idx, t = k, th end end
-if not (t and t.bg) then return nil end
-local bg, acc, hi = Color3.fromHex(t.bg), Color3.fromHex(t.acc), Color3.fromHex(t.hi)
-return { idx = idx, acc = acc, hi = hi, ink = bg:Lerp(Color3.new(0, 0, 0), 0.3) }
-end
-FHK.MOTIFS = { "orbit", "gem", "equal", "asterisk", "stair", "nova" }
--- animated logo: accent tile with a moving sheen, plus one of six animated motifs (opts.motif / opts.ink / opts.rainbow)
-function FHK.buildAnimLogo(box, name, opts)
-opts = opts or {}
-local P = FHK.logoPal(name)
-if not P then return end
-local motif = opts.motif or FHK.MOTIFS[(P.idx % #FHK.MOTIFS) + 1]
-local ink = opts.ink or P.ink
-local W = FHK.rbWhite
-local acc, hi = P.acc, P.hi
-box.BackgroundColor3 = W
-box:SetAttribute("fhPrismBox", true)
-local tile = ColorSequence.new({ ColorSequenceKeypoint.new(0, acc), ColorSequenceKeypoint.new(1, hi) })
-if opts.rainbow then tile = FHK.prismSeq(FHK.rbColors, FHK.rbTimes) end
-new("UIGradient", { Name = "FHLogoGrad", Rotation = 45, Color = tile }, box)
-local bc = box:FindFirstChildOfClass("UICorner")
-local cr = bc and bc.CornerRadius or UDim.new(0.3, 0)
-local root = new("Frame", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = box.ZIndex + 2 }, box)
-local z = box.ZIndex + 3
-local function loop(o, props, secs, style, dir)
-TweenService:Create(o, TweenInfo.new(secs, style or Enum.EasingStyle.Sine, dir or Enum.EasingDirection.InOut, -1, false), props):Play()
-end
-local function yoyo(o, props, secs)
-TweenService:Create(o, TweenInfo.new(secs, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), props):Play()
-end
-local function piece(parent, x, y, w, h, rot, col, round, tr)
-local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(w, h), Rotation = rot or 0, BackgroundColor3 = col, BackgroundTransparency = tr or 0, BorderSizePixel = 0, ZIndex = z }, parent or root)
-U.round(f, round and UDim.new(0.5, 0) or UDim.new(0, 2))
-return f
-end
-local function ring(x, y, d, th, col)
-local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(d, d), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z }, root)
-U.round(f, UDim.new(0.5, 0))
-local st = new("UIStroke", { Color = col, Thickness = th, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
-return f, st
-end
-local function holder()
-return new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z }, root)
-end
--- sheen that sweeps across the tile every few seconds
-local sheen = new("Frame", { Name = "Shine", BackgroundColor3 = W, Size = UDim2.new(1, 0, 1, 0), BorderSizePixel = 0, ZIndex = z + 8 }, root)
-U.round(sheen, cr)
-local sg = new("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 1), NumberSequenceKeypoint.new(0.5, 0.78), NumberSequenceKeypoint.new(0.6, 1), NumberSequenceKeypoint.new(1, 1) }) }, sheen)
-task.spawn(function()
-while root.Parent do
-sg.Offset = Vector2.new(-1, 0)
-TweenService:Create(sg, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Offset = Vector2.new(1, 0) }):Play()
-task.wait(4)
-end
-end)
-if motif == "orbit" then
-local _, st = ring(0.5, 0.5, 0.8, 3, W)
-local arc = new("UIGradient", { Rotation = 0, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.12, 0.3), NumberSequenceKeypoint.new(0.24, 1), NumberSequenceKeypoint.new(1, 1) }) }, st)
-loop(arc, { Rotation = 360 }, 3.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-local orb = holder()
-for i = 0, 3 do
-local a = math.rad(i * 90)
-piece(orb, 0.5 + math.cos(a) * 0.39, 0.5 + math.sin(a) * 0.39, 0.1, 0.1, 45, (i % 2 == 0) and W or hi, true)
-end
-loop(orb, { Rotation = -360 }, 6, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-local core = piece(root, 0.5, 0.5, 0.22, 0.22, 45, ink, false)
-yoyo(core, { Size = UDim2.fromScale(0.28, 0.28) }, 1.1)
-piece(root, 0.5, 0.5, 0.08, 0.08, 45, W, false)
-elseif motif == "gem" then
-local gem = piece(root, 0.5, 0.5, 0.5, 0.5, 45, ink, false)
-loop(gem, { Rotation = 405 }, 6, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-piece(gem, 0.3, 0.3, 0.36, 0.36, 45, W, false, 0.45)
-for i, p in ipairs({ { 0.14, 0.2 }, { 0.84, 0.3 }, { 0.78, 0.84 } }) do
-local s = piece(root, p[1], p[2], 0.09, 0.09, 45, W, false)
-yoyo(s, { BackgroundTransparency = 0.85 }, 0.7 + i * 0.25)
-end
-elseif motif == "equal" then
-for i, x in ipairs({ 0.28, 0.42, 0.58, 0.72 }) do
-local bar = piece(root, x, 0.52, 0.1, 0.34, 0, ink, true)
-yoyo(bar, { Size = UDim2.fromScale(0.1, 0.62) }, 0.45 + i * 0.12)
-end
-piece(root, 0.5, 0.86, 0.7, 0.05, 0, ink, true)
-elseif motif == "asterisk" then
-local a = holder()
-for k = 0, 2 do piece(a, 0.5, 0.5, 0.66, 0.1, k * 60, ink, true) end
-loop(a, { Rotation = 360 }, 5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-local b = holder()
-for k = 0, 2 do piece(b, 0.5, 0.5, 0.9, 0.035, k * 60 + 30, W, true, 0.2) end
-loop(b, { Rotation = -360 }, 8, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-local c = piece(root, 0.5, 0.5, 0.16, 0.16, 0, W, true)
-yoyo(c, { Size = UDim2.fromScale(0.24, 0.24) }, 0.8)
-elseif motif == "stair" then
-local g = holder()
-for i = 0, 5 do piece(g, 0.5, 0.2 + i * 0.12, 0.1 + i * 0.12, 0.085, 0, ink, false) end
-yoyo(g, { Position = UDim2.fromScale(0.5, 0.56) }, 1.4)
-local sp = piece(root, 0.5, 0.1, 0.07, 0.07, 45, W, false)
-yoyo(sp, { BackgroundTransparency = 0.8 }, 0.9)
-else
-for k = 0, 2 do
-local f, st = ring(0.5, 0.5, 0.3, 2, W)
-task.delay(k * 0.9, function()
-if not root.Parent then return end
-loop(f, { Size = UDim2.fromScale(1, 1) }, 2.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-loop(st, { Transparency = 1 }, 2.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-end)
-end
-local c = piece(root, 0.5, 0.5, 0.24, 0.24, 45, ink, false)
-yoyo(c, { Size = UDim2.fromScale(0.3, 0.3) }, 1.0)
-end
-return root
-end
-function FHK.mirror(hexes, times)
-local h, t = {}, {}
-for i = 1, #times do h[i] = hexes[i] t[i] = times[i] * 0.5 end
-for i = #times - 1, 1, -1 do h[#h + 1] = hexes[i] t[#t + 1] = 1 - times[i] * 0.5 end
-return h, t
-end
-function FHK.driftGrad(g, a, b, secs)
-if LEAN or not g then return g end
-g.Offset = a
-TweenService:Create(g, TweenInfo.new(secs, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = b }):Play()
-return g
-end
-function FHK.applyRainbow(name)
-local look = FHK.PRISM_LOOK[name] or FHK.genLook(name)
-local on = look ~= nil
-local W = FHK.rbWhite
--- undo the previous prism look
-for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("UIGradient") then
-if d.Name == "FHRainbow" then d:Destroy()
-elseif d:GetAttribute("fhRbOff") then d.Enabled = true d:SetAttribute("fhRbOff", nil) end
-elseif d.Name == "FHStreaks" or d.Name == "FHDotField" then
-d:Destroy()
-elseif d:IsA("UIStroke") then
-if d:GetAttribute("fhRbWhite") then d.Color = C.acc d:SetAttribute("fhRbWhite", nil) end
-elseif d:IsA("GuiObject") then
-local kind = d:GetAttribute("fhRbWhite")
-if kind == "bg" and d.BackgroundColor3 == W then d.BackgroundColor3 = C.acc
-elseif kind == "text" and d.TextColor3 == W then d.TextColor3 = C.text end
-if kind then d:SetAttribute("fhRbWhite", nil) end
-if d:GetAttribute("fhRbRot") then d.Rotation = 0 d:SetAttribute("fhRbRot", nil) end
-if d:GetAttribute("fhRbKnob") then local sw = d.Parent local on = sw and (sw.BackgroundColor3 == C.acc or sw.BackgroundColor3 == W) d.BackgroundColor3 = on and C.bg or C.dim d:SetAttribute("fhRbKnob", nil) end
-local t = d:GetAttribute("fhRbT")
-if t ~= nil then d.BackgroundTransparency = t d:SetAttribute("fhRbT", nil) end
-end
-end
--- background: a multi-colour gradient on the snow layer (always present, sits behind everything)
-local snow = main:FindFirstChild("Snow")
-if snow then
-snow.BackgroundTransparency = on and 0 or 1
-snow.BackgroundColor3 = W
-end
-if on then
-main.BackgroundTransparency = 1
-if snow then
-if not snow:FindFirstChildOfClass("UICorner") then U.round(snow, 20) end
-FHK.driftGrad(new("UIGradient", { Name = "FHRainbow", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, snow), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
-for li, layer in ipairs(look.layers) do
-local f = new("Frame", { Name = "FHStreaks", BackgroundColor3 = W, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0 }, snow)
-local cs, ns = FHK.stopSeq(layer.stops)
-local sg = new("UIGradient", { Rotation = layer.rot, Color = cs, Transparency = ns }, f)
-local dir = li % 2 == 1 and 1 or -1
-FHK.driftGrad(sg, Vector2.new(-0.8 * dir, 0), Vector2.new(0.8 * dir, 0), 7 + li * 2.5)
-end
-end
-elseif FHK.UI_NAME ~= "Dothop" then
-main.BackgroundTransparency = 0
-end
--- cards and sidebar: translucent over the gradient
-for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("GuiObject") and d.BackgroundTransparency < 1 then
-if on and d.BackgroundColor3 == C.card then
-d:SetAttribute("fhRbT", d.BackgroundTransparency) d.BackgroundTransparency = look.cardT
-elseif on and d.BackgroundColor3 == C.side then
-d:SetAttribute("fhRbT", d.BackgroundTransparency) d.BackgroundTransparency = 1
-end
-end
-end
--- rainbow accents: buttons, toggles, slider fills, outlines, stat numbers
-FHK.rbHosts = {}
-if on then
-local rb = look.accent or (FHK.prismSeq(FHK.rbColors, FHK.rbTimes))
-for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("GuiObject") and d.Name == "FHStatValue" then
-d:SetAttribute("fhRbWhite", "text")
-d.TextColor3 = W
-new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
-elseif d:IsA("TextButton") and d.Size.X.Offset == 46 and d.Size.Y.Offset == 24 then
-local orig = {}
-for _, g in ipairs(d:GetChildren()) do
-if g:IsA("UIGradient") then g:SetAttribute("fhRbOff", true) orig[#orig + 1] = g end
-end
-local g = new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
-local knob
-for _, c in ipairs(d:GetChildren()) do
-if c:IsA("Frame") and c.Size.X.Offset == 18 then knob = c end
-end
-if knob then
-knob:SetAttribute("fhRbKnob", true)
-if look.knobRot then knob.Rotation = look.knobRot knob:SetAttribute("fhRbRot", true) end
-end
-FHK.rbHosts[#FHK.rbHosts + 1] = { kind = "fill", obj = d, grad = g, orig = orig, knob = knob }
-elseif d:IsA("GuiObject") and d.BackgroundColor3 == C.acc and d.BackgroundTransparency < 1 then
-local orig = {}
-for _, g in ipairs(d:GetChildren()) do
-if g:IsA("UIGradient") then g:SetAttribute("fhRbOff", true) orig[#orig + 1] = g end
-end
-local g = new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
-FHK.rbHosts[#FHK.rbHosts + 1] = { kind = "fill", obj = d, grad = g, orig = orig }
-elseif d:IsA("UIStroke") and d.Color == C.acc then
-d:SetAttribute("fhRbWhite", "stroke")
-local g = new("UIGradient", { Name = "FHRainbow", Color = rb }, d)
-FHK.rbHosts[#FHK.rbHosts + 1] = { kind = "stroke", obj = d, grad = g }
-end
-end
-end
-FHK.rbSync()
-FHK.rbOn = on
-if not FHK.rbLoop then
-FHK.rbLoop = true
-task.spawn(function()
-while not shuttingDown do
-task.wait(0.2)
-pcall(FHK.rbSync)
-end
-end)
-end
-end
-
-FHK.LOGO_GLYPH = {
-["VoidHop"]="◉", ["ZeroHop"]="⊘", ["SpectreHop"]="☾", ["GhostHop"]="◌", ["RiftHop"]="✦", ["CipherHop"]="⌬",
-["ChromeHop"]="⬢", ["ReactorHop"]="☢", ["NullHop"]="∅", ["KineticHop"]="⚡", ["OverdriveHop"]="✹", ["BlackoutHop"]="●",
-["TempestHop"]="☁", ["WarpHop"]="✧", ["HaloHop"]="◎", ["VenomHop"]="☣", ["RaidHop"]="⚔", ["ApexHop"]="▲",
-["NovaCoreHop"]="✺", ["EclipseHop"]="◐", ["BloodHop"]="♦", ["OniHop"]="☗", ["KarmaHop"]="☯", ["HexHop"]="⬡",
-["ByteHop"]="⎔", ["RogueHop"]="♠", ["ShogunHop"]="♜", ["SamuraiHop"]="✠", ["NinjaHop"]="✴", ["WraithHop"]="☄",
-["ReaperHop"]="☠", ["HellHop"]="♨", ["DemonHop"]="♆", ["ViperHop"]="⚚", ["CobraHop"]="⌘", ["FalconHop"]="➤",
-["RavenHop"]="🦇", ["WolfHop"]="☽", ["TigerHop"]="⚑", ["DragonHop"]="♞", ["KrakenHop"]="⎈", ["YakuzaHop"]="✪",
-["MafiaHop"]="♛", ["ArcadeHop"]="▣", ["RetroHop"]="◈", ["HoloHop"]="◇", ["DataHop"]="⌗", ["CodeHop"]="⌥",
-["NeuroHop"]="✱", ["MechaHop"]="⚙", ["Pillhop"]="◯", ["Capsulehop"]="◖", ["Lozenghop"]="◊", ["Pebblehop"]="⬤",
-["Bloomhop"]="✿", ["Dewhop"]="❋", ["Marblehop"]="◍", ["Jellyhop"]="⬟", ["Gummyhop"]="✧", ["Sorbethop"]="❂",
-["Mochihop"]="◕", ["Pearlhop"]="❍", ["Lollyhop"]="✽", ["Bouncehop"]="⟡", ["Gelhop"]="⌾", ["Softhop"]="◡",
-["Plushhop"]="♡", ["Cloudhop"]="☁", ["Snowcaphop"]="❄", ["Lagoonhop"]="≋", ["Aurahop"]="⁂", ["Sprinklehop"]="✳",
-["Ripplehop"]="≈", ["Breezehop"]="⌇", ["Fizzhop"]="✷", ["Foamhop"]="∴", ["Tapiohop"]="◔", ["Peachhop"]="♀",
-["Lilachop"]="❃", ["Opalhop"]="⬘", ["Dothop"]="⁙", ["Prismhop"]="◆", ["Prismatichop"]="❖",
-}
--- Dothop logo ("prism"): gradient tile with a sweeping shine, comet arcs orbiting two counter-rotating squares
--- that form a star, drifting sparks and a pulsing diamond core
-function FHK.buildDotLogo(box)
-local root = new("Frame", { Name = "ThemeLogo", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = box.ZIndex + 2 }, box)
-local z = root.ZIndex
-local bc = box:FindFirstChildOfClass("UICorner")
-local cr = bc and bc.CornerRadius or UDim.new(0.3, 0)
-local function kp(t, v) return NumberSequenceKeypoint.new(t, v) end
-local function ck(t, hex) return ColorSequenceKeypoint.new(t, Color3.fromHex(hex)) end
-local WHITE, PINK, SOFT = Color3.fromHex("#fefeff"), Color3.fromHex("#ff7ab6"), Color3.fromHex("#ffd6f0")
-local MID = UDim2.fromScale(0.5, 0.5)
-local ANCH = Vector2.new(0.5, 0.5)
-local function spin(inst, secs, to, style, dir, rep, rev)
-TweenService:Create(inst, TweenInfo.new(secs, style or Enum.EasingStyle.Linear, dir or Enum.EasingDirection.Out, rep or -1, rev or false), to):Play()
-end
-local function layer(name, color, zi)
-local f = new("Frame", { Name = name, BackgroundColor3 = color, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = zi }, root)
-U.round(f, cr)
-return f
-end
-local bg = layer("Bg", WHITE, z)
-new("UIGradient", { Rotation = 45, Color = ColorSequence.new({ ck(0, "#2a14c4"), ck(0.5, "#7a3df2"), ck(1, "#ff6fb5") }) }, bg)
-local pool1 = layer("PoolPink", PINK, z + 1)
-new("UIGradient", { Rotation = 45, Transparency = NumberSequence.new({ kp(0, 1), kp(0.45, 1), kp(1, 0.6) }) }, pool1)
-local pool2 = layer("PoolBlue", Color3.fromHex("#5ec8ff"), z + 2)
-new("UIGradient", { Rotation = 225, Transparency = NumberSequence.new({ kp(0, 1), kp(0.5, 1), kp(1, 0.72) }) }, pool2)
-local inset = new("Frame", { Name = "Inset", AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(0.92, 0.92), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z + 3 }, root)
-U.round(inset, UDim.new(cr.Scale, math.floor(cr.Offset * 0.9)))
-new("UIStroke", { Color = SOFT, Thickness = 1, Transparency = 0.78, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, inset)
-local function ring(size, thick, tr, color, zi)
-local f = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(size, size), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = zi }, root)
-local c = new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, f)
-c:SetAttribute("fhKeep", true)
-local st = new("UIStroke", { Color = color, Thickness = thick, Transparency = tr, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
-return f, st
-end
-ring(0.78, 1, 0.8, WHITE, z + 3)
-local function arc(color, startRot, zi)
-local _, st = ring(0.78, 3, 0, color, zi)
-local g = new("UIGradient", { Rotation = startRot, Transparency = NumberSequence.new({ kp(0, 0), kp(0.08, 0.35), kp(0.16, 1), kp(1, 1) }) }, st)
-spin(g, 6, { Rotation = startRot + 360 })
-end
-arc(WHITE, 0, z + 5)
-arc(PINK, 180, z + 5)
-local function square(color, startRot, dir)
-local f = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(0.45, 0.45), BackgroundTransparency = 1, BorderSizePixel = 0, Rotation = startRot, ZIndex = z + 4 }, root)
-U.round(f, 3)
-new("UIStroke", { Color = color, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
-spin(f, 14, { Rotation = startRot + dir * 360 })
-end
-square(WHITE, 0, 1)
-square(SOFT, 45, -1)
-local orb = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z + 6 }, root)
-for i = 0, 3 do
-local a = math.rad(i * 90)
-new("Frame", {
-AnchorPoint = ANCH, Position = UDim2.fromScale(0.5 + math.cos(a) * 0.39, 0.5 + math.sin(a) * 0.39), Size = UDim2.fromScale(0.05, 0.05),
-BackgroundColor3 = (i % 2 == 0) and SOFT or Color3.fromHex("#c4b5fd"), BorderSizePixel = 0, Rotation = 45, ZIndex = z + 6,
-}, orb)
-end
-spin(orb, 20, { Rotation = -360 })
-local core = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(0.22, 0.22), BackgroundColor3 = WHITE, BorderSizePixel = 0, Rotation = 45, ZIndex = z + 7 }, root)
-U.round(core, 5)
-new("UIGradient", { Rotation = 45, Color = ColorSequence.new({ ck(0, "#ffffff"), ck(1, "#ffa6d8") }) }, core)
-new("UIStroke", { Color = WHITE, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, core)
-local inner = new("Frame", { AnchorPoint = ANCH, Position = MID, Size = UDim2.fromScale(0.4, 0.4), BackgroundColor3 = Color3.fromHex("#7a3df2"), BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = z + 8 }, core)
-U.round(inner, 3)
-spin(core, 1.1, { Size = UDim2.fromScale(0.27, 0.27) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-local shine = layer("Shine", WHITE, z + 9)
-local sg = new("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({ kp(0, 1), kp(0.4, 1), kp(0.5, 0.8), kp(0.6, 1), kp(1, 1) }) }, shine)
-task.spawn(function()
-while root.Parent do
-sg.Offset = Vector2.new(-1, 0)
-TweenService:Create(sg, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Offset = Vector2.new(1, 0) }):Play()
-task.wait(4)
-end
-end)
-return root
-end
-function FHK.applyLogo(name)
-for _, c in ipairs(gui:GetDescendants()) do
-if c.Name == "FrostHopCrystal" then
-local box = c.Parent
-local og = box:FindFirstChild("FHLogoGrad") if og then og:Destroy() end
-if box:GetAttribute("fhPrismBox") then box.BackgroundColor3 = C.sel box:SetAttribute("fhPrismBox", nil) end
-local old = box:FindFirstChild("ThemeLogo") if old then old:Destroy() end
-local fsh = box:FindFirstChild("FHLogoSheen") if fsh then fsh.Visible = (name == "FrostHop") end
-if name == "FrostHop" then
-c.Visible = true
-else
-c.Visible = false
-if name == "Dothop" then FHK.buildDotLogo(box)
-elseif name == "Prismhop" then FHK.buildAnimLogo(box, name, { motif = "stair", rainbow = true, ink = Color3.fromHex("#0B0A1E") })
-elseif name == "Prismatichop" then FHK.buildAnimLogo(box, name, { motif = "gem", rainbow = true })
-else FHK.buildAnimLogo(box, name) end
-end
-end
-end
-end
--- the collapsed bar (the "-" pill) gets the same background as the window of its theme
-function FHK.applySquareBg(name)
-local sq = FHK.sqFrame
-if not (sq and sq.Parent) then return end
-for _, d in ipairs(sq:GetChildren()) do
-if d.Name == "FHSqBg" or d.Name == "FHSqGrad" then d:Destroy() end
-end
-if FHK.sqCornerConn then FHK.sqCornerConn:Disconnect() FHK.sqCornerConn = nil end
-local look = nil
-if name ~= "Dothop" then look = FHK.PRISM_LOOK[name] or FHK.genLook(name) end
-if name ~= "Dothop" and not look then
-sq.BackgroundColor3, sq.BackgroundTransparency = FHK.rbWhite, 0
-if LEAN then sq.BackgroundColor3 = C.bg return end
-FHK.driftGrad(new("UIGradient", { Name = "FHSqGrad", Rotation = 35, Color = ColorSequence.new({
-ColorSequenceKeypoint.new(0, C.bg),
-ColorSequenceKeypoint.new(0.5, C.bg:Lerp(C.acc, 0.12)),
-ColorSequenceKeypoint.new(1, C.bg),
-}) }, sq), Vector2.new(-0.6, 0), Vector2.new(0.6, 0), 9)
-return
-end
-local W = FHK.rbWhite
-sq.BackgroundColor3, sq.BackgroundTransparency = W, 0
-local corner = sq:FindFirstChildOfClass("UICorner")
-local made = {}
-if name == "Dothop" then
-FHK.driftGrad(new("UIGradient", { Name = "FHSqGrad", Rotation = 135, Color = ColorSequence.new({
-ColorSequenceKeypoint.new(0, Color3.fromHex("#4c2fe0")),
-ColorSequenceKeypoint.new(0.275, Color3.fromHex("#9b5cff")),
-ColorSequenceKeypoint.new(0.5, Color3.fromHex("#ff7ab6")),
-ColorSequenceKeypoint.new(0.725, Color3.fromHex("#9b5cff")),
-ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
-}) }, sq), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
-local rS = corner and (corner.CornerRadius.Scale * 54 + corner.CornerRadius.Offset) or 27
-local sqFields = FHK.dotShape(sq, 360, 54, rS, 0, "FHSqDots", "FHSqBg")
-for _, f in ipairs(sqFields) do FHK.dotDrift(f) end
-else
-FHK.driftGrad(new("UIGradient", { Name = "FHSqGrad", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, sq), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
-for li, layer in ipairs(look.layers) do
-local f = new("Frame", { Name = "FHSqBg", BackgroundColor3 = W, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, Active = false }, sq)
-local c = new("UICorner", { CornerRadius = corner and corner.CornerRadius or UDim.new(0, 27) }, f)
-c:SetAttribute("fhKeep", true)
-made[#made + 1] = c
-local cs, ns = FHK.stopSeq(layer.stops)
-local sg = new("UIGradient", { Rotation = layer.rot, Color = cs, Transparency = ns }, f)
-local dir = li % 2 == 1 and 1 or -1
-FHK.driftGrad(sg, Vector2.new(-0.8 * dir, 0), Vector2.new(0.8 * dir, 0), 7 + li * 2.5)
-end
-end
-if corner and #made > 0 then
-FHK.sqCornerConn = corner:GetPropertyChangedSignal("CornerRadius"):Connect(function()
-for _, c in ipairs(made) do if c.Parent then c.CornerRadius = corner.CornerRadius end end
-end)
-end
-end
-
-function FHK.applyWindowAnim()
-local old = main:FindFirstChild("FHBgAnim")
-if old then old:Destroy() end
-if LEAN then main.BackgroundColor3 = C.bg return end
-main.BackgroundColor3 = FHK.rbWhite
-local g = new("UIGradient", { Name = "FHBgAnim", Rotation = 35, Offset = Vector2.new(-0.6, 0), Color = ColorSequence.new({
-ColorSequenceKeypoint.new(0, C.bg),
-ColorSequenceKeypoint.new(0.5, C.bg:Lerp(C.acc, 0.12)),
-ColorSequenceKeypoint.new(1, C.bg),
-}) }, main)
-TweenService:Create(g, TweenInfo.new(9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0) }):Play()
-end
--- Prismatichop: white text gets a slow pastel sheen and a soft pink outline; reverted for every other theme
-function FHK.applyTextFx(on)
-for _, d in ipairs(gui:GetDescendants()) do
-if (d:IsA("TextLabel") or d:IsA("TextButton")) and d:GetAttribute("fhTxtFx") then
-d:SetAttribute("fhTxtFx", nil)
-d.TextStrokeTransparency = 1
-local g = d:FindFirstChild("FHTextGrad")
-if g then g:Destroy() end
-end
-end
-if not on then return end
-local sheen = FHK.prismSeq({ "#FFFFFF", "#FFC2F5", "#BDF3FF", "#FFFFFF", "#E7D9FF" }, { 0, 0.3, 0.55, 0.8, 1 })
-for _, d in ipairs(gui:GetDescendants()) do
-if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Name ~= "FHStatValue" and d.Text ~= "" then
-local c = d.TextColor3
-if c.R + c.G + c.B > 2.4 then
-d:SetAttribute("fhTxtFx", true)
-d.TextStrokeColor3 = Color3.fromHex("#FF6FB5")
-d.TextStrokeTransparency = 0.72
-local g = new("UIGradient", { Name = "FHTextGrad", Color = sheen, Rotation = 90 }, d)
-FHK.driftGrad(g, Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 6)
-end
-end
-end
-end
-function FHK.applyTheme(idx)
-local t = FHK.THEMES[idx] or FHK.THEMES[1]
-local nc = FHK.themePalette(t)
-local old = {}
-for k, v in pairs(C) do old[k] = v end
-local oldName = FHK.UI_NAME
-FHK.UI_NAME = t.name
-local swaps = {}
-for k, v in pairs(nc) do
-if old[k] then swaps[#swaps + 1] = { old[k], v } end
-end
-local function remap(c)
-for _, sw in ipairs(swaps) do
-if c == sw[1] then return sw[2] end
-end
--- pure white is the rainbow base colour, so it is left alone
-if c.R > 0.9 and c.G > 0.9 and c.B > 0.9 then return nil end
-local best, bd = nil, 0.25
-for _, sw in ipairs(swaps) do
-local o = sw[1]
-local dd = math.sqrt((c.R - o.R) ^ 2 + (c.G - o.G) ^ 2 + (c.B - o.B) ^ 2)
-if dd < bd then best, bd = sw[2], dd end
-end
-return best
-end
-local GRAD_KEEP = { FHRainbow = true, FHStreaks = true, FHBgAnim = true, FHSqGrad = true, FHLogoGrad = true, FHTextGrad = true, DotBtnGrad = true }
-for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("GuiObject") then
-local nb = remap(d.BackgroundColor3)
-if nb then d.BackgroundColor3 = nb end
-end
-if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
-local nt = remap(d.TextColor3)
-if nt then d.TextColor3 = nt end
-if d.Text == oldName then d.Text = t.name end
-end
-if d:IsA("UIStroke") then
-local ns = remap(d.Color)
-if ns then d.Color = ns end
-end
-if d:IsA("UIGradient") and not GRAD_KEEP[d.Name] then
-local keys, changed = {}, false
-for i, kp in ipairs(d.Color.Keypoints) do
-local nk = remap(kp.Value)
-if nk then keys[i] = ColorSequenceKeypoint.new(kp.Time, nk) changed = true else keys[i] = kp end
-end
-if changed then d.Color = ColorSequence.new(keys) end
-end
-if d:IsA("ImageLabel") or d:IsA("ImageButton") then
-local ni = remap(d.ImageColor3)
-if ni then d.ImageColor3 = ni end
-end
-end
-for k, v in pairs(nc) do C[k] = v end
-C.status, C.statusLine, C.btn, C.pill, C.pillText = C.card, C.line, C.sel, C.sel, C.acc
-FHK.applyDotBg(FHK.UI_NAME == "Dothop")
-FHK.applyLogo(FHK.UI_NAME)
-FHK.applyRainbow(FHK.UI_NAME)
-FHK.applySquareBg(FHK.UI_NAME)
-FHK.applyWindowAnim()
-FHK.restyleSliders()
-FHK.applyTabLook(FHK.UI_NAME)
-FHK.applyTextFx(FHK.UI_NAME == "Prismatichop")
-end
-if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
-FHK.ddRegistry = FHK.ddRegistry or {}
-function FHK.restyleDropdowns()
-for _, d in ipairs(FHK.ddRegistry) do pcall(d.restyle) end
-end
--- theme-aware dropdown: every color is read from C when drawn, so it follows the selected UI theme
-function FHK.themedDropdown(c, prefix, names, getIdx, onPick)
-local box = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(c) }, c)
-U.listLayout(box, 4)
-local head = new("TextButton", {
-Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = C.btn, BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = 1,
-}, box)
-U.round(head, 10)
-local st = U.stroke(head, C.line, 1, 0.2)
-U.hoverFx(head, C.btn, st)
-U.pressFx(head)
-local txt = U.lbl(head, { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -40, 1, 0), Text = "", Font = Enum.Font.GothamBold, TextSize = 14 })
-local arrow = U.lbl(head, {
-AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.new(0, 20, 1, 0),
-Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.GothamBold, TextColor3 = C.acc,
-})
-local rows = math.min(#names, 6)
-local list = new("ScrollingFrame", {
-Size = UDim2.new(1, 0, 0, rows * 34 + 6), BackgroundColor3 = C.deep, BorderSizePixel = 0, Visible = false, LayoutOrder = 2,
-ScrollBarThickness = 4, ScrollBarImageColor3 = C.acc, CanvasSize = UDim2.new(0, 0, 0, 0),
-AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
-}, box)
-U.round(list, 10)
-U.pad(list, 3, 6, 3, 6)
-U.listLayout(list, 2)
-local items = {}
-local d = {}
-local function restyleItem(i, hover)
-local b = items[i]
-if not b then return end
-local sel = (i == getIdx())
-b.BackgroundColor3 = C.sel
-b.BackgroundTransparency = sel and 0 or (hover and 0.5 or 1)
-b.TextColor3 = sel and C.acc or C.text
-end
-function d.restyle()
-head.BackgroundColor3 = C.btn
-st.Color = C.line
-txt.Text = prefix .. ": " .. tostring(names[getIdx()] or names[1])
-txt.TextColor3 = C.text
-arrow.TextColor3 = C.acc
-list.BackgroundColor3 = C.deep
-list.ScrollBarImageColor3 = C.acc
-for i = 1, #items do restyleItem(i, false) end
-end
-function d.close()
-list.Visible = false
-arrow.Text = "▼"
-end
-for i, name in ipairs(names) do
-local b = new("TextButton", {
-Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.sel, BackgroundTransparency = 1, BorderSizePixel = 0,
-Text = "  " .. name, Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text,
-TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, LayoutOrder = i,
-}, list)
-U.round(b, 8)
-items[i] = b
-b.MouseEnter:Connect(function() restyleItem(i, true) end)
-b.MouseLeave:Connect(function() restyleItem(i, false) end)
-b.MouseButton1Click:Connect(function()
-d.close()
-onPick(i)
-FHK.restyleDropdowns()
-end)
-end
-head.MouseButton1Click:Connect(function()
-if list.Visible then d.close() return end
-for _, o in ipairs(FHK.ddRegistry) do if o ~= d then o.close() end end
-list.Visible = true
-arrow.Text = "▲"
-d.restyle()
-task.defer(function()
-list.CanvasPosition = Vector2.new(0, math.max(0, (getIdx() - 2) * 34))
-end)
-end)
-FHK.ddRegistry[#FHK.ddRegistry + 1] = d
-d.restyle()
-return d
-end
-if FHK.crabCard then
-addToggle(FHK.crabCard, "Pick up tokens while fighting", "crabTokens")
-addToggle(FHK.crabCard, "Use Oil during the fight", "crabOil")
-end
-local themeNames = {}
-for i, t in ipairs(FHK.THEMES) do themeNames[i] = t.name end
-FHK.themedDropdown(cTheme, "Theme", themeNames, function() return cfg.themeIdx or 1 end, function(i)
-cfg.themeIdx = i
-pcall(saveCfg)
-FHK.applyTheme(i)
-local tn = FHK.THEMES[i].name
-do
-for si, s in ipairs(FHK.UI_STYLES) do if s.name == tn then cfg.uiStyleIdx = si pcall(saveCfg) FHK.applyStyle(si) end end
-FHK.restyleDropdowns()
-end
-end)
-addNote(cTheme, "Pick a theme. Each one changes the name in the sidebar and the Discord messages, and the colors.", 46)
-if (cfg.themeIdx or 1) > 1 then FHK.applyTheme(cfg.themeIdx) end
-FHK.applyWindowAnim()
-FHK.restyleDropdowns()
-FHK.UI_STYLES = {
-{ name = "FrostHop", r = 10, round = true }, { name = "VoidHop", r = 2, round = false }, { name = "ZeroHop", r = 0, round = false },
-{ name = "SpectreHop", r = 16, round = true }, { name = "GhostHop", r = 14, round = true }, { name = "RiftHop", r = 4, round = false },
-{ name = "CipherHop", r = 2, round = false }, { name = "ChromeHop", r = 8, round = true }, { name = "ReactorHop", r = 6, round = false },
-{ name = "NullHop", r = 0, round = false }, { name = "KineticHop", r = 12, round = true }, { name = "OverdriveHop", r = 4, round = false },
-{ name = "BlackoutHop", r = 0, round = false }, { name = "TempestHop", r = 12, round = true }, { name = "WarpHop", r = 18, round = true },
-{ name = "HaloHop", r = 16, round = true }, { name = "VenomHop", r = 4, round = false }, { name = "RaidHop", r = 2, round = false },
-{ name = "ApexHop", r = 6, round = false }, { name = "NovaCoreHop", r = 14, round = true }, { name = "EclipseHop", r = 10, round = true },
-{ name = "BloodHop", r = 0, round = false },
-{ name = "OniHop", r = 4, round = false },
-{ name = "KarmaHop", r = 12, round = true },
-{ name = "HexHop", r = 2, round = false },
-{ name = "ByteHop", r = 8, round = true },
-{ name = "RogueHop", r = 0, round = false },
-{ name = "ShogunHop", r = 6, round = true },
-{ name = "SamuraiHop", r = 10, round = true },
-{ name = "NinjaHop", r = 2, round = false },
-{ name = "WraithHop", r = 18, round = true },
-{ name = "ReaperHop", r = 4, round = false },
-{ name = "HellHop", r = 8, round = true },
-{ name = "DemonHop", r = 14, round = true },
-{ name = "ViperHop", r = 6, round = false },
-{ name = "CobraHop", r = 10, round = true },
-{ name = "FalconHop", r = 4, round = false },
-{ name = "RavenHop", r = 0, round = false },
-{ name = "WolfHop", r = 12, round = true },
-{ name = "TigerHop", r = 12, round = true },
-{ name = "DragonHop", r = 16, round = true },
-{ name = "KrakenHop", r = 14, round = true },
-{ name = "YakuzaHop", r = 0, round = false },
-{ name = "MafiaHop", r = 2, round = false },
-{ name = "ArcadeHop", r = 10, round = true },
-{ name = "RetroHop", r = 16, round = true },
-{ name = "HoloHop", r = 12, round = true },
-{ name = "DataHop", r = 4, round = false },
-{ name = "CodeHop", r = 6, round = true },
-{ name = "NeuroHop", r = 12, round = true },
-{ name = "MechaHop", r = 0, round = false },
-{ name = "Capsulehop", r = 18, round = true }, { name = "Gelhop", r = 16, round = true }, { name = "Lagoonhop", r = 14, round = true },
-{ name = "Aurahop", r = 16, round = true }, { name = "Opalhop", r = 12, round = true },
-{ name = "Dothop", r = 18, round = true, side = "left", sw = 150, m = 10, gap = 1.15 },
-{ name = "Dewhop", r = 14, round = true }, { name = "Prismhop", r = 14, round = true, bar = "bottom", bh = 52 },
-{ name = "Prismatichop", r = 2, round = false, side = "right", sw = 164, m = 8, gap = 1.1, bar = "bottom", bh = 58 },
-}
--- layout presets: side = which side the tab bar is on, sw = tab bar width, m = margin around the pages,
--- gap = spacing multiplier between cards, hide = icon-only tab bar header. Styles without their own layout rotate through these.
-FHK.UI_LAYOUTS = {
-{ side = "left", sw = 150, m = 0, gap = 1 },
-{ side = "left", sw = 128, m = 0, gap = 0.8, hide = true },
-{ side = "right", sw = 150, m = 0, gap = 1 },
-{ side = "left", sw = 176, m = 0, gap = 1.2 },
-{ side = "left", sw = 150, m = 10, gap = 1 },
-{ side = "right", sw = 128, m = 0, gap = 0.8, hide = true },
-{ side = "left", sw = 136, m = 4, gap = 0.6 },
-{ side = "right", sw = 170, m = 8, gap = 1.35 },
-}
-local SWS, BHS, GAPS = { 118, 128, 136, 150, 164, 176 }, { 44, 48, 52, 56, 60, 66 }, { 0.7, 0.8, 0.9, 1.05 }
-for i, st in ipairs(FHK.UI_STYLES) do
-local L = FHK.UI_LAYOUTS[((i - 1) % #FHK.UI_LAYOUTS) + 1]
-if i == 1 or st.side ~= nil or st.bar ~= nil then
-for k, v in pairs(L) do
-if st[k] == nil then st[k] = v end
-end
-else
-local idx0 = i - 2
-local kind, p, g = idx0 % 4, (idx0 // 4) % 6 + 1, (idx0 // 24) % 4 + 1
-if kind == 0 then st.side, st.sw = "left", SWS[p]
-elseif kind == 1 then st.side, st.sw = "right", SWS[p]
-elseif kind == 2 then st.bar, st.bh = "top", BHS[p]
-else st.bar, st.bh = "bottom", BHS[p] end
-st.gap = GAPS[g]
-st.m = 0
-st.hide = (idx0 % 7 == 3) or nil
-end
-end
--- Roblox can apply corner radius and round/square shapes. Dashed borders, pattern backgrounds, angled corners,
--- icon tabs and pulsing dots are stored in the style table but not drawn (Roblox UIStroke has no dashes, and
--- the other effects need image assets).
-function FHK.applyStyleCorners(idx)
-local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
-for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("UICorner") and not d:GetAttribute("fhKeep") then
-local base = d:GetAttribute("fhBase")
-if not base then
-base = tostring(d.CornerRadius.Scale) .. "," .. tostring(d.CornerRadius.Offset)
-d:SetAttribute("fhBase", base)
-end
-local sc, of = string.match(base, "^([%d%.]+),(%-?[%d%.]+)$")
-sc, of = tonumber(sc) or 0, tonumber(of) or 0
-if sc >= 0.5 then
-if st.round then d.CornerRadius = UDim.new(sc, 0) else d.CornerRadius = UDim.new(0, 4) end
-else
-d.CornerRadius = UDim.new(0, math.floor(of * st.r / 10 + 0.5))
-end
-end
-end
-end
-
-function FHK.styleTabs(on, bh)
-local n = #(FHK.tabBtns or {})
-local iy, ly = 17, 30
-if on then iy, ly = math.floor(bh * 0.32), math.floor(bh * 0.6) end
-FHK.tabIconY = iy
-if n == 0 then return end
-for _, t in ipairs(FHK.tabBtns) do
-local b = t.btn
-b.Size = on and UDim2.new(1 / n, 0, 1, 0) or UDim2.new(1, 0, 0, 36)
-local ic = t.img or b:FindFirstChild("DrawnIcon")
-if ic then ic.Position = UDim2.new(0.5, 0, 0, on and iy or 12) end
-t.label.Position = on and UDim2.new(0, 0, 0, ly) or UDim2.new(0, 0, 0, 23)
-t.label.Size = on and UDim2.new(1, 0, 0, 16) or UDim2.new(1, 0, 0, 12)
-t.label.TextXAlignment = Enum.TextXAlignment.Center
-t.label.TextSize = on and 11 or 10
-end
-end
--- tab bar layouts: mode "top" (bar under the header) or "bottom" (bar at the bottom); nil = sidebar
-function FHK.setBarMode(mode, m, bh)
-local ui = FHK.ui
-if not (ui and ui.main and ui.main.Parent) then return end
-local on = mode == "top" or mode == "bottom"
-local top = mode == "top"
-local HEAD = ui.HEAD
-bh = bh or 52
-local sb, hd, bd, sl = ui.sidebar, ui.header, ui.body, ui.sideList
-local function set(o, props) if o then for k, v in pairs(props) do o[k] = v end end end
-local function find(n) return sb:FindFirstChild(n) or hd:FindFirstChild(n) end
-local lg, nm, us = find("FHSideLogo"), find("FHSideName"), find("FHSideUser")
-local fill, edge = sb:FindFirstChild("FHInnerFill"), sb:FindFirstChild("FHEdge")
-local ptitle, psub = hd:FindFirstChild("FHPageTitle"), hd:FindFirstChild("FHPageSub")
-local dots = ui.main:FindFirstChild("FHDots")
-local lay, pad = sl:FindFirstChildOfClass("UIListLayout"), sl:FindFirstChildOfClass("UIPadding")
-FHK.tabBottom = on
-FHK.styleTabs(on, bh)
-for _, l in ipairs(FHK.sectionLbls or {}) do l.Visible = not on end
-if on then
-set(sb, { Size = UDim2.new(1, 0, 0, bh), Position = top and UDim2.new(0, 0, 0, HEAD) or UDim2.new(0, 0, 1, -bh) })
-set(fill, { Visible = false })
-set(edge, { Visible = true, Position = top and UDim2.new(0, 0, 1, -1) or UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, 1) })
-set(sl, { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 1, 0), AutomaticCanvasSize = Enum.AutomaticSize.None, ScrollingEnabled = false })
-if lay then lay.FillDirection = Enum.FillDirection.Horizontal lay.Padding = UDim.new(0, 0) end
-if pad then pad.PaddingTop = UDim.new(0, 0) pad.PaddingBottom = UDim.new(0, 0) pad.PaddingLeft = UDim.new(0, 0) pad.PaddingRight = UDim.new(0, 0) end
-set(hd, { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, HEAD) })
-set(bd, { Position = UDim2.new(0, m, 0, top and (HEAD + bh) or HEAD), Size = UDim2.new(1, -2 * m, 1, -(HEAD + bh + m)) })
-if lg then lg.Parent = hd end
-if nm then nm.Parent = hd end
-if us then us.Parent = hd end
-set(lg, { Position = UDim2.new(0, 12, 0, 13), Visible = true })
-set(nm, { Position = UDim2.new(0, 60, 0, 12), Size = UDim2.new(1, -140, 0, 22), Visible = true })
-set(us, { Visible = false })
-set(ptitle, { Position = UDim2.new(0, 60, 0, 34), Size = UDim2.new(1, -140, 0, 26) })
-set(psub, { Visible = false })
-set(dots, { Visible = false })
-else
-if lg and lg.Parent ~= sb then lg.Parent = sb end
-if nm and nm.Parent ~= sb then nm.Parent = sb end
-if us and us.Parent ~= sb then us.Parent = sb end
-set(fill, { Visible = true })
-set(edge, { Size = UDim2.new(0, 1, 1, 0), Visible = true })
-set(sl, { Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingEnabled = true })
-if lay then lay.FillDirection = Enum.FillDirection.Vertical lay.Padding = UDim.new(0, 3) end
-if pad then pad.PaddingTop = UDim.new(0, 0) pad.PaddingBottom = UDim.new(0, 6) pad.PaddingLeft = UDim.new(0, 12) pad.PaddingRight = UDim.new(0, 12) end
-set(psub, { Visible = true })
-set(dots, { Visible = true })
-end
-task.defer(function() if FHK.hlRefresh then FHK.hlRefresh() end end)
-end
-function FHK.applyLayout(st)
-local ui = FHK.ui
-if not (ui and ui.main and ui.main.Parent) then return end
-local HEAD = ui.HEAD
-local sw = st.sw or ui.SIDE
-local m = st.m or 0
-local bar = st.bar
-local right = st.side == "right" and not bar
-if not bar then FHK.setBarMode(nil) end
-local function set(o, props)
-if o then for k, v in pairs(props) do o[k] = v end end
-end
-set(ui.sidebar, { Size = UDim2.new(0, sw, 1, 0), Position = right and UDim2.new(1, -sw, 0, 0) or UDim2.new(0, 0, 0, 0) })
-set(ui.sidebar:FindFirstChild("FHInnerFill"), { Position = right and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -24, 0, 0) })
-set(ui.sidebar:FindFirstChild("FHEdge"), { Position = right and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -1, 0, 0) })
-set(ui.header, { Position = right and UDim2.new(0, 0, 0, 0) or UDim2.new(0, sw, 0, 0), Size = UDim2.new(1, -sw, 0, HEAD) })
-set(ui.body, {
-Position = right and UDim2.new(0, m, 0, HEAD) or UDim2.new(0, sw + m, 0, HEAD),
-Size = UDim2.new(1, -(sw + 2 * m), 1, -(HEAD + m)),
-})
-local h = ui.header
-local a0, a1 = Vector2.new(0, 0.5), Vector2.new(1, 0.5)
-set(h:FindFirstChild("FHClose"), { AnchorPoint = right and a0 or a1, Position = right and UDim2.new(0, 10, 0, 32) or UDim2.new(1, -10, 0, 32) })
-set(h:FindFirstChild("FHDrag"), { AnchorPoint = right and a0 or a1, Position = right and UDim2.new(0, 40, 0, 32) or UDim2.new(1, -40, 0, 32) })
-set(h:FindFirstChild("FHPill"), { AnchorPoint = right and a0 or a1, Position = right and UDim2.new(0, 72, 0, 32) or UDim2.new(1, -72, 0, 32) })
-set(h:FindFirstChild("FHPageTitle"), { Position = UDim2.new(0, right and 150 or 18, 0, 12) })
-set(h:FindFirstChild("FHPageSub"), { Position = UDim2.new(0, right and 150 or 18, 0, 38) })
-set(ui.main:FindFirstChild("FHDots"), { Position = UDim2.new(0.5, right and -sw / 2 or sw / 2, 1, -1) })
-local hide = st.hide == true
-local stacked = (not bar) and (sw < 150 or hide)
-set(ui.sidebar:FindFirstChild("FHSideName"), stacked
-and { Visible = true, Position = UDim2.new(0, 6, 0, 58), Size = UDim2.new(1, -12, 0, 16), TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center }
-or { Visible = true, Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left })
-set(ui.sidebar:FindFirstChild("FHSideUser"), { Visible = not stacked })
-set(ui.sidebar:FindFirstChild("FHSideLogo"), { Position = hide and UDim2.new(0.5, -20, 0, 13) or UDim2.new(0, 12, 0, 13) })
-if not bar then
-set(ui.sideList, stacked and { Position = UDim2.new(0, 0, 0, 80), Size = UDim2.new(1, 0, 1, -84) } or { Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72) })
-end
-local gap = st.gap or 1
-for _, d in ipairs(ui.body:GetDescendants()) do
-if d:IsA("UIListLayout") and d.FillDirection == Enum.FillDirection.Vertical then
-local base = d:GetAttribute("fhGap")
-if base == nil then
-base = d.Padding.Offset
-d:SetAttribute("fhGap", base)
-end
-if base > 0 then d.Padding = UDim.new(d.Padding.Scale, math.floor(base * gap + 0.5)) end
-end
-end
-if bar then FHK.setBarMode(bar, m, st.bh or 52) end
-end
-function FHK.applyStyle(idx)
-local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
-FHK.applyStyleCorners(idx)
-FHK.applyLayout(st)
-FHK.restyleSliders()
-FHK.applyDotBg(FHK.UI_NAME == "Dothop")
-FHK.applySquareBg(FHK.UI_NAME)
-end
-if (cfg.uiStyleIdx or 1) > #FHK.UI_STYLES or (cfg.uiStyleIdx or 1) < 1 then cfg.uiStyleIdx = 1 end
-local styleNames = {}
-for i, t in ipairs(FHK.UI_STYLES) do styleNames[i] = t.name end
-FHK.themedDropdown(cTheme, "Style", styleNames, function() return cfg.uiStyleIdx or 1 end, function(i)
-cfg.uiStyleIdx = i
-pcall(saveCfg)
-FHK.applyStyle(i)
-end)
-if (cfg.uiStyleIdx or 1) > 1 then FHK.applyStyle(cfg.uiStyleIdx) end
 local cPanel = card(pSet, "Panel")
-if not LEAN then addToggle(cPanel, "Pop-ups for kills", "popups") end
+do addToggle(cPanel, "Pop-ups for kills", "popups") end
 addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
-if not LEAN then
+do
 RLY.F.popup = function(text)
 local f = new("TextLabel", {
 AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -44), Size = UDim2.fromOffset(260, 34),
 BackgroundColor3 = C.card, BorderSizePixel = 0, Text = text, Font = Enum.Font.GothamMedium, TextSize = 14,
 TextColor3 = C.text, ZIndex = 60,
 }, gui)
-local mc = main:FindFirstChildOfClass("UICorner")
-U.round(f, mc and mc.CornerRadius or UDim.new(0, 12))
+U.round(f, 12)
 U.stroke(f, C.acc, 1, 0.2)
-if FHK.UI_NAME == "Dothop" then
-f.BackgroundColor3 = Color3.new(1, 1, 1)
-new("UIGradient", { Color = ColorSequence.new({
-ColorSequenceKeypoint.new(0, Color3.fromHex("#4c2fe0")),
-ColorSequenceKeypoint.new(1, Color3.fromHex("#ff7ab6")),
-}) }, f)
-end
 U.tween(f, { Position = UDim2.new(0.5, 0, 0, 14) }, U.TI_SLOW)
 task.delay(3, function()
 U.tween(f, { Position = UDim2.new(0.5, 0, 0, -44) }, U.TI_SLOW)
@@ -11006,49 +9306,29 @@ apply(key)
 else
 running[key] = (running[key] or 0) + 1
 release(key)
+refreshWatchers()
 end
 end)
 end
 footer(pSet)
 
-local queue, queued = {}, false
-local function drain()
-local batch = queue
-queue, queued = {}, false
-local t0 = os.clock()
-for _, d in ipairs(batch) do
-dispatch(d)
-if os.clock() - t0 > 0.002 then
-task.wait()
-t0 = os.clock()
-end
-end
-end
-local function onAdded(d)
-queue[#queue + 1] = d
-if not queued then
-queued = true
-task.defer(drain)
-end
-end
-conns[#conns + 1] = workspace.DescendantAdded:Connect(onAdded)
-conns[#conns + 1] = Lighting.DescendantAdded:Connect(function(d) handle(d, "fpsBoost") end)
 task.spawn(function()
+local nextRefresh = 0
 while alive and not shuttingDown do
 task.wait(0.5)
-if cfg.fpsHideEffects then
-for fx in pairs(fxSet) do
-if fx.Parent == nil then
-fxSet[fx] = nil
-elseif fx.Enabled then
-pcall(function() fx.Enabled = false end)
-end
-end
+forceBatch(0.002)
+local now = os.clock()
+if now >= nextRefresh then
+nextRefresh = now + 5
+pcall(refreshWatchers)
 end
 end
 end)
+
 conns[#conns + 1] = { Disconnect = function()
 alive = false
+for _, c in pairs(watchers) do pcall(function() c:Disconnect() end) end
+for r in pairs(watchers) do watchers[r] = nil end
 for key in pairs(handlers) do release(key) end
 end }
 
@@ -11077,26 +9357,6 @@ end
 end
 end
 end
-for obj in pairs(forced) do
-local props = claims[obj]
-local ok, gone = pcall(isGone, obj)
-if not props then
-forced[obj] = nil
-elseif ok and gone then
-for prop, c in pairs(props) do pcall(function() obj[prop] = c.old end) end
-claims[obj] = nil
-forced[obj] = nil
-else
-for prop in pairs(props) do
-if prop == "LocalTransparencyModifier" or prop == "Transparency" then
-pcall(force, obj, prop, 1)
-elseif prop == "Enabled" then
-pcall(force, obj, prop, false)
-end
-end
-end
-end
-
 local me = lp.Character
 if me and nowH - lastMeSweep > 10 then
 lastMeSweep = nowH
@@ -11115,13 +9375,9 @@ end
 
 if cfg.fpsDestroyTextures and nowH - lastFlowerSweep > 20 then
 lastFlowerSweep = nowH
-local fl = workspace:FindFirstChild("Flowers")
+local fl = cachedWorkspaceChild("Flowers")
 if fl then
-for i, d in ipairs(fl:GetDescendants()) do
-if not (alive and cfg.fpsDestroyTextures) then break end
-pcall(handlers.fpsDestroyTextures, d)
-if i % 1500 == 0 then task.wait() end
-end
+walkBudgeted({ fl }, function(d) pcall(handlers.fpsDestroyTextures, d) end, function() return alive and cfg.fpsDestroyTextures end)
 end
 end
 end
@@ -11135,6 +9391,7 @@ stopRun()
 for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 pcall(function() gui:Destroy() end)
 pcall(saveCfg)
+pcall(function() if genv.__FH_saveSwing then genv.__FH_saveSwing() end end)
 pcall(saveRewards)
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown == shutdown then genv.__FROSTHOP = nil end
 end
@@ -11150,7 +9407,7 @@ local tick = 0
 local lastSave = os.clock()
 while gui.Parent and not shuttingDown do
 tick = tick + 1
-if not LEAN and tick % 2 == 0 then pollRewards() end
+if tick % 2 == 0 then pollRewards() end
 for _, fn in ipairs(live) do pcall(fn) end
 if os.clock() - lastSave > 20 then
 lastSave = os.clock()
@@ -11188,7 +9445,8 @@ if type(b[g]) ~= "table" then b[g] = {} end
 return b[g]
 end
 function WH.ignored(k)
-return false -- every reward counts, including honey, treat and royal jelly tokens
+local n = norm(k)
+return string.find(n, "honey", 1, true) ~= nil or string.find(n, "treat", 1, true) ~= nil or string.find(n, "royaljelly", 1, true) ~= nil
 end
 function WH.bump(g, k, n)
 n = n or 1
@@ -11259,7 +9517,7 @@ local s = "```ansi\n" .. table.concat(out, "\n") .. "\n```"
 if #s > 3900 then s = string.sub(s, 1, 3880) .. "\n```" end
 return s
 end
-WH.DEFAULT_AVATAR = "https://www.roblox.com/headshot-thumbnail/image?userId=" .. tostring(lp.UserId) .. "&width=420&height=420&format=png"
+WH.DEFAULT_AVATAR = "https://www.roblox.com/asset-thumbnail/image?assetId=130087496091563&width=420&height=420&format=png"
 function WH.avatar()
 local u = string.match(tostring(cfg.whAvatar or ""), "^%s*(.-)%s*$")
 if string.match(u, "^https://%S+$") then return u end
@@ -11270,9 +9528,9 @@ return {
 title = string.upper(tostring(title)),
 description = WH.block(rows),
 color = color,
-author = { name = FHK.UI_NAME, icon_url = WH.avatar() },
+author = { name = "FrostHop", icon_url = WH.avatar() },
 thumbnail = { url = WH.avatar() },
-footer = { text = FHK.UI_NAME },
+footer = { text = "FrostHop" },
 }
 end
 
@@ -11289,7 +9547,7 @@ end
 
 function WH.post(payload)
 local req = FHK.httpRequest
-payload.username = FHK.UI_NAME
+payload.username = "FrostHop"
 payload.avatar_url = WH.avatar()
 if not req then return false, "no HTTP", 0 end
 local ok, res = pcall(req, {
@@ -11355,7 +9613,7 @@ local Players = game:GetService("Players")
 local okP, n = pcall(function() return #Players:GetPlayers() end)
 return {
 { "Players", (okP and tostring(n) or "N/A") .. " / " .. tostring(Players.MaxPlayers) },
-{ "Uptime", U.fmtTime(FHK.sessionSecs()) },
+{ "Uptime", U.fmtTime(cfg.session.secs or 0) },
 { "Role", cfg.roleMain and "Main" or "Alt" },
 }
 end
@@ -11365,7 +9623,7 @@ for _, r in ipairs(WH.common()) do rows[#rows + 1] = r end
 local embed = WH.embed(title, rows, color)
 if url then embed.url = url end
 local payload = {
-username = FHK.UI_NAME,
+username = "FrostHop",
 embeds = { embed },
 allowed_mentions = { parse = {}, users = id and { id } or nil },
 }
@@ -11475,7 +9733,7 @@ function WH.test()
 if cfg.whEnabled ~= true then WH.status = "Turn the webhook on first" return end
 if not WH.urlOk() then WH.status = "Invalid webhook URL" return end
 WH.enqueue({
-username = FHK.UI_NAME,
+username = "FrostHop",
 embeds = { WH.embed("Webhook test", {
 "FrostHop test message",
 { "User", lp.Name },
@@ -11502,7 +9760,7 @@ WH.testing = true
 say("Sending...")
 task.spawn(function()
 local ok, a, b = WH.post({
-username = FHK.UI_NAME,
+username = "FrostHop",
 embeds = { WH.embed("Webhook test", {
 "FrostHop test message",
 { "User", lp.Name },
@@ -11696,19 +9954,19 @@ local mr = {
 { "Field", WH.field() },
 { "Activity", act },
 { "Status", tostring(statusText or "N/A") },
-{ "Uptime", U.fmtTime(FHK.sessionSecs()) },
+{ "Uptime", U.fmtTime(cfg.session.secs or 0) },
 { "Players", (function() local P = game:GetService("Players") local ok, n = pcall(function() return #P:GetPlayers() end) return (ok and tostring(n) or "N/A") .. " / " .. tostring(P.MaxPlayers) end)() },
 { "Server", WH.serverText() },
 { "Hops", WH.fmtNum(cfg.session.hops or 0) .. " (session)" },
 { "Planters", WH.fmtNum(cfg.session.planters or 0) .. " (session)" },
-{ "Hops / hr", WH.rate(cfg.session.hops or 0, FHK.sessionSecs()) },
-{ "Solo finds", WH.rate(((cfg.whSess.finds or {}).solo) or 0, FHK.sessionSecs()) },
-{ "Alt finds", WH.rate(((cfg.whSess.finds or {}).alt) or 0, FHK.sessionSecs()) },
+{ "Hops / hr", WH.rate(cfg.session.hops or 0, cfg.session.secs) },
+{ "Solo finds", WH.rate(((cfg.whSess.finds or {}).solo) or 0, cfg.session.secs) },
+{ "Alt finds", WH.rate(((cfg.whSess.finds or {}).alt) or 0, cfg.session.secs) },
 { "Alt joins", WH.joinText(cfg.whSess) },
 }
 
 WH.enqueue({
-username = FHK.UI_NAME,
+username = "FrostHop",
 embeds = {
 WH.embed("15 min report  |  Rewards", rr, WH.CYAN),
 WH.embed("15 min report  |  Kills", kr, WH.BLUE),
@@ -11735,7 +9993,6 @@ end
 FHK.setAutoLoadFlag(cfg.autoLoad ~= false)
 FHK.cfgRef = cfg
 if cfg.autoLoad ~= false then FHK.queueAuto() end
-if cfg.tab == "AltSettings" then cfg.tab = "Alts" end
 if not pages[cfg.tab] then cfg.tab = "Main" end
 selectTab(cfg.tab)
 setCollapsed(cfg.collapsed, false)
