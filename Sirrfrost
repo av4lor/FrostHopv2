@@ -1,4 +1,4 @@
-local FHK = {}
+x. local FHK = {}
 FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
 FHK.UI_NAME = "FrostHop"
 FHK.VERSION = "v2.0"
