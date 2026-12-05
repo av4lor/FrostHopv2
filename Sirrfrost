@@ -536,10 +536,14 @@ saveCfg()
 return true, n
 end
 local function setStatus(t)
-if FHK.hopShow then t = "Hopping server"
+local str = tostring(t)
+-- hive claiming and alt joins keep their own pill text; everything else hop-related shows "Hopping server"
+local keep = string.find(str, "^Joining alt") or string.find(str, "^Claim") or string.find(str, "^Hive") or string.find(str, "^No free hive")
+if keep then
+elseif FHK.hopShow then t = "Hopping server"
 else
 for _, w in ipairs(FHK.hopWords) do
-if string.sub(tostring(t), 1, #w) == w then t = "Hopping server" break end
+if string.sub(str, 1, #w) == w then t = "Hopping server" break end
 end
 end
 statusText = t
@@ -3006,7 +3010,7 @@ end
 if s and hopping then
 if s.id then FHK.markSeen(s.id) end
 if s.fromAlt then
-setStatus("Joining " .. tostring(s.fromAlt) .. "'s " .. tostring(RLY.KIND[s.kind] or "find"))
+setStatus("Joining alt - " .. tostring(RLY.KIND[s.kind] or "find"))
 cfg.followJob, cfg.followAt = s.id, os.time()
 saveCfg()
 else
@@ -3029,7 +3033,7 @@ s = f
 FHK.markSeen(s.id)
 cfg.followJob, cfg.followAt = s.id, os.time()
 saveCfg()
-setStatus("Joining " .. tostring(s.fromAlt) .. "'s " .. tostring(RLY.KIND[s.kind] or "find"))
+setStatus("Joining alt - " .. tostring(RLY.KIND[s.kind] or "find"))
 tpFailed = false
 if not tpTo(s) then tpFailed = true end
 t0 = os.clock()
@@ -6547,6 +6551,7 @@ end
 
 function F.ensureHive(aliveFn)
 if not cfg.autoClaimHive or cfg.roleAlt then return true end
+setStatus("Checking hive")
 local function mineHive()
 local v = lp:FindFirstChild("Honeycomb")
 if v and v:IsA("ObjectValue") and v.Value then return v.Value end
@@ -11113,9 +11118,10 @@ addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
 do
 RLY.F.popup = function(text)
 local f = new("TextLabel", {
-AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -44), Size = UDim2.fromOffset(260, 34),
-BackgroundColor3 = C.card, BorderSizePixel = 0, Text = text, Font = Enum.Font.GothamMedium, TextSize = 14,
-TextColor3 = C.text, ZIndex = 60,
+AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -44), Size = UDim2.fromOffset(340, 44),
+BackgroundColor3 = C.card, BackgroundTransparency = 0, BorderSizePixel = 0, Text = tostring(text), Font = Enum.Font.GothamMedium, TextSize = 14,
+TextColor3 = (FHK.UI_NAME == "Dothop" and Color3.new(1, 1, 1)) or (((C.card.R + C.card.G + C.card.B) / 3 > 0.5) and Color3.new(0.05, 0.05, 0.08) or Color3.new(1, 1, 1)),
+TextStrokeTransparency = 0.6, TextTransparency = 0, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 60,
 }, gui)
 local mc = main:FindFirstChildOfClass("UICorner")
 U.round(f, mc and mc.CornerRadius or UDim.new(0, 12))
