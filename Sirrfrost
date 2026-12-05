@@ -2084,7 +2084,35 @@ return list
 end
 return stale
 end
+-- BubbleHop's server lease (/h/hop), used with BubbleHop's permission for FrostHop. Returns a job id to join, or nil
+-- so FrostHop's own list is used. Failures pause the lease: 15 s for transient errors, 5 min otherwise.
+FHK.BUBBLE_RELAY = "https://relay.bubblevichop.party"
+FHK.BUBBLE_CLIENT = "d4cc699732f9386de040210884beeec0f9cf54c44e421e39b351fa8c0da7abf0"
+FHK.leaseFailUntil = 0
+function FHK.leaseServer()
+if os.time() < FHK.leaseFailUntil or not FHK.httpRequest then return nil end
+local okR, res = pcall(FHK.httpRequest, {
+Url = FHK.BUBBLE_RELAY .. "/h/hop?name=" .. HttpService:UrlEncode(lp.Name),
+Method = "POST",
+Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
+Body = HttpService:JSONEncode({ job = game.JobId, scanned = true, maxp = cfg.maxPlayers }),
+})
+if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
+local code = okR and type(res) == "table" and res.StatusCode or nil
+local transient = (not code) or code == 429 or code >= 500
+FHK.leaseFailUntil = os.time() + (transient and 15 or 300)
+return nil
+end
+local okJ, body = pcall(HttpService.JSONDecode, HttpService, res.Body)
+if not okJ or type(body) ~= "table" then return nil end
+if body.fetch ~= nil then return nil end
+local job = body.job
+if type(job) == "string" and #job == 36 and job ~= game.JobId then return job end
+return nil
+end
 local function pickServer()
+local leased = FHK.leaseServer()
+if leased then return { id = leased, p = 0, m = 0 } end
 local list = fetchShared()
 if not list or #list == 0 then return nil end
 local function anyFresh(l)
@@ -9881,6 +9909,23 @@ footer(pVic)
 local cKey = card(pSet, "Room key")
 local keyShow = addNote(cKey, "Your key: " .. tostring(cfg.myKey), 24)
 addNote(cKey, "Set once on first run and kept. Use New key to change it; the new key is copied to your clipboard. Paste it into the Paste key box on your alts.", 56)
+-- Dashboard (BubbleHop's dashboard, approved by Bubble for this script): a random code per PC, saved in the FrostHop folder.
+FHK.dashCode = function()
+local path = FHK.FOLDER .. "/dashcode.txt"
+local code = FHK.canFile and isfile(path) and string.match(readfile(path) or "", "^(%x+)$") or nil
+if not code or #code < 16 then
+code = string.gsub(HttpService:GenerateGUID(false), "%-", ""):lower():sub(1, 24)
+if FHK.canFile then pcall(writefile, path, code) end
+end
+return code
+end
+local cDash = card(pSet, "Dashboard")
+addNote(cDash, "Your dashboard code is random and saved on this PC only. Copy the link to open your dashboard on BubbleHop's site.", 44)
+addButton(cDash, "Copy dashboard link", function()
+local link = "https://dashboard.bubblevichop.party/dash?code=" .. FHK.dashCode()
+if setclipboard then pcall(setclipboard, link) end
+setStatus("Dashboard link copied")
+end)
 addButton(cKey, "New key (copy to clipboard)", function()
 local k = RLY.randomKey()
 cfg.myKey = k
