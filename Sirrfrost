@@ -108,6 +108,7 @@ followAt = 0,
 loadStuck = 20,
 forceHop = 2,
 dontHop = false,
+bubbleRoom = false,
 checkTime = 5,
 seenMins = 5,
 maxPlayers = 6,
@@ -3038,6 +3039,75 @@ end
 end
 end)
 end
+-- BubbleHop room (step 2, beta): same room key as the current room, sent through BubbleHop's relay.
+-- Presence ("here") is posted and the peers are read; the current ntfy relay still does the joins for now.
+FHK.BUBBLE_TOPIC = function(room)
+if #room <= 48 and room:match("^[%w_%-]+$") then return "nh_" .. room end
+local first, second = 5381, 52711
+for i = 1, #room do
+local b = room:byte(i)
+first = (first * 33 + b) % 4294967296
+second = (second * 31 + b) % 4294967296
+end
+return ("nh_%08x%08x"):format(first, second)
+end
+FHK.bubblePeers, FHK.bubbleIds, FHK.bubbleCursor = {}, {}, "5m"
+FHK.bubbleReq = function(method, path, body)
+if not FHK.httpRequest then return nil end
+local ok, res = pcall(FHK.httpRequest, {
+Url = FHK.BUBBLE_RELAY .. path, Method = method,
+Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
+Body = body,
+})
+return ok and type(res) == "table" and res or nil
+end
+FHK.bubbleRoom = function()
+if not cfg.bubbleRoom or not RLY.room then return nil end
+local room = RLY.room()
+if not room or room == "" then return nil end
+return room
+end
+FHK.bubblePresence = function()
+local room = FHK.bubbleRoom()
+if not room then return end
+FHK.bubbleReq("POST", "/" .. FHK.BUBBLE_TOPIC(room), HttpService:JSONEncode({
+t = "here", name = lp.Name, role = cfg.roleMain and "main" or "alt",
+mode = (F and F.mode) or "Hopper", job = game.JobId,
+}))
+end
+FHK.bubblePoll = function()
+local room = FHK.bubbleRoom()
+if not room then return end
+local res = FHK.bubbleReq("GET", "/" .. FHK.BUBBLE_TOPIC(room) .. "/json?poll=1&since=" .. HttpService:UrlEncode(FHK.bubbleCursor), nil)
+if not res or res.StatusCode ~= 200 or type(res.Body) ~= "string" then return end
+local lines = 0
+for line in res.Body:gmatch("[^\r\n]+") do
+lines = lines + 1
+if lines > 256 then break end
+local ok, env = pcall(HttpService.JSONDecode, HttpService, line)
+if ok and type(env) == "table" and type(env.id) == "string" and #env.id > 0 and #env.id <= 128 and not FHK.bubbleIds[env.id] then
+FHK.bubbleIds[env.id] = os.time()
+FHK.bubbleCursor = env.id
+local okM, m = pcall(HttpService.JSONDecode, HttpService, tostring(env.message))
+if okM and type(m) == "table" and m.t == "here" and type(m.name) == "string" and m.name ~= lp.Name then
+local known = FHK.bubblePeers[m.name]
+FHK.bubblePeers[m.name] = { role = m.role, job = m.job, last = os.time() }
+if cfg.roleAlt and m.role == "main" and (not known or known.role ~= "main") then
+setStatus("BubbleHop room: main seen (" .. tostring(m.name) .. ")")
+end
+end
+end
+end
+end
+task.spawn(function()
+local tick = 0
+while not shuttingDown do
+if tick % 20 == 0 then pcall(FHK.bubblePresence) end
+pcall(FHK.bubblePoll)
+tick = tick + 1
+task.wait(3)
+end
+end)
 local function hop(skipPre)
 if hopping then return end
 print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
@@ -9217,6 +9287,7 @@ end
 local cMain = card(pMain)
 addToggle(cMain, "Convert honey at hive when bag is full", "convertHoney")
 addToggle(cMain, "Don't hop", "dontHop")
+addToggle(cMain, "BubbleHop room (beta)", "bubbleRoom")
 addButton(cMain, "Copy settings", function(b)
 local ok, t = pcall(FHK.exportConfig)
 local done = ok and setclipboard and pcall(setclipboard, t)
