@@ -294,25 +294,46 @@ if not cfg.loadStuckV2 then cfg.loadStuck = 40 cfg.loadStuckV2 = true end
 local LEAN = cfg.roleAlt == true
 FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
+FHK.SESSION_GAP = 3600 -- BubbleHop starts a new session after an hour with no farming; a longer gap is not counted
 local shuttingDown = false
 FHK.sessionTick = function()
 cfg.session.alive = os.time()
 end
--- session time as BubbleHop shows it: real seconds since the session started (loading and teleports included)
+-- session timer (BubbleHop style: one session across every hop). cfg.session.secs is time banked from finished
+-- running stretches; cfg.session.runSince is the os.time() the current stretch started (nil while stopped).
+-- Wall clock, so loading screens and teleports count. Stop banks the stretch, Start opens a new one.
+FHK.sessionSync = function()
+local s = cfg.session
+if type(s) ~= "table" then return end
+local now = os.time()
+if cfg.enabled then
+if type(s.runSince) ~= "number" then
+s.runSince = now
+else
+-- no script was running for a long gap (Roblox was closed): count only up to the last heartbeat
+local alive = tonumber(s.alive) or 0
+if alive > 0 and now - alive > FHK.SESSION_GAP then
+s.secs = (tonumber(s.secs) or 0) + math.max(0, alive - s.runSince)
+s.runSince = now
+end
+end
+elseif type(s.runSince) == "number" then
+s.secs = (tonumber(s.secs) or 0) + math.max(0, now - s.runSince)
+s.runSince = nil
+end
+end
 FHK.sessionSecs = function()
-return tonumber(cfg.session.secs) or 0
+local s = cfg.session
+local t = tonumber(s.secs) or 0
+if cfg.enabled and type(s.runSince) == "number" then t = t + math.max(0, os.time() - s.runSince) end
+return math.floor(t)
 end
-
-
-task.spawn(function()
-while not shuttingDown do
-task.wait(1)
-if cfg.enabled and game.JobId ~= "" then
-cfg.session.secs = (tonumber(cfg.session.secs) or 0) + 1
+FHK.fmtSession = function(sec)
+sec = math.floor(sec)
+return string.format("%02d:%02d:%02d", sec // 3600, sec % 3600 // 60, sec % 60)
 end
-end
-end)
 local function saveCfg()
+FHK.sessionSync()
 if not FHK.canFile then return end
 FHK.sessionTick()
 pcall(writefile, FHK.CFG_FILE, HttpService:JSONEncode(cfg))
@@ -3383,7 +3404,7 @@ end
 end)
 end
 local function resetSession()
-cfg.session = { secs = 0, start = os.time(), alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
+cfg.session = { secs = 0, runSince = cfg.enabled and os.time() or nil, start = os.time(), alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
 rewards.earned = {}
 rewards.srv = {}
 if FHK.WH.onReset then FHK.WH.onReset() end
@@ -3393,6 +3414,7 @@ end
 local refreshControls
 local function setEnabled(v)
 cfg.enabled = v
+FHK.sessionSync()
 saveCfg()
 if refreshControls then refreshControls() end
 if v then
@@ -5072,7 +5094,7 @@ while on() and os.clock() < F.lootUntil and os.clock() < hardEnd do
 if interrupt() then return end
 local _, hrp = parts()
 if not hrp then return end
-setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
+setAct("Looting")
 local tried, got = sweep(center, 130, skipHT, interrupt, 60, dropsOnly, true, true)
 
 if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true
@@ -8038,7 +8060,7 @@ local first = currentTab == nil
 for n, t in pairs(tabs) do
 local on = (n == name)
 t.on = on
-U.tween(t.selBg, { BackgroundTransparency = 1 }, U.TI_SLOW)
+U.tween(t.selBg, { BackgroundTransparency = on and 1 or FHK.tabIdleT() }, U.TI_SLOW)
 U.tween(t.label, { TextColor3 = on and C.text or C.dim })
 paintIcon(t, on and C.acc or C.dim)
 end
@@ -8099,7 +8121,7 @@ b.MouseEnter:Connect(function()
 if not t.on then U.tween(selBg, { BackgroundTransparency = 0.65 }) end
 end)
 b.MouseLeave:Connect(function()
-if not t.on then U.tween(selBg, { BackgroundTransparency = 1 }) end
+if not t.on then U.tween(selBg, { BackgroundTransparency = FHK.tabIdleT() }) end
 end)
 local wrap
 local okGroup, grp = pcall(Instance.new, "CanvasGroup")
@@ -8497,7 +8519,7 @@ addTiles(pMain, {
 { "vics (session)", function() return fmt(cfg.session.vics) end },
 { "sprouts (session)", function() return fmt(cfg.session.sprouts) end },
 { "stingers", function() return fmt(stingersEarned()) end },
-{ "session time", function() return U.fmtTime(FHK.sessionSecs()) end },
+{ "session time", function() return FHK.fmtSession(FHK.sessionSecs()) end },
 })
 local cRew = card(pMain, "Rewards earned (session)")
 local rewardVals = {}
@@ -8924,7 +8946,7 @@ addStat(cVicStats, "Session kills (all targets)", function() return fmt(cfg.sess
 addStat(cVicStats, "Gifted vics (session)", function() return fmt(cfg.session.gifted) end)
 addStat(cVicStats, "All time vics", function() return fmt(cfg.stats.vics) end)
 addStat(cVicStats, "All time Vicious kills", function() return fmt(cfg.stats.vicKills or 0) end)
-addStat(cVicStats, "Session time", function() return U.fmtTime(FHK.sessionSecs()) end)
+addStat(cVicStats, "Session time", function() return FHK.fmtSession(FHK.sessionSecs()) end)
 local rb = addButton(cVicStats, "Reset session", function() resetSession() end)
 rb.Size = UDim2.new(1, 0, 0, 32)
 local cVicSet = card(pVic)
@@ -9726,9 +9748,12 @@ dotMetricsCache = ok and res or { size = 12, lineMul = 1 }
 return dotMetricsCache
 end
 -- w, h = the panel size the original grid was built for (dots from -56 to w+56 and -56 to h+56)
-function FHK.dotField(parent, w, h, zi, name)
+-- DOT_M = margin around the panel. It is 3 cells, and the colour pattern repeats every 3 cells on each diagonal,
+-- so the drift can move the grid by exactly DOT_M and loop with no visible jump.
+local DOT_M = 3 * DOT_GRID
+function FHK.dotField(parent, w, h, zi, name, ox, oy)
 local m = dotMetrics()
-local nx, ny = math.floor((w + 112) / DOT_GRID) + 1, math.floor((h + 112) / DOT_GRID) + 1
+local nx, ny = math.ceil((w + 2 * DOT_M) / DOT_GRID) + 2, math.ceil((h + 2 * DOT_M) / DOT_GRID) + 2
 local hexes = { "#FFFFFF", "#FFD6F0", "#C4B5FD" }
 local lines = {}
 for j = 0, ny - 1 do
@@ -9740,7 +9765,7 @@ lines[#lines + 1] = table.concat(row)
 end
 return new("TextLabel", {
 Name = name or "FHDotField", BackgroundTransparency = 1, BorderSizePixel = 0,
-Position = UDim2.fromOffset(-56, -56), Size = UDim2.fromOffset(nx * DOT_GRID + 56, ny * DOT_GRID + 56),
+Position = UDim2.fromOffset(ox or -DOT_M, oy or -DOT_M), Size = UDim2.fromOffset(nx * DOT_GRID, ny * DOT_GRID),
 Text = table.concat(lines, "\n"), RichText = true, Font = Enum.Font.RobotoMono, TextSize = m.size,
 LineHeight = m.lineMul, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.45, TextWrapped = false,
 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
@@ -9751,10 +9776,22 @@ end
 function FHK.dotDrift(f)
 if LEAN or not f then return end
 local p = f.Position
-TweenService:Create(f, TweenInfo.new(6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-{ Position = UDim2.new(p.X.Scale, p.X.Offset + DOT_GRID, p.Y.Scale, p.Y.Offset + DOT_GRID) }):Play()
+TweenService:Create(f, TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1, false),
+{ Position = UDim2.new(p.X.Scale, p.X.Offset + DOT_M, p.Y.Scale, p.Y.Offset + DOT_M) }):Play()
+end
+-- Dothop idle tabs sit on a soft card-coloured pill so the tab bar is not bare; other themes keep them clear
+FHK.tabIdleT = function() return FHK.dotTabs and 0.4 or 1 end
+FHK.refreshTabBacking = function()
+for _, t in ipairs(FHK.tabBtns or {}) do
+if not t.on and t.selBg then
+t.selBg.BackgroundColor3 = C.card
+t.selBg.BackgroundTransparency = FHK.tabIdleT()
+end
+end
 end
 function FHK.applyDotBg(on)
+FHK.dotTabs = on and true or false
+FHK.refreshTabBacking()
 local old = main:FindFirstChild("DotBg")
 if old then old:Destroy() end
 main.BackgroundTransparency = on and 1 or 0
@@ -9785,7 +9822,9 @@ end
 end
 if on then
 local bgF = new("Frame", { Name = "DotBg", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, main)
-U.round(bgF, 20)
+local mc = main:FindFirstChildOfClass("UICorner")
+local cr = mc and mc.CornerRadius or UDim.new(0, 20)
+U.round(bgF, cr)
 local dg = new("UIGradient", { Rotation = 135, Color = ColorSequence.new({
 ColorSequenceKeypoint.new(0, Color3.fromHex("#4c2fe0")),
 ColorSequenceKeypoint.new(0.275, Color3.fromHex("#9b5cff")),
@@ -9793,13 +9832,19 @@ ColorSequenceKeypoint.new(0.5, Color3.fromHex("#ff7ab6")),
 ColorSequenceKeypoint.new(0.725, Color3.fromHex("#9b5cff")),
 ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 }) }, bgF)
-local dotClip = new("Frame", { Name = "DotClip", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
-U.round(dotClip, 20)
-local dotHolder = FHK.dotField(dotClip, W, H, 0, "DotHolder")
+-- ClipsDescendants clips to a rectangle, so one full-size dot layer would show past the rounded corners.
+-- Two bands cover only the straight parts (a full-height middle band and a full-width middle band).
+-- Both fields use the same grid origin in window coordinates, so they line up where the bands overlap.
+local R = math.max(0, cr.Scale * math.min(W, H) + cr.Offset)
+local vBand = new("Frame", { Name = "DotBandV", Position = UDim2.fromOffset(R, 0), Size = UDim2.new(1, -2 * R, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
+local hBand = new("Frame", { Name = "DotBandH", Position = UDim2.fromOffset(0, R), Size = UDim2.new(1, 0, 1, -2 * R), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
+local vField = FHK.dotField(vBand, W, H, 0, "DotHolder", -DOT_M - R, -DOT_M)
+local hField = FHK.dotField(hBand, W, H, 0, "DotHolder", -DOT_M, -DOT_M - R)
 if not LEAN then
 dg.Offset = Vector2.new(-0.5, 0)
 TweenService:Create(dg, TweenInfo.new(7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.5, 0) }):Play()
-FHK.dotDrift(dotHolder)
+FHK.dotDrift(vField)
+FHK.dotDrift(hField)
 end
 end
 end
@@ -10399,24 +10444,98 @@ ColorSequenceKeypoint.new(1, C.bg),
 }) }, main)
 TweenService:Create(g, TweenInfo.new(9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0) }):Play()
 end
+-- Prismatichop: square cards with their corners cut at 45 degrees. Roblox has no chamfer, so each corner gets a
+-- small diamond in the colour of the surface behind the card (the same trick the slider ends use). The diamonds live
+-- in their own overlay layer: a card's list layout would otherwise line child frames up as rows.
+FHK.isPrismatic = function()
+local st = FHK.UI_STYLES and FHK.UI_STYLES[cfg.uiStyleIdx or 1]
+return FHK.UI_NAME == "Prismatichop" or (st ~= nil and st.name == "Prismatichop")
+end
+local CUT_SIDE = 9 -- square side; its diamond corner reaches about 6.4 px into the card, cutting the corner
+FHK.cutList = FHK.cutList or {}
+FHK.clearCuts = function()
+if FHK.cutConn then FHK.cutConn:Disconnect() FHK.cutConn = nil end
+if FHK.cutLayer then pcall(function() FHK.cutLayer:Destroy() end) end
+FHK.cutLayer, FHK.cutList = nil, {}
+end
+local function outsideColor(f)
+local p = f.Parent
+while p and p:IsA("GuiObject") do
+if p.BackgroundTransparency < 1 then return p.BackgroundColor3 end
+p = p.Parent
+end
+return C.bg
+end
+-- a card's cut is shown only while the card is on screen and inside every clipping parent
+local function cutShown(d)
+if not d.Visible or d.AbsoluteSize.X <= 0 or d.AbsoluteSize.Y <= 0 then return false end
+local x0, y0 = d.AbsolutePosition.X, d.AbsolutePosition.Y
+local x1, y1 = x0 + d.AbsoluteSize.X, y0 + d.AbsoluteSize.Y
+local p = d.Parent
+while p and p ~= gui do
+if p:IsA("GuiObject") then
+if not p.Visible then return false end
+if p.ClipsDescendants then
+local px, py = p.AbsolutePosition.X, p.AbsolutePosition.Y
+if x0 < px or y0 < py or x1 > px + p.AbsoluteSize.X or y1 > py + p.AbsoluteSize.Y then return false end
+end
+end
+p = p.Parent
+end
+return true
+end
+FHK.cutSync = function()
+local layer = FHK.cutLayer
+if not layer or not layer.Parent then return end
+local lx, ly = layer.AbsolutePosition.X, layer.AbsolutePosition.Y
+for _, e in ipairs(FHK.cutList) do
+local d = e.card
+if d.Parent and cutShown(d) then
+local x0, y0 = d.AbsolutePosition.X - lx, d.AbsolutePosition.Y - ly
+local x1, y1 = x0 + d.AbsoluteSize.X, y0 + d.AbsoluteSize.Y
+local pts = { { x0, y0 }, { x1, y0 }, { x0, y1 }, { x1, y1 } }
+for i, c in ipairs(e.caps) do
+c.Position = UDim2.fromOffset(pts[i][1], pts[i][2])
+c.Visible = true
+end
+else
+for _, c in ipairs(e.caps) do c.Visible = false end
+end
+end
+end
 function FHK.applyCorners(name)
-local gone = {}
 for _, d in ipairs(gui:GetDescendants()) do
-if d.Name == "FHCutTL" or d.Name == "FHCutBR" then gone[#gone + 1] = d end
+if d.Name == "FHCutTL" or d.Name == "FHCutBR" then d:Destroy() end
 end
-for _, d in ipairs(gone) do d:Destroy() end
-if name ~= "Prismatichop" then return end
 for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("Frame") and d.BackgroundColor3 == C.card and d.AbsoluteSize.X > 120 and d.AbsoluteSize.Y > 30 and d:FindFirstChildOfClass("UICorner") then
-local function edge(nm, pos)
-local e = new("Frame", { Name = nm, AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, Size = UDim2.fromOffset(18, 2), Rotation = -45,
-BackgroundColor3 = C.acc, BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = d.ZIndex + 1 }, d)
-U.round(e, UDim.new(1, 0))
+if d:IsA("Frame") and d:GetAttribute("fhChamf") then d:SetAttribute("fhChamf", nil) end
 end
-edge("FHCutTL", UDim2.fromOffset(6, 6))
-edge("FHCutBR", UDim2.new(1, -6, 1, -6))
+local hadCuts = #FHK.cutList > 0
+FHK.clearCuts()
+if not FHK.isPrismatic() then
+if hadCuts then FHK.applyStyleCorners(cfg.uiStyleIdx or 1) end
+return
+end
+local layer = new("Frame", { Name = "FHCutLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 20 }, gui)
+FHK.cutLayer = layer
+for _, d in ipairs(gui:GetDescendants()) do
+if d:IsA("Frame") and d.BackgroundColor3 == C.card and d:FindFirstChildOfClass("UICorner")
+and (d.AbsoluteSize.X > 120 or d.Size.X.Scale >= 0.5 or d.Size.X.Offset > 120) then
+d:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 0)
+d:SetAttribute("fhChamf", true)
+local col = outsideColor(d)
+local caps = {}
+for i = 1, 4 do
+caps[i] = new("Frame", {
+Name = "FHCut", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(CUT_SIDE, CUT_SIDE), Rotation = 45,
+BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = 21, Visible = false,
+}, layer)
+end
+FHK.cutList[#FHK.cutList + 1] = { card = d, caps = caps }
 end
 end
+FHK.cutConn = game:GetService("RunService").Heartbeat:Connect(FHK.cutSync)
+FHK.cutSync()
 end
 
 -- Prismatichop: white text gets a slow pastel sheen and a soft pink outline; reverted for every other theme
@@ -10694,7 +10813,7 @@ end
 function FHK.applyStyleCorners(idx)
 local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
 for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("UICorner") and not d:GetAttribute("fhKeep") then
+if d:IsA("UICorner") and not d:GetAttribute("fhKeep") and not (d.Parent and d.Parent:GetAttribute("fhChamf")) then
 local base = d:GetAttribute("fhBase")
 if not base then
 base = tostring(d.CornerRadius.Scale) .. "," .. tostring(d.CornerRadius.Offset)
@@ -10829,6 +10948,8 @@ local st = FHK.UI_STYLES[idx] or FHK.UI_STYLES[1]
 FHK.applyStyleCorners(idx)
 FHK.applyLayout(st)
 FHK.restyleSliders()
+FHK.applyCorners(FHK.UI_NAME)
+FHK.applyDotBg(FHK.UI_NAME == "Dothop")
 end
 if (cfg.uiStyleIdx or 1) > #FHK.UI_STYLES or (cfg.uiStyleIdx or 1) < 1 then cfg.uiStyleIdx = 1 end
 local styleNames = {}
