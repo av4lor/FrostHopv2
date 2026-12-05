@@ -294,7 +294,10 @@ cfg.checkTime = math.clamp(math.floor(tonumber(cfg.checkTime) or 5), 1, 60)
 if not cfg.speedV2 then cfg.rareTweenSpeed = 400 cfg.speedV2 = true end
 cfg.rareTweenSpeed = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 
-cfg.mobDodgeRange, cfg.tweenSpeed, cfg.lootTweenSpeed, cfg.rareTweenSpeed, cfg.walkRadius = 15, 40, 200, 400, 35
+cfg.mobDodgeRange = tonumber(cfg.mobDodgeRange) or 15
+cfg.tweenSpeed = tonumber(cfg.tweenSpeed) or 40
+cfg.lootTweenSpeed = tonumber(cfg.lootTweenSpeed) or 200
+cfg.walkRadius = tonumber(cfg.walkRadius) or 35
 cfg.walkSpeed = math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
 cfg.tokenGap = 0.022
 if not cfg.allOnV1 then
@@ -353,11 +356,35 @@ if h > 0 then return h .. "h " .. m .. "m " .. s .. "s" end
 if m > 0 then return m .. "m " .. s .. "s" end
 return s .. "s"
 end
+-- Copies only plain values (no functions, Instances, NaN or infinities) so JSONEncode cannot fail on a setting.
+FHK.cleanCfg = function(v, depth)
+depth = depth or 0
+local t = type(v)
+if t == "number" then
+if v ~= v or v == math.huge or v == -math.huge then return 0 end
+return v
+elseif t == "string" or t == "boolean" then
+return v
+elseif t == "table" and depth < 6 then
+local out = {}
+for k, x in pairs(v) do
+if type(k) == "string" or type(k) == "number" then
+local c = FHK.cleanCfg(x, depth + 1)
+if c ~= nil then out[k] = c end
+end
+end
+return out
+end
+return nil
+end
 local function saveCfg()
 FHK.sessionSync()
 if not FHK.canFile then return end
 FHK.sessionTick()
-pcall(writefile, FHK.CFG_FILE, HttpService:JSONEncode(cfg))
+local okE, json = pcall(function() return HttpService:JSONEncode(FHK.cleanCfg(cfg)) end)
+if not okE then warn("[FrostHop] settings not saved: " .. tostring(json)) return end
+local okW, errW = pcall(writefile, FHK.CFG_FILE, json)
+if not okW then warn("[FrostHop] settings file write failed: " .. tostring(errW)) end
 end
 FHK.sessionSync()
 FHK.sessionTick()
@@ -6005,7 +6032,7 @@ if instance:IsA("BasePart") then return instance.Position end
 local root = instance:FindFirstChild("HumanoidRootPart") or instance:FindFirstChild("Plane") or instance:FindFirstChildWhichIsA("BasePart", true)
 return root and root.Position
 end
--- Every living monster is a hazard circle: Mondo 45 studs, King Beetle 50, Coconut Crab 40, Tunnel Bear 40, everything else uses radius (default 13).
+-- Every living monster is a hazard circle: Mondo 35 studs, King Beetle 50, Coconut Crab 40, Tunnel Bear 40, everything else uses radius (default 13).
 function F.walkHazards(radius, ignoredMonster)
 local hazards = {}
 local monsters = workspace:FindFirstChild("Monsters")
@@ -6015,7 +6042,7 @@ local center = F.walkPosOf(monster)
 local humanoid = monster:FindFirstChildOfClass("Humanoid")
 if center and humanoid and humanoid.Health > 0 then
 local danger = radius or 13
-if monster.Name:find("Mondo", 1, true) then danger = 45
+if monster.Name:find("Mondo", 1, true) then danger = 35
 elseif monster.Name:find("King Beetle", 1, true) then danger = 50
 elseif monster.Name:find("Coconut Crab", 1, true) or monster.Name:find("Tunnel Bear", 1, true) then danger = 40 end
 hazards[#hazards + 1] = { position = center, radius = danger }
@@ -7241,7 +7268,7 @@ end
 return true
 end
 
-F.MONDO_KEEP = 65
+F.MONDO_KEEP = 35
 function F.mondoPos()
 local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
