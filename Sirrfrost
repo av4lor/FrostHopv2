@@ -2,6 +2,7 @@ local FHK = {}
 FHK.SCRIPT_URL = "https://raw.githubusercontent.com/av4lor/FrostHopv2/refs/heads/main/Sirrfrost"
 FHK.UI_NAME = "FrostHop"
 FHK.VERSION = "v2.0"
+FHK.tabIdleT = function() return FHK.dotTabs and 0.4 or 1 end -- defined early: tab clicks use it during the UI build
 local genv = (getgenv and getgenv()) or _G
 if genv.__FROSTHOP and genv.__FROSTHOP.shutdown then
 pcall(genv.__FROSTHOP.shutdown)
@@ -7377,6 +7378,7 @@ return g, s
 end
 U.orders = setmetatable({}, { __mode = "k" })
 function U.nextOrder(p)
+if p == nil then return 0 end
 U.orders[p] = (U.orders[p] or 0) + 1
 return U.orders[p]
 end
