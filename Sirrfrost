@@ -330,8 +330,10 @@ if pa > 0 then t = t - math.max(0, os.time() - pa) end
 return math.max(0, math.floor(t))
 end
 FHK.fmtSession = function(sec)
-sec = math.floor(sec)
-return string.format("%02d:%02d:%02d", sec // 3600, sec % 3600 // 60, sec % 60)
+sec = math.max(0, math.floor(sec))
+if sec < 60 then return sec .. " seconds" end
+if sec < 3600 then return (sec // 60) .. " mins" end
+return (sec // 3600) .. " hours"
 end
 local function saveCfg()
 FHK.sessionSync()
@@ -8449,6 +8451,11 @@ U.stroke(tag, C.line, 1, 0.3)
 U.lbl(tag, { Size = UDim2.new(1, 0, 1, 0), Text = "HOP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.pillText, TextXAlignment = Enum.TextXAlignment.Center })
 local sub = U.lbl(f, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 20), Text = statusText, TextSize = 13, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd })
 FHK.statusLabels[#FHK.statusLabels + 1] = sub
+local sess = U.lbl(f, { Position = UDim2.new(0, 0, 0, 58), Size = UDim2.new(1, 0, 0, 18), Text = "", TextSize = 13, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Left })
+live[#live + 1] = function()
+local s = "Session: " .. FHK.fmtSession(FHK.sessionSecs())
+if sess.Text ~= s then sess.Text = s end
+end
 local startBtn = new("TextButton", {
 Position = UDim2.new(0, 0, 1, -38), Size = UDim2.new(0.58, -4, 0, 38), BackgroundColor3 = C.acc, BorderSizePixel = 0,
 Text = "Start", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.bg, AutoButtonColor = false,
@@ -8573,7 +8580,7 @@ addNote(cDis, "Sends finds, kills, server changes, alt status and a dashboard re
 addToggle(cDis, "Discord webhook", "whEnabled")
 addTextBox(cDis, "Webhook URL", "whUrl", "https://discord.com/api/webhooks/...")
 addTextBox(cDis, "Discord user ID", "whUserId", "numbers only")
-addTextBox(cDis, "Avatar image URL", "whAvatar", "blank = FrostHop logo")
+addTextBox(cDis, "Avatar image URL", "whAvatar", "blank = your Roblox headshot")
 addToggle(cDis, "Ping me on finds", "whPings")
 addStat(cDis, "Connection", function() return FHK.WH.statusText() end)
 addButton(cDis, "Send test message", function(b) FHK.WH.testNow(b) end)
@@ -9791,6 +9798,58 @@ t.selBg.BackgroundTransparency = FHK.tabIdleT()
 end
 end
 end
+-- Dots clipped to a rounded shape (width W, height H, corner radius R). ClipsDescendants only clips to rectangles,
+-- so the shape is built from thin horizontal strips: the straight middle is one strip spanning the full width, and in
+-- each rounded corner the strips are inset by the arc's x-offset at their height. Every strip has its own dot field on
+-- the same grid lattice, so the dots line up across strips and drift together.
+function FHK.dotShape(parent, W, H, R, zi, fieldName, bandName)
+R = math.max(0, math.min(R, H / 2))
+local G, M = DOT_GRID, DOT_M
+local hexes = { "#FFFFFF", "#FFD6F0", "#C4B5FD" }
+local m = dotMetrics()
+local fields = {}
+local function arcInset(yc)
+local dy
+if yc < R then dy = R - yc elseif yc > H - R then dy = yc - (H - R) else return 0 end
+return R - math.sqrt(math.max(0, R * R - dy * dy))
+end
+local function band(y0, h)
+local inset = arcInset(y0 + h / 2)
+local w = W - 2 * inset
+if w <= 0 or h <= 0 then return end
+local clip = new("Frame", {
+Name = bandName or "DotBand", Position = UDim2.fromOffset(inset, y0), Size = UDim2.fromOffset(w, h),
+BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = zi or 0, ClipsDescendants = true, Active = false,
+}, parent)
+-- field origin: the grid lattice point at or before (strip edge - M), so the field still covers the strip after a full drift
+local ox = math.floor((inset - M) / G) * G
+local oy = math.floor((y0 - M) / G) * G
+local nx = math.ceil((inset + w - ox) / G) + 1
+local ny = math.ceil((y0 + h - oy) / G) + 1
+local bi, bj = math.floor(ox / G + 0.5), math.floor(oy / G + 0.5)
+local lines = {}
+for j = 0, ny - 1 do
+local row = {}
+for i = 0, nx - 1 do
+row[#row + 1] = '<font color="' .. hexes[(bi + i + bj + j - 4) % 3 + 1] .. '">.</font>'
+end
+lines[#lines + 1] = table.concat(row)
+end
+fields[#fields + 1] = new("TextLabel", {
+Name = fieldName or "DotHolder", BackgroundTransparency = 1, BorderSizePixel = 0,
+Position = UDim2.fromOffset(ox - inset, oy - y0), Size = UDim2.fromOffset(nx * G, ny * G),
+Text = table.concat(lines, "\n"), RichText = true, Font = Enum.Font.RobotoMono, TextSize = m.size,
+LineHeight = m.lineMul, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.45, TextWrapped = false,
+TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = zi or 0, Active = false,
+}, clip)
+end
+local y = 0
+while y < R do local h = math.min(4, R - y) band(y, h) y = y + h end
+if H - 2 * R > 0 then band(R, H - 2 * R) end
+y = H - R
+while y < H do local h = math.min(4, H - y) band(y, h) y = y + h end
+return fields
+end
 function FHK.applyDotBg(on)
 FHK.dotTabs = on and true or false
 FHK.refreshTabBacking()
@@ -9834,20 +9893,13 @@ ColorSequenceKeypoint.new(0.5, Color3.fromHex("#ff7ab6")),
 ColorSequenceKeypoint.new(0.725, Color3.fromHex("#9b5cff")),
 ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 }) }, bgF)
--- ClipsDescendants clips to a rectangle, so one full-size dot layer would show past the rounded corners.
--- Two bands cover only the straight parts (a full-height middle band and a full-width middle band).
--- Both fields use the same grid origin in window coordinates, so they line up where the bands overlap.
--- the window's real corner radius (Dothop: 20px base x 18/10 = 36px; default style: 20px), capped at half the height
+-- dots are clipped to the window's rounded shape (see FHK.dotShape)
 local R = math.min(math.max(0, cr.Scale * math.min(W, H) + cr.Offset), math.min(W, H) / 2)
-local vBand = new("Frame", { Name = "DotBandV", Position = UDim2.fromOffset(R, 0), Size = UDim2.new(1, -2 * R, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
-local hBand = new("Frame", { Name = "DotBandH", Position = UDim2.fromOffset(0, R), Size = UDim2.new(1, 0, 1, -2 * R), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
-local vField = FHK.dotField(vBand, W, H, 0, "DotHolder", -DOT_M - R, -DOT_M)
-local hField = FHK.dotField(hBand, W, H, 0, "DotHolder", -DOT_M, -DOT_M - R)
+local fields = FHK.dotShape(bgF, W, H, R, 0, "DotHolder", "DotBand")
 if not LEAN then
 dg.Offset = Vector2.new(-0.5, 0)
 TweenService:Create(dg, TweenInfo.new(7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.5, 0) }):Play()
-FHK.dotDrift(vField)
-FHK.dotDrift(hField)
+for _, f in ipairs(fields) do FHK.dotDrift(f) end
 end
 end
 end
@@ -10411,10 +10463,9 @@ ColorSequenceKeypoint.new(0.5, Color3.fromHex("#ff7ab6")),
 ColorSequenceKeypoint.new(0.725, Color3.fromHex("#9b5cff")),
 ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 }) }, sq), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
-local sqClip = new("Frame", { Name = "FHSqBg", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, ClipsDescendants = true, Active = false }, sq)
-U.round(sqClip, 27)
-local holder = FHK.dotField(sqClip, 360, 54, 0, "FHSqDots")
-if not LEAN then FHK.dotDrift(holder) end
+local rS = corner and (corner.CornerRadius.Scale * 54 + corner.CornerRadius.Offset) or 27
+local sqFields = FHK.dotShape(sq, 360, 54, rS, 0, "FHSqDots", "FHSqBg")
+for _, f in ipairs(sqFields) do FHK.dotDrift(f) end
 else
 FHK.driftGrad(new("UIGradient", { Name = "FHSqGrad", Rotation = look.rot, Color = (FHK.prismSeq(look.bg.hex, look.bg.t)) }, sq), Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
 for li, layer in ipairs(look.layers) do
@@ -10454,92 +10505,53 @@ FHK.isPrismatic = function()
 local st = FHK.UI_STYLES and FHK.UI_STYLES[cfg.uiStyleIdx or 1]
 return FHK.UI_NAME == "Prismatichop" or (st ~= nil and st.name == "Prismatichop")
 end
-local CUT_SIDE = 9 -- square side; its diamond corner reaches about 6.4 px into the card, cutting the corner
-FHK.cutList = FHK.cutList or {}
-FHK.clearCuts = function()
-if FHK.cutConn then FHK.cutConn:Disconnect() FHK.cutConn = nil end
-if FHK.cutLayer then pcall(function() FHK.cutLayer:Destroy() end) end
-FHK.cutLayer, FHK.cutList = nil, {}
+-- Prismatichop: cards get 45-degree corner cuts. Each cut is a UIGradient whose transparency is 1 inside a corner
+-- triangle and 0 everywhere else, so the corner shows whatever is really behind the card. No overlay frames and no
+-- colour matching, so nothing can show up as a dark square. Two gradients per shape: one at 45 degrees cuts the
+-- top-left and bottom-right corners, one at 135 degrees cuts the other two. The same gradients go on the outline.
+local CHAMF_LEG = 6 -- length of each cut's leg in px
+local function chamferSeq(a)
+local t1, t2 = a + 0.002, 1 - a - 0.002
+return NumberSequence.new({
+NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(a, 1),
+NumberSequenceKeypoint.new(t1, 0), NumberSequenceKeypoint.new(t2, 0),
+NumberSequenceKeypoint.new(1 - a, 1), NumberSequenceKeypoint.new(1, 1),
+})
 end
-local function outsideColor(f)
-local p = f.Parent
-while p and p:IsA("GuiObject") do
-if p.BackgroundTransparency < 1 then return p.BackgroundColor3 end
-p = p.Parent
-end
-return C.bg
-end
--- a card's cut is shown only while the card is on screen and inside every clipping parent
-local function cutShown(d)
-if not d.Visible or d.AbsoluteSize.X <= 0 or d.AbsoluteSize.Y <= 0 then return false end
-local x0, y0 = d.AbsolutePosition.X, d.AbsolutePosition.Y
-local x1, y1 = x0 + d.AbsoluteSize.X, y0 + d.AbsoluteSize.Y
-local p = d.Parent
-while p and p ~= gui do
-if p:IsA("GuiObject") then
-if not p.Visible then return false end
-if p.ClipsDescendants then
-local px, py = p.AbsolutePosition.X, p.AbsolutePosition.Y
-if x0 < px or y0 < py or x1 > px + p.AbsoluteSize.X or y1 > py + p.AbsoluteSize.Y then return false end
-end
-end
-p = p.Parent
-end
-return true
-end
-FHK.cutSync = function()
-local layer = FHK.cutLayer
-if not layer or not layer.Parent then return end
-local lx, ly = layer.AbsolutePosition.X, layer.AbsolutePosition.Y
-local k = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
-for _, e in ipairs(FHK.cutList) do
-local d = e.card
-if d.Parent and cutShown(d) then
-local x0, y0 = (d.AbsolutePosition.X - lx) / k, (d.AbsolutePosition.Y - ly) / k
-local x1, y1 = x0 + d.AbsoluteSize.X / k, y0 + d.AbsoluteSize.Y / k
-local pts = { { x0, y0 }, { x1, y0 }, { x0, y1 }, { x1, y1 } }
-for i, c in ipairs(e.caps) do
-c.Position = UDim2.fromOffset(pts[i][1], pts[i][2])
-c.Visible = true
-end
-else
-for _, c in ipairs(e.caps) do c.Visible = false end
-end
-end
+local function addChamfer(o, W, H)
+local a = math.min(0.2, CHAMF_LEG / math.max(1, W + H))
+local seq = chamferSeq(a)
+new("UIGradient", { Name = "FHChamfA", Rotation = 45, Transparency = seq }, o)
+new("UIGradient", { Name = "FHChamfB", Rotation = 135, Transparency = seq }, o)
 end
 function FHK.applyCorners(name)
+local had = false
 for _, d in ipairs(gui:GetDescendants()) do
-if d.Name == "FHCutTL" or d.Name == "FHCutBR" then d:Destroy() end
+if d.Name == "FHCutTL" or d.Name == "FHCutBR" or d.Name == "FHCutLayer" then
+d:Destroy()
+elseif d:IsA("UIGradient") and (d.Name == "FHChamfA" or d.Name == "FHChamfB") then
+d:Destroy()
+had = true
+elseif d:IsA("GuiObject") and d:GetAttribute("fhChamf") then
+d:SetAttribute("fhChamf", nil)
 end
-for _, d in ipairs(gui:GetDescendants()) do
-if d:IsA("Frame") and d:GetAttribute("fhChamf") then d:SetAttribute("fhChamf", nil) end
 end
-local hadCuts = #FHK.cutList > 0
-FHK.clearCuts()
 if not FHK.isPrismatic() then
-if hadCuts then FHK.applyStyleCorners(cfg.uiStyleIdx or 1) end
+if had then FHK.applyStyleCorners(cfg.uiStyleIdx or 1) end
 return
 end
-local layer = new("Frame", { Name = "FHCutLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 20 }, main)
-FHK.cutLayer = layer
 for _, d in ipairs(gui:GetDescendants()) do
 if d:IsA("Frame") and d.BackgroundColor3 == C.card and d:FindFirstChildOfClass("UICorner")
 and (d.AbsoluteSize.X > 120 or d.Size.X.Scale >= 0.5 or d.Size.X.Offset > 120) then
 d:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 0)
 d:SetAttribute("fhChamf", true)
-local col = outsideColor(d)
-local caps = {}
-for i = 1, 4 do
-caps[i] = new("Frame", {
-Name = "FHCut", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(CUT_SIDE, CUT_SIDE), Rotation = 45,
-BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = 21, Visible = false,
-}, layer)
-end
-FHK.cutList[#FHK.cutList + 1] = { card = d, caps = caps }
+local W = d.AbsoluteSize.X > 0 and d.AbsoluteSize.X or 500
+local H = d.AbsoluteSize.Y > 0 and d.AbsoluteSize.Y or 120
+addChamfer(d, W, H)
+local stroke = d:FindFirstChildOfClass("UIStroke")
+if stroke then addChamfer(stroke, W, H) end
 end
 end
-FHK.cutConn = game:GetService("RunService").Heartbeat:Connect(FHK.cutSync)
-FHK.cutSync()
 end
 
 -- Prismatichop: white text gets a slow pastel sheen and a soft pink outline; reverted for every other theme
@@ -10960,6 +10972,7 @@ FHK.applyLayout(st)
 FHK.restyleSliders()
 FHK.applyCorners(FHK.UI_NAME)
 FHK.applyDotBg(FHK.UI_NAME == "Dothop")
+FHK.applySquareBg(FHK.UI_NAME)
 end
 if (cfg.uiStyleIdx or 1) > #FHK.UI_STYLES or (cfg.uiStyleIdx or 1) < 1 then cfg.uiStyleIdx = 1 end
 local styleNames = {}
@@ -10980,8 +10993,16 @@ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -44), Size = 
 BackgroundColor3 = C.card, BorderSizePixel = 0, Text = text, Font = Enum.Font.GothamMedium, TextSize = 14,
 TextColor3 = C.text, ZIndex = 60,
 }, gui)
-U.round(f, 12)
+local mc = main:FindFirstChildOfClass("UICorner")
+U.round(f, mc and mc.CornerRadius or UDim.new(0, 12))
 U.stroke(f, C.acc, 1, 0.2)
+if FHK.UI_NAME == "Dothop" then
+f.BackgroundColor3 = Color3.new(1, 1, 1)
+new("UIGradient", { Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, Color3.fromHex("#4c2fe0")),
+ColorSequenceKeypoint.new(1, Color3.fromHex("#ff7ab6")),
+}) }, f)
+end
 U.tween(f, { Position = UDim2.new(0.5, 0, 0, 14) }, U.TI_SLOW)
 task.delay(3, function()
 U.tween(f, { Position = UDim2.new(0.5, 0, 0, -44) }, U.TI_SLOW)
@@ -11264,7 +11285,7 @@ local s = "```ansi\n" .. table.concat(out, "\n") .. "\n```"
 if #s > 3900 then s = string.sub(s, 1, 3880) .. "\n```" end
 return s
 end
-WH.DEFAULT_AVATAR = "https://www.roblox.com/asset-thumbnail/image?assetId=130087496091563&width=420&height=420&format=png"
+WH.DEFAULT_AVATAR = "https://www.roblox.com/headshot-thumbnail/image?userId=" .. tostring(lp.UserId) .. "&width=420&height=420&format=png"
 function WH.avatar()
 local u = string.match(tostring(cfg.whAvatar or ""), "^%s*(.-)%s*$")
 if string.match(u, "^https://%S+$") then return u end
