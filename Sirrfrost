@@ -5983,6 +5983,104 @@ function F.lootBusyNow()
 return F.inLoot == true or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0))
 or F.sprLooting == true or F.abilityLocked() and true or false
 end
+-- Round 1 of the BubbleHop walk port: hazard map, safe-position and path checks, and the spike memory.
+-- Nothing calls these yet, so Vicious fights run exactly as before.
+F.walkState = { spikePositions = {}, spikeHazards = {}, nextScan = 0 }
+function F.walkPosOf(instance)
+if typeof(instance) == "Vector3" then return instance end
+if not instance or typeof(instance) ~= "Instance" then return nil end
+if instance:IsA("BasePart") then return instance.Position end
+local root = instance:FindFirstChild("HumanoidRootPart") or instance:FindFirstChild("Plane") or instance:FindFirstChildWhichIsA("BasePart", true)
+return root and root.Position
+end
+-- Every living monster is a hazard circle: Mondo 45 studs, King Beetle 50, Coconut Crab 40, Tunnel Bear 40, everything else uses radius (default 13).
+function F.walkHazards(radius, ignoredMonster)
+local hazards = {}
+local monsters = workspace:FindFirstChild("Monsters")
+for _, monster in ipairs(monsters and monsters:GetChildren() or {}) do
+if monster ~= ignoredMonster then
+local center = F.walkPosOf(monster)
+local humanoid = monster:FindFirstChildOfClass("Humanoid")
+if center and humanoid and humanoid.Health > 0 then
+local danger = radius or 13
+if monster.Name:find("Mondo", 1, true) then danger = 45
+elseif monster.Name:find("King Beetle", 1, true) then danger = 50
+elseif monster.Name:find("Coconut Crab", 1, true) or monster.Name:find("Tunnel Bear", 1, true) then danger = 40 end
+hazards[#hazards + 1] = { position = center, radius = danger }
+end
+end
+end
+return hazards
+end
+function F.walkSafe(position, radius, hazards)
+for _, hazard in ipairs(hazards or F.walkHazards(radius)) do
+local c = hazard.position
+if Vector3.new(c.X - position.X, 0, c.Z - position.Z).Magnitude < hazard.radius then return false end
+end
+return true
+end
+function F.walkPathClear(from, to, center, radius)
+local dx, dz = to.X - from.X, to.Z - from.Z
+local length = dx * dx + dz * dz
+local t = length > 0 and math.clamp(((center.X - from.X) * dx + (center.Z - from.Z) * dz) / length, 0, 1) or 0
+local x, z = from.X + dx * t - center.X, from.Z + dz * t - center.Z
+return x * x + z * z >= radius * radius
+end
+function F.walkPathSafe(from, to, hazards)
+for _, hazard in ipairs(hazards) do
+if not F.walkPathClear(from, to, hazard.position, hazard.radius) then return false end
+end
+return true
+end
+-- Spike disks are remembered for 2 seconds after their warning part disappears, as in BubbleHop.
+function F.walkSpikes()
+local st = F.walkState
+local now = os.clock()
+if now < st.nextScan then return st.spikeHazards end
+st.nextScan = now + 0.05
+local particles = workspace:FindFirstChild("Particles")
+for _, part in ipairs(particles and particles:GetChildren() or {}) do
+if part.Name == "WarningDisk" and part:IsA("BasePart") and math.abs(part.Size.X - 10) < 0.01 then
+st.spikePositions[part] = { position = part.Position, radius = 8, expires = now + 2 }
+end
+end
+local spikes = {}
+for part, warning in pairs(st.spikePositions) do
+if now < warning.expires then
+spikes[#spikes + 1] = warning
+else
+st.spikePositions[part] = nil
+end
+end
+st.spikeHazards = spikes
+return spikes
+end
+-- Round 2 of the BubbleHop walk port: the spike-safe point search (BubbleHop's ViciousPosition).
+-- BubbleHop checks the Atlas platform box; FrostHop has no platform, so the search keeps points within
+-- fieldRadius studs of fieldCenter instead. Nothing calls these yet, so Vicious fights run exactly as before.
+function F.walkSafePoint(position, root, ignoredMonster, extra, fieldCenter, fieldRadius)
+local hazards = F.walkHazards(nil, ignoredMonster)
+for _, h in ipairs(extra or {}) do hazards[#hazards + 1] = h end
+local escaping = not F.walkSafe(root.Position, nil, hazards)
+local best, bestD
+for i = 0, 8 do
+local angle = i * math.pi / 4
+local radius = i == 0 and 0 or 20
+local point = Vector3.new(position.X + math.cos(angle) * radius, root.Position.Y, position.Z + math.sin(angle) * radius)
+local inField = Vector3.new(point.X - fieldCenter.X, 0, point.Z - fieldCenter.Z).Magnitude <= (fieldRadius or 45)
+if inField and F.walkSafe(point, nil, hazards) and (escaping or F.walkPathSafe(root.Position, point, hazards)) then
+if i == 0 then return point end
+local d = (root.Position - point).Magnitude
+if not bestD or d < bestD then best, bestD = point, d end
+end
+end
+return best
+end
+-- Moves the character with FrostHop's own walk (goTo) in place of BubbleHop's MoveTo.
+function F.walkMove(point, abort)
+local ok = pcall(goTo, point, 2, abort, nil, "walk")
+return ok
+end
 -- Vicious Bee spikes (BubbleHop WarningDisk): a 10-stud red disk that hits about 8 studs from its centre.
 function F.spikeAt(pos)
 local particles = workspace:FindFirstChild("Particles")
@@ -6011,6 +6109,36 @@ return true
 end
 end
 return false
+end
+-- Round 3 of the BubbleHop walk port: the Walk approach and in-fight spike-safe steps for Vicious Bees.
+-- Walk is the only mode that calls these; Tween keeps FrostHop's tween approach.
+function F.walkApproach(m, abort)
+local mp = F.walkPosOf(m)
+local _, hrp = parts()
+if not mp or not hrp or abort() then return false end
+local point = F.walkSafePoint(mp, hrp, m, F.walkSpikes(), mp, 45)
+if not point then return false end
+F.walkMove(point, abort)
+local _, now = parts()
+return now ~= nil and (now.Position - point).Magnitude < 6
+end
+-- Each fight tick: if you stand in a spike disk or more than 16 studs from the bee, walk to a safe point.
+function F.walkStep(m)
+local _, hrp = parts()
+if not hrp or monsterDead(m) then return false end
+local mp = F.walkPosOf(m) or hrp.Position
+local spikes = F.walkSpikes()
+local inSpike = false
+for _, s in ipairs(spikes) do
+local dx, dz = hrp.Position.X - s.position.X, hrp.Position.Z - s.position.Z
+if dx * dx + dz * dz < s.radius * s.radius then inSpike = true break end
+end
+local far = Vector3.new(hrp.Position.X - mp.X, 0, hrp.Position.Z - mp.Z).Magnitude > 16
+if not inSpike and not far then return false end
+local point = F.walkSafePoint(mp, hrp, m, spikes, mp, 45)
+if not point then return false end
+F.walkMove(point, function() return monsterDead(m) or not on() end)
+return true
 end
 local function combat(t)
 local m = t.m
@@ -6045,7 +6173,10 @@ kingKite(m)
 if not monsterDead(m) then F.lock = nil return end
 end
 
-if not isTunnel and not isKing and not isCrab then
+local walkVic = isVic and cfg.vicMethod == "Walk"
+if walkVic and not F.walkApproach(m, function() return monsterDead(m) or not on() end) then
+goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
+elseif not walkVic and not isTunnel and not isKing and not isCrab then
 goTo(ground, 10, function() return monsterDead(m) end, travelSpd, travel)
 end
 if monsterDead(m) then F.lock = nil return end
@@ -6059,11 +6190,11 @@ while on() and not monsterDead(m) and os.clock() - tw < 3 do
 setAct("Tunnel Bear", "bear spawned, waiting 3s at the spawn spot")
 task.wait(0.1)
 end
-elseif not isKing and not isCrab then
+elseif not isKing and not isCrab and not walkVic then
 plat = makePlatform(m, 0, false)
 end
 local crabSt = isCrab and F.crabBegin() or nil
-if not plat and not isTunnel and not isCrab then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
+if not plat and not isTunnel and not isCrab and not walkVic then setAct("Attacking " .. t.label, "no clearance for platform, fighting from the ground") end
 while on() and not monsterDead(m) do
 local _, hrp = parts()
 if not hrp then break end
@@ -6081,7 +6212,9 @@ F.tunnelKite(m)
 did = true
 end
 if crabAny then F.crabOil() end
-if isVic then F.dodgeSpikes(m) end
+if isVic then
+if cfg.vicMethod == "Walk" then F.walkStep(m) else F.dodgeSpikes(m) end
+end
 if isCrab and r and crabSt and F.crabStep(m, crabSt) then did = true end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
@@ -9371,7 +9504,7 @@ end)
 return body
 end
 
-local function dropdown(c, getLabel, options, onPick)
+function dropdown(c, getLabel, options, onPick)
 local box = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = U.nextOrder(c) }, c)
 U.listLayout(box, 4)
 local head = new("TextButton", {
