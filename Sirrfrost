@@ -185,7 +185,7 @@ skipDeterior = true,
 deterRecoverH = 24,
 fieldPlanted = {},
 plantV3 = false,
-session = { secs = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 },
+session = { start = 0, pausedTotal = 0, pauseAt = 0, alive = 0, vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 },
 stats = { vics = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, altJoins = 0 },
 }
 
@@ -262,7 +262,6 @@ end
 FHK.loadCfg()
 if type(cfg.session) ~= "table" then cfg.session = {} end
 if not tonumber(cfg.session.start) then cfg.session.start = tonumber(cfg.session.alive) or os.time() end
-if not cfg.enabled and os.time() - (tonumber(cfg.session.alive) or 0) >= 3600 then cfg.session.start = os.time() end
 
 if not cfg.plantV3 then
 cfg.harvestAfterTime = false
@@ -299,34 +298,36 @@ local shuttingDown = false
 FHK.sessionTick = function()
 cfg.session.alive = os.time()
 end
--- session timer (BubbleHop style: one session across every hop). cfg.session.secs is time banked from finished
--- running stretches; cfg.session.runSince is the os.time() the current stretch started (nil while stopped).
--- Wall clock, so loading screens and teleports count. Stop banks the stretch, Start opens a new one.
+-- session timer, BubbleHop style: real time since cfg.session.start, loading screens and hops included.
+-- Stop sets pauseAt (the pause begins); Start adds the paused span to pausedTotal. Nothing resets it on a hop.
+-- Only the Reset session button starts a new session.
 FHK.sessionSync = function()
 local s = cfg.session
 if type(s) ~= "table" then return end
 local now = os.time()
+if (tonumber(s.start) or 0) <= 0 then s.start = now end
+local pa = tonumber(s.pauseAt) or 0
 if cfg.enabled then
-if type(s.runSince) ~= "number" then
-s.runSince = now
-else
--- no script was running for a long gap (Roblox was closed): count only up to the last heartbeat
+if pa > 0 then
+s.pausedTotal = (tonumber(s.pausedTotal) or 0) + math.max(0, now - pa)
+s.pauseAt = 0
+end
+-- Roblox was closed while the farm was running: the time after the last heartbeat is paused, not counted
 local alive = tonumber(s.alive) or 0
 if alive > 0 and now - alive > FHK.SESSION_GAP then
-s.secs = (tonumber(s.secs) or 0) + math.max(0, alive - s.runSince)
-s.runSince = now
+s.pausedTotal = (tonumber(s.pausedTotal) or 0) + (now - alive)
 end
+elseif pa <= 0 then
+s.pauseAt = now
 end
-elseif type(s.runSince) == "number" then
-s.secs = (tonumber(s.secs) or 0) + math.max(0, now - s.runSince)
-s.runSince = nil
-end
+s.alive = now
 end
 FHK.sessionSecs = function()
 local s = cfg.session
-local t = tonumber(s.secs) or 0
-if cfg.enabled and type(s.runSince) == "number" then t = t + math.max(0, os.time() - s.runSince) end
-return math.floor(t)
+local t = os.time() - (tonumber(s.start) or os.time()) - (tonumber(s.pausedTotal) or 0)
+local pa = tonumber(s.pauseAt) or 0
+if pa > 0 then t = t - math.max(0, os.time() - pa) end
+return math.max(0, math.floor(t))
 end
 FHK.fmtSession = function(sec)
 sec = math.floor(sec)
@@ -338,6 +339,7 @@ if not FHK.canFile then return end
 FHK.sessionTick()
 pcall(writefile, FHK.CFG_FILE, HttpService:JSONEncode(cfg))
 end
+FHK.sessionSync()
 FHK.sessionTick()
 saveCfg()
 task.spawn(function()
@@ -3404,7 +3406,7 @@ end
 end)
 end
 local function resetSession()
-cfg.session = { secs = 0, runSince = cfg.enabled and os.time() or nil, start = os.time(), alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
+cfg.session = { start = os.time(), pausedTotal = 0, pauseAt = cfg.enabled and 0 or os.time(), alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
 rewards.earned = {}
 rewards.srv = {}
 if FHK.WH.onReset then FHK.WH.onReset() end
@@ -9835,7 +9837,8 @@ ColorSequenceKeypoint.new(1, Color3.fromHex("#4c2fe0")),
 -- ClipsDescendants clips to a rectangle, so one full-size dot layer would show past the rounded corners.
 -- Two bands cover only the straight parts (a full-height middle band and a full-width middle band).
 -- Both fields use the same grid origin in window coordinates, so they line up where the bands overlap.
-local R = math.max(0, cr.Scale * math.min(W, H) + cr.Offset)
+-- the window's real corner radius (Dothop: 20px base x 18/10 = 36px; default style: 20px), capped at half the height
+local R = math.min(math.max(0, cr.Scale * math.min(W, H) + cr.Offset), math.min(W, H) / 2)
 local vBand = new("Frame", { Name = "DotBandV", Position = UDim2.fromOffset(R, 0), Size = UDim2.new(1, -2 * R, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
 local hBand = new("Frame", { Name = "DotBandH", Position = UDim2.fromOffset(0, R), Size = UDim2.new(1, 0, 1, -2 * R), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, ClipsDescendants = true }, bgF)
 local vField = FHK.dotField(vBand, W, H, 0, "DotHolder", -DOT_M - R, -DOT_M)
@@ -10488,11 +10491,12 @@ FHK.cutSync = function()
 local layer = FHK.cutLayer
 if not layer or not layer.Parent then return end
 local lx, ly = layer.AbsolutePosition.X, layer.AbsolutePosition.Y
+local k = (uiScale and uiScale.Scale > 0) and uiScale.Scale or 1
 for _, e in ipairs(FHK.cutList) do
 local d = e.card
 if d.Parent and cutShown(d) then
-local x0, y0 = d.AbsolutePosition.X - lx, d.AbsolutePosition.Y - ly
-local x1, y1 = x0 + d.AbsoluteSize.X, y0 + d.AbsoluteSize.Y
+local x0, y0 = (d.AbsolutePosition.X - lx) / k, (d.AbsolutePosition.Y - ly) / k
+local x1, y1 = x0 + d.AbsoluteSize.X / k, y0 + d.AbsoluteSize.Y / k
 local pts = { { x0, y0 }, { x1, y0 }, { x0, y1 }, { x1, y1 } }
 for i, c in ipairs(e.caps) do
 c.Position = UDim2.fromOffset(pts[i][1], pts[i][2])
@@ -10516,7 +10520,7 @@ if not FHK.isPrismatic() then
 if hadCuts then FHK.applyStyleCorners(cfg.uiStyleIdx or 1) end
 return
 end
-local layer = new("Frame", { Name = "FHCutLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 20 }, gui)
+local layer = new("Frame", { Name = "FHCutLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 20 }, main)
 FHK.cutLayer = layer
 for _, d in ipairs(gui:GetDescendants()) do
 if d:IsA("Frame") and d.BackgroundColor3 == C.card and d:FindFirstChildOfClass("UICorner")
@@ -10927,9 +10931,15 @@ set(h:FindFirstChild("FHPageTitle"), { Position = UDim2.new(0, right and 150 or 
 set(h:FindFirstChild("FHPageSub"), { Position = UDim2.new(0, right and 150 or 18, 0, 38) })
 set(ui.main:FindFirstChild("FHDots"), { Position = UDim2.new(0.5, right and -sw / 2 or sw / 2, 1, -1) })
 local hide = st.hide == true
-set(ui.sidebar:FindFirstChild("FHSideName"), { Visible = not hide })
-set(ui.sidebar:FindFirstChild("FHSideUser"), { Visible = not hide })
+local stacked = (not bar) and (sw < 150 or hide)
+set(ui.sidebar:FindFirstChild("FHSideName"), stacked
+and { Visible = true, Position = UDim2.new(0, 6, 0, 58), Size = UDim2.new(1, -12, 0, 16), TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center }
+or { Visible = true, Position = UDim2.new(0, 60, 0, 13), Size = UDim2.new(1, -66, 0, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left })
+set(ui.sidebar:FindFirstChild("FHSideUser"), { Visible = not stacked })
 set(ui.sidebar:FindFirstChild("FHSideLogo"), { Position = hide and UDim2.new(0.5, -20, 0, 13) or UDim2.new(0, 12, 0, 13) })
+if not bar then
+set(ui.sideList, stacked and { Position = UDim2.new(0, 0, 0, 80), Size = UDim2.new(1, 0, 1, -84) } or { Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(1, 0, 1, -72) })
+end
 local gap = st.gap or 1
 for _, d in ipairs(ui.body:GetDescendants()) do
 if d:IsA("UIListLayout") and d.FillDirection == Enum.FillDirection.Vertical then
