@@ -261,10 +261,6 @@ end
 end
 FHK.loadCfg()
 if type(cfg.session) ~= "table" then cfg.session = {} end
-do
-local hs = tonumber(genv.FH_SESSION_START)
-if hs and (not tonumber(cfg.session.start) or hs < tonumber(cfg.session.start)) then cfg.session.start = hs end
-end
 if not tonumber(cfg.session.start) then cfg.session.start = tonumber(cfg.session.alive) or os.time() end
 if not cfg.enabled and os.time() - (tonumber(cfg.session.alive) or 0) >= 3600 then cfg.session.start = os.time() end
 
@@ -299,35 +295,21 @@ local LEAN = cfg.roleAlt == true
 FHK.LEAN = LEAN
 FHK.SESSION_GRACE = 240
 local shuttingDown = false
+FHK.sessionTick = function()
+cfg.session.alive = os.time()
+end
 -- session time as BubbleHop shows it: real seconds since the session started (loading and teleports included)
 FHK.sessionSecs = function()
-local now = os.time()
-local st = tonumber(cfg.session.start) or now
-local stopped = tonumber(cfg.session.stoppedAt)
-return math.max(0, (stopped or now) - st)
-end
-FHK.sessionTick = function()
-local now = os.time()
-cfg.session.alive = now
-if not tonumber(cfg.session.start) then cfg.session.start = now end
-local start = tonumber(cfg.session.start) or now
-local stopped = tonumber(cfg.session.stoppedAt)
-if cfg.enabled then
-if stopped then
-cfg.session.start = start + (now - stopped)
-cfg.session.stoppedAt = nil
-end
-elseif not stopped or stopped < start then
-cfg.session.stoppedAt = now
-end
-cfg.session.secs = FHK.sessionSecs()
+return tonumber(cfg.session.secs) or 0
 end
 
 
 task.spawn(function()
 while not shuttingDown do
 task.wait(1)
-pcall(FHK.sessionTick)
+if cfg.enabled and game.JobId ~= "" then
+cfg.session.secs = (tonumber(cfg.session.secs) or 0) + 1
+end
 end
 end)
 local function saveCfg()
@@ -389,7 +371,7 @@ earlyTried[best.job] = os.clock()
 cfg.followJob, cfg.followAt = best.job, os.time()
 pcall(TeleportService.TeleportCancel, TeleportService)
 task.wait(0.15)
-FHK.tp(BSS_PLACE, best.job, lp)
+pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, best.job, lp)
 end
 end
 local function loadingError()
@@ -454,7 +436,7 @@ end
 pcall(TeleportService.TeleportCancel, TeleportService)
 task.wait(0.2)
 if cfg.followJob ~= "" and os.time() - (tonumber(cfg.followAt) or 0) < 180 then
-FHK.tp(BSS_PLACE, cfg.followJob, lp)
+pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, cfg.followJob, lp)
 else
 pcall(TeleportService.Teleport, TeleportService, BSS_PLACE, lp)
 end
@@ -2920,7 +2902,7 @@ hopping = true
 FHK.hopShow = true
 local function tpTo(sv)
 if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
-return FHK.tp(game.PlaceId, sv.id, lp)
+return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 end
 FHK.markSeen(game.JobId)
 cfg.session.hops = cfg.session.hops + 1
@@ -3024,7 +3006,7 @@ local sv = cands[i].sv
 FHK.markSeen(sv.id)
 setStatus("Teleport failed, trying lowest player server " .. i .. "/10 (" .. tostring(sv.p) .. " players)")
 tpFailed = false
-FHK.tp(game.PlaceId, sv.id, lp)
+pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 local t1 = os.clock()
 while hopping and os.clock() - t1 < 1 and not tpBusy do task.wait(0.1) end
 if tpBusy and not tpFailed then break end
@@ -3086,7 +3068,7 @@ end
 if srv then
 FHK.markSeen(srv.id)
 setStatus("Rejoining (try " .. n .. ")")
-FHK.tp(game.PlaceId, srv.id, lp)
+pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
 else
 setStatus("Rejoining any server (try " .. n .. ")")
 pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
@@ -3400,13 +3382,7 @@ task.wait(0.25)
 end
 end)
 end
-FHK.tp = function(place, job, plr)
-local st = tonumber(cfg.session and cfg.session.start)
-if st then genv.FH_SESSION_START = st end
-return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, place, job, plr)
-end
 local function resetSession()
-genv.FH_SESSION_START = nil
 cfg.session = { secs = 0, start = os.time(), alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
 rewards.earned = {}
 rewards.srv = {}
@@ -5096,7 +5072,7 @@ while on() and os.clock() < F.lootUntil and os.clock() < hardEnd do
 if interrupt() then return end
 local _, hrp = parts()
 if not hrp then return end
-setAct("Looting", "")
+setAct("Loot", string.format("%ds", math.max(0, math.ceil(F.lootUntil - os.clock()))))
 local tried, got = sweep(center, 130, skipHT, interrupt, 60, dropsOnly, true, true)
 
 if tried then quietSince = os.clock() F.lastTokenAt = quietSince gotAny = true
@@ -8156,7 +8132,6 @@ BorderSizePixel = 0, LayoutOrder = U.nextOrder(page),
 }, page)
 U.round(f, 14)
 U.stroke(f, C.line, 1, 0.35)
-f:SetAttribute("fhKind", "card")
 U.pad(f, 4, 14, 4, 14)
 U.listLayout(f, 0)
 if title then
@@ -8414,7 +8389,6 @@ Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = C.text, LayoutOrder =
 }, c)
 U.round(b, 10)
 local st = U.stroke(b, C.line, 1, 0.2)
-b:SetAttribute("fhKind", "btn")
 U.hoverFx(b, color or C.btn, st)
 U.pressFx(b)
 b.MouseButton1Click:Connect(function() cb(b) end)
@@ -9754,7 +9728,7 @@ end
 -- w, h = the panel size the original grid was built for (dots from -56 to w+56 and -56 to h+56)
 function FHK.dotField(parent, w, h, zi, name)
 local m = dotMetrics()
-local nx, ny = math.floor((w + 168) / DOT_GRID) + 1, math.floor((h + 168) / DOT_GRID) + 1
+local nx, ny = math.floor((w + 112) / DOT_GRID) + 1, math.floor((h + 112) / DOT_GRID) + 1
 local hexes = { "#FFFFFF", "#FFD6F0", "#C4B5FD" }
 local lines = {}
 for j = 0, ny - 1 do
@@ -9766,7 +9740,7 @@ lines[#lines + 1] = table.concat(row)
 end
 return new("TextLabel", {
 Name = name or "FHDotField", BackgroundTransparency = 1, BorderSizePixel = 0,
-Position = UDim2.fromOffset(-84, -84), Size = UDim2.fromOffset(nx * DOT_GRID + 84, ny * DOT_GRID + 84),
+Position = UDim2.fromOffset(-56, -56), Size = UDim2.fromOffset(nx * DOT_GRID + 56, ny * DOT_GRID + 56),
 Text = table.concat(lines, "\n"), RichText = true, Font = Enum.Font.RobotoMono, TextSize = m.size,
 LineHeight = m.lineMul, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.45, TextWrapped = false,
 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
@@ -9777,9 +9751,8 @@ end
 function FHK.dotDrift(f)
 if LEAN or not f then return end
 local p = f.Position
-local d = DOT_GRID * 3
-TweenService:Create(f, TweenInfo.new(18, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false),
-{ Position = UDim2.new(p.X.Scale, p.X.Offset + d, p.Y.Scale, p.Y.Offset + d) }):Play()
+TweenService:Create(f, TweenInfo.new(6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+{ Position = UDim2.new(p.X.Scale, p.X.Offset + DOT_GRID, p.Y.Scale, p.Y.Offset + DOT_GRID) }):Play()
 end
 function FHK.applyDotBg(on)
 local old = main:FindFirstChild("DotBg")
@@ -10471,82 +10444,6 @@ end
 end
 end
 end
--- Prismatichop slants: each cut corner is a 45deg cap in the surrounding colour plus a diagonal edge line
-local SLANT_POS = {
-tl = { UDim2.fromScale(0, 0), function(l) return UDim2.new(0, l / 2, 0, l / 2) end, -45 },
-tr = { UDim2.fromScale(1, 0), function(l) return UDim2.new(1, -l / 2, 0, l / 2) end, 45 },
-bl = { UDim2.fromScale(0, 1), function(l) return UDim2.new(0, l / 2, 1, -l / 2) end, 45 },
-br = { UDim2.fromScale(1, 1), function(l) return UDim2.new(1, -l / 2, 1, -l / 2) end, -45 },
-}
-function FHK.slantCorners(f, corners, leg, lineCol, capCol)
-local SQ2 = math.sqrt(2)
-local want1, want2 = false, false
-for _, k in ipairs(corners) do
-if k == "tl" or k == "br" then want1 = true else want2 = true end
-end
-local W, H = math.max(1, f.AbsoluteSize.X), math.max(1, f.AbsoluteSize.Y)
-local a = math.clamp(leg / (W + H), 0.001, 0.45)
-local function cutGrad(name, rot, on)
-local g = f:FindFirstChild(name)
-if not on then
-if g then g:Destroy() end
-return
-end
-if not g then g = new("UIGradient", { Name = name, Rotation = rot }, f) end
-g.Transparency = NumberSequence.new({
-NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(a, 1), NumberSequenceKeypoint.new(a, 0),
-NumberSequenceKeypoint.new(1 - a, 0), NumberSequenceKeypoint.new(1 - a, 1), NumberSequenceKeypoint.new(1, 1),
-})
-end
-cutGrad("FHCut1", 45, want1)
-cutGrad("FHCut2", -45, want2)
-for _, k in ipairs(corners) do
-local p = SLANT_POS[k]
-new("Frame", { Name = "FHSlant", AnchorPoint = Vector2.new(0.5, 0.5), Position = p[2](leg), Size = UDim2.fromOffset(leg * SQ2, 1.5),
-Rotation = p[3], BackgroundColor3 = lineCol, BackgroundTransparency = 0.1, BorderSizePixel = 0, ZIndex = f.ZIndex + 5 }, f)
-end
-end
--- Dothop: the tab/UI separator becomes a row of dots (only in the tab-bottom layout)
-FHK.applyEdgeDots = function()
-local edge = gui:FindFirstChild("FHEdge", true)
-if not edge then return end
-local dotted = FHK.tabBottom and FHK.UI_NAME == "Dothop"
-local wrap = edge:FindFirstChild("FHEdgeDots")
-if dotted then
-edge.BackgroundTransparency = 1
-if not wrap then
-wrap = new("Frame", { Name = "FHEdgeDots", BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
-Size = UDim2.new(1, 0, 0, 8), Position = UDim2.new(0, 0, 0, -4), ZIndex = edge.ZIndex }, edge)
-new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Text = string.rep("\226\128\162 ", 160),
-TextColor3 = C.line, TextSize = 8, Font = Enum.Font.GothamBold, TextWrapped = false,
-TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = edge.ZIndex }, wrap)
-end
-wrap.Visible = true
-else
-edge.BackgroundTransparency = 0
-if wrap then wrap.Visible = false end
-end
-end
-function FHK.applySlants(name)
-local on = name == "Prismatichop"
-for _, d in ipairs(gui:GetDescendants()) do
-local kind = d:IsA("GuiObject") and d:GetAttribute("fhKind")
-if kind then
-for _, ch in ipairs(d:GetChildren()) do
-if ch.Name == "FHSlant" then ch:Destroy() end
-end
-if on then
-local par = d.Parent
-local capCol = (par and par:IsA("GuiObject") and par.BackgroundTransparency < 1) and par.BackgroundColor3 or C.bg
-if kind == "btn" then
-FHK.slantCorners(d, { "tl", "tr", "bl", "br" }, 10, C.line, capCol)
-else
-FHK.slantCorners(d, { "tl", "br" }, 12, C.line, capCol)
-end
-end
-end
-end
-end
 function FHK.applyTheme(idx)
 local t = FHK.THEMES[idx] or FHK.THEMES[1]
 local nc = FHK.themePalette(t)
@@ -10610,8 +10507,6 @@ FHK.applyWindowAnim()
 FHK.applyCorners(FHK.UI_NAME)
 FHK.restyleSliders()
 FHK.applyTabLook(FHK.UI_NAME)
-FHK.applySlants(FHK.UI_NAME)
-FHK.applyEdgeDots()
 FHK.applyTextFx(FHK.UI_NAME == "Prismatichop")
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
@@ -10856,7 +10751,6 @@ if on then
 set(sb, { Size = UDim2.new(1, 0, 0, bh), Position = top and UDim2.new(0, 0, 0, HEAD) or UDim2.new(0, 0, 1, -bh) })
 set(fill, { Visible = false })
 set(edge, { Visible = true, Position = top and UDim2.new(0, 0, 1, -1) or UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, 1) })
-FHK.applyEdgeDots()
 set(sl, { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 1, 0), AutomaticCanvasSize = Enum.AutomaticSize.None, ScrollingEnabled = false })
 if lay then lay.FillDirection = Enum.FillDirection.Horizontal lay.Padding = UDim.new(0, 0) end
 if pad then pad.PaddingTop = UDim.new(0, 0) pad.PaddingBottom = UDim.new(0, 0) pad.PaddingLeft = UDim.new(0, 0) pad.PaddingRight = UDim.new(0, 0) end
