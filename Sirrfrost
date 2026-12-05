@@ -88,6 +88,8 @@ roleMain = false,
 themeIdx = 1,
 uiStyleIdx = 1,
 roleAlt = false,
+farmPrecise = false,
+vicMethod = "Walk",
 autoLoad = true,
 altKeepHopping = true,
 roomKey = "",
@@ -5964,6 +5966,35 @@ function F.lootBusyNow()
 return F.inLoot == true or (F.lootCenter ~= nil and os.clock() < (F.lootUntil or 0))
 or F.sprLooting == true or F.abilityLocked() and true or false
 end
+-- Vicious Bee spikes (BubbleHop WarningDisk): a 10-stud red disk that hits about 8 studs from its centre.
+function F.spikeAt(pos)
+local particles = workspace:FindFirstChild("Particles")
+if not particles then return nil end
+for _, c in ipairs(particles:GetChildren()) do
+if c.Name == "WarningDisk" and c:IsA("BasePart") and math.abs(c.Size.X - 10) < 0.01 then
+local dx, dz = pos.X - c.Position.X, pos.Z - c.Position.Z
+if dx * dx + dz * dz <= 8.5 * 8.5 then return c end
+end
+end
+return nil
+end
+-- Walks out of a spike disk while fighting a Vicious Bee (only when the Dodge Vicious Bee spikes setting is on).
+function F.dodgeSpikes(m)
+if cfg.vicMethod ~= "Walk" then return false end
+local _, hrp = parts()
+if not hrp then return false end
+local disk = F.spikeAt(hrp.Position)
+if not disk then return false end
+for i = 0, 7 do
+local a = i * math.pi / 4
+local p = Vector3.new(disk.Position.X + math.cos(a) * 12, hrp.Position.Y, disk.Position.Z + math.sin(a) * 12)
+if not F.spikeAt(p) then
+pcall(goTo, p, 2, function() return monsterDead(m) or F.spikeAt(hrp.Position) == nil end, nil, "walk")
+return true
+end
+end
+return false
+end
 local function combat(t)
 local m = t.m
 local isTunnel = t.label == "Tunnel Bear"
@@ -5988,7 +6019,7 @@ setAct("Attacking " .. t.label, FHK.nearestField(root.Position))
 
 
 local ground = groundBelow(root.Position)
-local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel or crabAny) and "tween" or nil
+local travel = (t.label == "King Beetle" or t.label == "Windy Bee" or t.label == "Mondo Chick" or isTunnel or crabAny or (isVic and cfg.vicMethod == "Tween")) and "tween" or nil
 local travelSpd = isTunnel and math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400) or nil
 local _, hrpT = parts()
 local isKing = t.label == "King Beetle"
@@ -6033,6 +6064,7 @@ F.tunnelKite(m)
 did = true
 end
 if crabAny then F.crabOil() end
+if isVic then F.dodgeSpikes(m) end
 if isCrab and r and crabSt and F.crabStep(m, crabSt) then did = true end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
@@ -7375,12 +7407,34 @@ ftAt = os.clock()
 ftRes = findTarget()
 return ftRes
 end
+-- Precise targets (BubbleHop Crosshair marks in workspace.Particles): walks to the nearest one that was not
+-- touched in the last 3 seconds, before ordinary tokens. Only when the Auto farm precise targets setting is on.
+F.precTouched = F.precTouched or {}
+function F.precStep()
+if not cfg.farmPrecise or F.lock or F.inLoot then return false end
+local _, hrp = parts()
+local particles = workspace:FindFirstChild("Particles")
+if not hrp or not particles then return false end
+local best, bestD
+for _, c in ipairs(particles:GetChildren()) do
+if c.Name == "Crosshair" and c:IsA("BasePart") and os.clock() - (F.precTouched[c] or -10) >= 3 then
+local d = (c.Position - hrp.Position).Magnitude
+if d <= 120 and (not bestD or d < bestD) then best, bestD = c, d end
+end
+end
+if not best then return false end
+F.precTouched[best] = os.clock()
+setAct("Farming precise target", nil)
+pcall(goTo, best.Position, 2, function() return not best.Parent or not on() or F.lock ~= nil end, nil, "walk")
+return true
+end
 local function step()
 local _, hrp = parts()
 if not hrp then return end
 
 if F.hiveBusy then task.wait(0.25) return end
 if F.babyGrab(nil, nil, nil) then return end
+if F.precStep() then return end
 if cfg.farmTokens and F.sprLooting and F.lootCenter and os.clock() < (F.lootUntil or 0) then
 if lootPhase() then return end
 end
@@ -9478,6 +9532,13 @@ if on then FHK.queueAuto() end
 saveCfg()
 end)
 addNote(cAuto, "Off stops the script from loading itself again after a server hop.", 40)
+local cVicPrec = card(pSet, "Vicious and precise")
+addToggle(cVicPrec, "Auto farm precise targets", "farmPrecise")
+dropdown(cVicPrec, function() return "Vicious Bee method: " .. tostring(cfg.vicMethod) end, { "Walk", "Tween" }, function(m)
+cfg.vicMethod = m
+saveCfg()
+end)
+addNote(cVicPrec, "Spike dodge is on when the Vicious Bee method is Walk: it walks you out of a red spike disk while fighting a Vicious Bee. Precise targets are farmed before ordinary tokens and are off until you turn them on.", 60)
 local cKey = card(pSet, "Room key")
 local keyShow = addNote(cKey, "Your key: " .. tostring(cfg.myKey), 24)
 addNote(cKey, "Set once on first run and kept. Use New key to change it; the new key is copied to your clipboard. Paste it into the Paste key box on your alts.", 56)
