@@ -585,7 +585,7 @@ end
 local function setStatus(t)
 local str = tostring(t)
 -- hive claiming and alt joins keep their own pill text; everything else hop-related shows "Hopping server"
-local keep = string.find(str, "^Joining alt") or string.find(str, "^Claim") or string.find(str, "^Hive") or string.find(str, "^No free hive")
+local keep = string.find(str, "^Joining find") or string.find(str, "^Claim") or string.find(str, "^Hive") or string.find(str, "^No free hive")
 if keep then
 elseif FHK.hopShow then t = "Hopping server"
 else
@@ -1913,6 +1913,7 @@ end
 return true
 end
 conns[#conns + 1] = TeleportService.TeleportInitFailed:Connect(function(_, _, msg)
+FHK.failedJob = FHK.lastTpJob or FHK.failedJob
 FHK.noteSaveErr(msg, true)
 tpFailed = true
 tpBusy = false
@@ -2123,6 +2124,52 @@ local job = body.job
 if type(job) == "string" and #job == 36 and job ~= game.JobId then return job end
 return nil
 end
+-- Backend lease, as in BubbleHop's App:LeaseServer: sends the server that failed last, answers a page request
+-- with the public list, and asks again with that list so the backend can return a global find or the next server.
+local function leasePage(cursor)
+local path = "/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100&excludeFullGames=true"
+if cursor then path = path .. "&cursor=" .. cursor end
+local body = getPage(path)
+if not body then return nil end
+local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+if not (ok and type(data) == "table" and type(data.data) == "table") then return nil end
+local rows = {}
+for _, s in ipairs(data.data) do
+if type(s.id) == "string" then rows[#rows + 1] = { s.id, tonumber(s.playing) or 0, tonumber(s.maxPlayers) or 0 } end
+end
+return { servers = rows, next = data.nextPageCursor }
+end
+function FHK.leaseServer()
+if os.time() < FHK.leaseFailUntil or not FHK.httpRequest then return nil end
+local failed = FHK.failedJob
+FHK.failedJob = nil
+local function ask(list)
+local okR, res = pcall(FHK.httpRequest, {
+Url = FHK.BUBBLE_RELAY .. "/h/hop?name=" .. HttpService:UrlEncode(lp.Name),
+Method = "POST",
+Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
+Body = HttpService:JSONEncode({ job = game.JobId, scanned = true, maxp = cfg.maxPlayers, failed = failed, list = list }),
+})
+if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
+local code = okR and type(res) == "table" and res.StatusCode or nil
+local transient = (not code) or code == 429 or code >= 500
+FHK.leaseFailUntil = os.time() + (transient and 15 or 300)
+return nil
+end
+local okJ, body = pcall(HttpService.JSONDecode, HttpService, res.Body)
+if not okJ or type(body) ~= "table" then return nil end
+return body
+end
+local answer = ask(nil)
+if answer and answer.fetch ~= nil then
+local cursor = answer.fetch ~= "" and answer.fetch or nil
+answer = ask(leasePage(cursor) or { servers = {} })
+end
+local job = answer and answer.job
+if type(job) == "string" and #job == 36 and job ~= game.JobId then return job end
+return nil
+end
+
 local function pickServer()
 local leased = FHK.leaseServer()
 if leased then return { id = leased, p = 0, m = 0 } end
@@ -2208,7 +2255,7 @@ net = { ok = false, text = "Idle", lastOk = 0, via = "" }, kick = false,
 dbg = { pub = "-", poll = "-", got = 0 },
 }
 do
-local ONLINE_FOR, FIND_TTL = 300, 180
+local ONLINE_FOR, FIND_TTL = 300, 300
 RLY.FIND_TTL = FIND_TTL
 FHK.FIND_TTL = FIND_TTL
 local KEY_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -2423,6 +2470,16 @@ end
 
 
 FHK.takeBest = function() return RLY.takeJob() end
+-- Checked every 0.5s while a hop is waiting: a new find replaces the scheduled destination and ends the wait.
+local findCheckAt = 0
+FHK.findWaiting = function()
+if os.clock() < findCheckAt then return false end
+findCheckAt = os.clock() + 0.5
+RLY.refreshFinds()
+local f = RLY.takeJob()
+if f then nextServer, nextServerAt = f, os.clock() return true end
+return false
+end
 -- re-read the alt finds from the local files (bypassing the 0.6s cache) and queue the ones we can join
 function RLY.refreshFinds()
 if not (true and RLY.finds) then return end
@@ -3091,8 +3148,12 @@ print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug
 hopping = true
 FHK.hopShow = true
 local function tpTo(sv)
-if sv.random then return pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp) end
-FHK.markHop() return pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
+FHK.lastTpJob = sv.id
+local ok, err
+if sv.random then ok, err = pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
+else FHK.markHop() ok, err = pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp) end
+if not ok and sv.id then FHK.failedJob = sv.id end
+return ok, err
 end
 FHK.markSeen(game.JobId)
 cfg.session.hops = cfg.session.hops + 1
@@ -3131,7 +3192,7 @@ end
 if s and hopping then
 if s.id then FHK.markSeen(s.id) end
 if s.fromAlt then
-setStatus("Joining alt - " .. tostring(RLY.KIND[s.kind] or "find"))
+setStatus("Joining find - " .. tostring(RLY.KIND[s.kind] or "find"))
 cfg.followJob, cfg.followAt = s.id, os.time()
 saveCfg()
 else
@@ -3154,7 +3215,7 @@ s = f
 FHK.markSeen(s.id)
 cfg.followJob, cfg.followAt = s.id, os.time()
 saveCfg()
-setStatus("Joining alt - " .. tostring(RLY.KIND[s.kind] or "find"))
+setStatus("Joining find - " .. tostring(RLY.KIND[s.kind] or "find"))
 tpFailed = false
 if not tpTo(s) then tpFailed = true end
 t0 = os.clock()
@@ -3484,7 +3545,7 @@ cfg.stats.mondo = cfg.stats.mondo + 1
 saveCfg()
 FHK.sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
 end
-if r.vic and stingBase == nil then stingBase = FHK.stingerCount() end
+if r.vic and not was.vic then stingBase = FHK.stingerCount() vicStingAt = nil end
 for _, key in ipairs({ "vic", "windy", "spr", "mondo", "boss" }) do
 if r[key] then
 goneAt[key] = nil
@@ -3521,12 +3582,12 @@ setStatus("Targets gone (hop disabled)")
 else
 if saw.vic and stingBase ~= nil and not (saw.windy or saw.spr or saw.mondo or saw.boss) then
 if not vicStingAt and FHK.stingerCount() > stingBase then vicStingAt = os.clock() end
-if vicStingAt and now - vicStingAt >= 1 then
+if vicStingAt then
 setStatus("Stingers collected, hopping")
 hop()
 return
 end
-if not vicStingAt and goneAt.vic and now - goneAt.vic > 8 then
+if not vicStingAt and goneAt.vic and now - goneAt.vic > 25 then
 setStatus("No stingers after kill, hopping")
 hop()
 return
@@ -6991,7 +7052,10 @@ end)
 if not ok then warn("[FrostHop] planter error: " .. tostring(err)) end
 done = true
 end)
-while not done and os.clock() - t0 < 45 do task.wait(0.1) end
+while not done and os.clock() - t0 < 45 do
+task.wait(0.1)
+if FHK.findWaiting and FHK.findWaiting() then break end
+end
 cancelled = true
 F.pause = false
 end
@@ -8321,7 +8385,9 @@ end
 sqTitle.Text = mode .. " - " .. (cfg.enabled and "running" or "stopped") .. " " .. #Players:GetPlayers() .. "/" .. Players.MaxPlayers
 local act, det = F and F.act or "Idle", F and F.detail or ""
 local sub
-if string.sub(act, 1, 9) == "Attacking" then
+if string.sub(tostring(statusText or ""), 1, 12) == "Joining find" then
+sub = statusText
+elseif string.sub(act, 1, 9) == "Attacking" then
 sub = act .. (det ~= "" and (" at " .. det) or "")
 elseif act ~= "Idle" and act ~= "Off" and act ~= "Error" then
 sub = act .. (det ~= "" and (" - " .. det) or "")
@@ -10994,7 +11060,7 @@ local PF_KEEP = {
 ["Join time"] = true,
 ["Join: "] = true,
 ["Joining"] = true,
-["Joining alt - "] = true,
+["Joining find - "] = true,
 ["KarmaHop"] = true,
 ["Key cleared. Same-PC pairing still works."] = true,
 ["Kill Coconut Crab"] = true,
@@ -11479,7 +11545,7 @@ local PF_KEEP = {
 ["^,"] = true,
 ["^Claim"] = true,
 ["^Hive"] = true,
-["^Joining alt"] = true,
+["^Joining find"] = true,
 ["^No free hive"] = true,
 ["^[%w_%-]+$"] = true,
 ["^[a-z0-9_]+$"] = true,
