@@ -3293,8 +3293,22 @@ end
 if not hopping then return end
 
 -- 1. a find in the room; 2. a server picked just before (fresh only); 3. the server pick now.
+-- Backend (BubbleHop relay) and alt finds are polled before any server is chosen, as BubbleHop does. Without this
+-- poll no backend report reaches the take logic, so no backend server was ever joined.
+local function lookFinds()
+if os.clock() - (FHK.lastPollAt or 0) >= 1 then pcall(FHK.bubblePoll) end
 RLY.refreshFinds()
-local dest = RLY.takeJob()
+return RLY.takeJob()
+end
+local dest = lookFinds()
+if not dest then
+for _ = 1, 4 do
+if not hopping then break end
+task.wait(0.2)
+dest = lookFinds()
+if dest then break end
+end
+end
 if not dest and nextServer and nextServer.id and os.clock() - (nextServerAt or 0) <= 90 then dest = nextServer end
 nextServer = nil
 if dest and dest.id == game.JobId then dest = nil end
@@ -3302,6 +3316,11 @@ if not dest then
 setStatus("Finding a server...")
 local okP, picked = pcall(pickServer)
 if okP and picked and picked.id then dest = picked end
+end
+-- A find that showed up while the server was picked beats a plain server.
+if hopping and not (dest and (dest.fromAlt or dest.backend)) then
+local late = lookFinds()
+if late then dest = late end
 end
 if not dest then
 -- Nothing usable: a target that spawned during the check keeps us here, otherwise matchmaking decides.
