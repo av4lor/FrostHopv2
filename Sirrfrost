@@ -2527,7 +2527,10 @@ for k, v in pairs(RLY.skipWhy) do parts[#parts + 1] = k .. "=" .. v end
 print("[FrostHop] finds skipped (last 60s): " .. table.concat(parts, " ") .. ", usable now: " .. #cands)
 RLY.skipWhy = {}
 end
+local function stale(f) return (f.backend and now - (f.ts or 0) >= 30) and true or false end
 table.sort(cands, function(a, b)
+-- backend finds older than 30 s (usable up to 90 s) only come after fresher finds, since old ones are mostly gone
+if stale(a) ~= stale(b) then return not stale(a) end
 if rankOf(a) ~= rankOf(b) then return rankOf(a) > rankOf(b) end
 return (a.ts or 0) > (b.ts or 0)
 end)
@@ -3222,6 +3225,12 @@ FHK.bubblePresence = function() end
 FHK.bubblePoll = function()
 local room = FHK.bubbleRoom()
 if not room then return end
+if FHK.polling and os.clock() - (FHK.lastPollAt or 0) < 5 then return end
+FHK.polling, FHK.lastPollAt = true, os.clock()
+local okP, errP = pcall(FHK.bubblePollOnce, room)
+FHK.polling = false
+end
+FHK.bubblePollOnce = function(room)
 local res = FHK.bubbleReq("GET", "/" .. FHK.BUBBLE_TOPIC(room) .. "/json?poll=1&since=" .. HttpService:UrlEncode(FHK.bubbleCursor), nil)
 if not res or res.StatusCode ~= 200 or type(res.Body) ~= "string" then return end
 local lines = 0
@@ -3264,7 +3273,7 @@ local tick = 0
 while not shuttingDown do
 pcall(FHK.bubblePoll)
 tick = tick + 1
-task.wait(3)
+task.wait(1)
 end
 end)
 FHK.leaseNow = function()
@@ -3330,6 +3339,18 @@ if s and (s.fromAlt and s.ts and os.time() - s.ts >= (s.backend and 180 or RLY.F
 if s and not s.fromAlt and s.id and FHK.isSeen(s.id) then s = nil end
 if s and not s.fromAlt then s = nil end
 end
+if not s and hopping then
+-- 5 visible checks of backend (BubbleHop) and alt finds before any normal or random hop; a find found here is joined
+for i = 1, 5 do
+if not hopping then break end
+setStatus("Checking backend/alt finds " .. i .. "/5")
+if os.clock() - (FHK.lastPollAt or 0) >= 1 then pcall(FHK.bubblePoll) end
+RLY.refreshFinds()
+local cf = RLY.takeJob()
+if cf then s = cf break end
+task.wait(0.2)
+end
+end
 if not s then
 setStatus("Finding a server...")
 s = pickServer()
@@ -3359,8 +3380,8 @@ if not s and hopping then s = { random = true, playing = "any" } end
 end
 end
 if hopping and not (s and s.fromAlt) then
--- last look at BubbleHop and alt finds before a normal or random hop
-pcall(FHK.bubblePoll)
+-- last look at BubbleHop and the alt finds before a normal or random hop (BubbleHop is polled every 1 s, and again here if the last poll is older than 1 s)
+if os.clock() - (FHK.lastPollAt or 0) >= 1 then pcall(FHK.bubblePoll) end
 RLY.refreshFinds()
 end
 if true and hopping then
@@ -9659,7 +9680,7 @@ local pBoss, pPlant
 do
 pBoss = addTab("Bosses", "Bosses", "Mondo Chick hopping")
 pPlant = addTab("Planters", "Planters", "Harvests and replants your planters before each hop")
-FHK.pAltSet = addTab("Alts", "AltSettings", "Main and alt accounts, and alt settings")
+FHK.pAltSet = addTab("Alts", "AltSettings", "Main and alt accounts and the room key")
 end
 do
 addStatusCard(pMain)
@@ -10357,53 +10378,6 @@ footer(pPlant)
 end
 ;(function()
 section("OPTIONS")
-local cAltNote = card(FHK.pAltSet, "This account")
-addNote(cAltNote, cfg.roleAlt and "This is an alt account. Its settings are changed from the main account's Alts tab." or "Main account: pick an alt below, then tap a setting to change it on that alt.", 46)
-do
-local cA = card(FHK.pAltSet, "Alt settings")
-addNote(cA, "Pick an alt, then tap a setting to turn it on or off on that alt. It reaches alts on this PC within about 3 seconds. Settings you have not set stay as the alt has them.", 60)
-local sel, selBtn, rows = 1, nil, {}
-local function curAlt()
-local list = RLY.alts()
-if #list == 0 then return nil end
-if sel > #list then sel = 1 end
-return list[sel]
-end
-local function refreshAlts()
-local a = curAlt()
-if selBtn then selBtn.Text = a and ("Alt: " .. tostring(a.name)) or "No alts configured" end
-for _, r in ipairs(rows) do
-local set = a and cfg.altSet and cfg.altSet[string.lower(a.name)]
-local v = set and set[r.key]
-r.btn.Text = r.label .. ": " .. (v == nil and "not set" or (v and "ON" or "OFF"))
-end
-end
-selBtn = addButton(cA, "Alt: none", function()
-local list = RLY.alts()
-if #list > 0 then sel = sel % #list + 1 end
-refreshAlts()
-end)
-for _, it in ipairs(FHK.ALT_ITEMS) do
-local btn = addButton(cA, it.label .. ": not set", function()
-local a = curAlt()
-if not a then return end
-local low = string.lower(a.name)
-cfg.altSet = type(cfg.altSet) == "table" and cfg.altSet or {}
-cfg.altSet[low] = type(cfg.altSet[low]) == "table" and cfg.altSet[low] or {}
-local cur = cfg.altSet[low][it.key]
-cfg.altSet[low][it.key] = (cur ~= true)
-FHK.pushAlt(a.name)
-refreshAlts()
-end)
-rows[#rows + 1] = { key = it.key, label = it.label, btn = btn }
-end
-task.spawn(function()
-while not shuttingDown do
-task.wait(1)
-pcall(refreshAlts)
-end
-end)
-end
 local pSet = addTab("Settings", "Settings", "Movement, panel, server limits and FPS booster")
 
 local cServer = card(pSet, "Server")
