@@ -57,6 +57,7 @@ local cfg = {
 enabled = false,
 tab = "Main",
 collapsed = false,
+pillStyle = "Classic",
 convertHoney = false,
 win = { x = -1, y = -1 },
 sq = { x = -1, y = -1 },
@@ -279,6 +280,10 @@ end
 end
 end
 FHK.loadCfg()
+if FHK.canFile then
+local okU, uiv = pcall(function() return isfile(FHK.FOLDER .. "/ui_state.txt") and readfile(FHK.FOLDER .. "/ui_state.txt") or nil end)
+if okU and uiv == "1" then cfg.collapsed = true elseif okU and uiv == "0" then cfg.collapsed = false end
+end
 if type(cfg.session) ~= "table" then cfg.session = {} end
 if not tonumber(cfg.session.start) then cfg.session.start = tonumber(cfg.session.alive) or os.time() end
 
@@ -2485,25 +2490,39 @@ return false
 end
 function RLY.takeJob()
 local now, best = os.time(), nil
+RLY.skipWhy = RLY.skipWhy or {}
 local cands = {}
 for id, f in pairs(RLY.pending) do
 if now - f.ts > FIND_TTL then
+RLY.skipWhy.expired = (RLY.skipWhy.expired or 0) + 1
 RLY.pending[id] = nil
 elseif f.job == game.JobId then
 RLY.markJoined(f.job); RLY.pending[id] = nil
 elseif RLY.joinedHas(f.job) then
+RLY.skipWhy.joinedRecently = (RLY.skipWhy.joinedRecently or 0) + 1
 RLY.pending[id] = nil
 elseif FHK.isSeen(f.job) and (FHK.seenAt(f.job) or 0) >= (f.ts or 0) then
 -- no-rejoin window: only rejoin if an alt found something there after we last left it
+RLY.skipWhy.seenHere = (RLY.skipWhy.seenHere or 0) + 1
 elseif RLY.bossHere() and f.kind ~= "sprout" and f.kind ~= "vic" then
 -- boss server: ignore this find
+RLY.skipWhy.bossHere = (RLY.skipWhy.bossHere or 0) + 1
 elseif FHK.taken and FHK.taken[f.job] and now - FHK.taken[f.job] < 300 then
 -- another account already took this server
+RLY.skipWhy.takenByOther = (RLY.skipWhy.takenByOther or 0) + 1
 elseif f.backend and now - (f.ts or 0) >= 30 then
 -- backend finds are joined only within 30 s of being found
+RLY.skipWhy.backendOver30s = (RLY.skipWhy.backendOver30s or 0) + 1
 else
 cands[#cands + 1] = f
 end
+end
+if next(RLY.skipWhy) and os.clock() - (RLY.logAt or 0) > 60 then
+RLY.logAt = os.clock()
+local parts = {}
+for k, v in pairs(RLY.skipWhy) do parts[#parts + 1] = k .. "=" .. v end
+print("[FrostHop] finds skipped (last 60s): " .. table.concat(parts, " ") .. ", usable now: " .. #cands)
+RLY.skipWhy = {}
 end
 table.sort(cands, function(a, b)
 if rankOf(a) ~= rankOf(b) then return rankOf(a) > rankOf(b) end
@@ -3605,6 +3624,17 @@ if cfg.autoClaimHive and not cfg.roleAlt and RLY.F and RLY.F.ensureHive then pca
 RLY.F.hiveBusy = false
 if not alive() then return end
 local stayStart = os.clock()
+-- 5 minute limit: after 5 minutes in one server the main hops, whatever it is doing (targets, loot, tokens)
+task.spawn(function()
+while alive() do
+if os.clock() - stayStart >= 300 then
+setStatus("5 minutes in this server, hopping")
+hop(false, true)
+return
+end
+task.wait(1)
+end
+end)
 local saw = { vic = false, windy = false, spr = false, mondo = false, boss = false }
 local was = { vic = false, windy = false, spr = false, mondo = false, boss = false }
 local goneAt = {}
@@ -3723,11 +3753,6 @@ if r.spr then parts[#parts + 1] = "Sprout (" .. tostring(r.spr) .. ")" end
 if r.mondo then parts[#parts + 1] = "Mondo Chick @ " .. tostring(r.mondo.field) end
 if r.boss then parts[#parts + 1] = r.boss.name .. (r.boss.alive and " (alive)" or " (can spawn)") end
 if cfg.roleAlt then setStatus("Found: " .. table.concat(parts, " + ")) else setStatus("Staying: " .. table.concat(parts, " + ")) end
-if now - stayStart > cfg.maxStay then
-setStatus("Max stay reached, hopping")
-hop(false, true)
-return
-end
 elseif cfg.dontHop then
 setStatus("Targets gone (hop disabled)")
 else
@@ -3783,7 +3808,7 @@ setStatus("Windy Lvl " .. lastWindyLvl .. " killed, waiting for next level: " ..
 elseif saw.spr or saw.windy or saw.mondo or saw.boss then
 setStatus("Loot wait: " .. math.ceil(remain) .. "s")
 else
-setStatus("Anti-kick wait: " .. math.ceil(remain) .. "s")
+setStatus("Loot wait: " .. math.ceil(remain) .. "s")
 end
 end
 task.wait(0.25)
@@ -8409,7 +8434,7 @@ return cam and cam.ViewportSize or Vector2.new(800, 400)
 end
 local main = new("Frame", {
 Size = UDim2.new(0, W, 0, H), Position = UDim2.fromOffset(0, 0),
-BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = true,
+BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true, Active = true, Visible = not cfg.collapsed,
 }, gui)
 U.round(main, 20)
 local mainStroke = U.stroke(main, C.line, 1, 0)
@@ -8545,6 +8570,55 @@ local sqTitle = U.lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2
 local sqSub = U.lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqNum = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 7), Size = UDim2.fromOffset(130, 20), Text = "0", Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = C.acc, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
 local sqUnit = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 28), Size = UDim2.fromOffset(130, 18), Text = "rewards", TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
+local rw = new("Frame", { Name = "RewardsPill", Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(360, 430), BackgroundColor3 = C.bg, BorderSizePixel = 0, Visible = false, ZIndex = 2, Active = true }, gui)
+U.round(rw, 22)
+U.stroke(rw, C.acc, 1, 0.55)
+FHK.rwFrame = rw
+U.lbl(rw, { Position = UDim2.fromOffset(20, 14), Size = UDim2.new(1, -40, 0, 26), Text = "Rewards tracker", Font = Enum.Font.GothamBold, TextSize = 22, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3 })
+U.lbl(rw, { Position = UDim2.fromOffset(20, 44), Size = UDim2.new(1, -40, 0, 18), Text = "Session", TextSize = 14, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3 })
+local rwRowL, rwRowV, rwFootL, rwFootV = {}, {}, {}, {}
+for i = 1, 10 do
+local y = 74 + (i - 1) * 28
+rwRowL[i] = U.lbl(rw, { Position = UDim2.fromOffset(20, y), Size = UDim2.new(0.6, 0, 0, 24), Text = "", TextSize = 18, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, Visible = false, ZIndex = 3 })
+rwRowV[i] = U.lbl(rw, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -20, 0, y), Size = UDim2.new(0.4, 0, 0, 24), Text = "", Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Right, Visible = false, ZIndex = 3 })
+end
+for i = 1, 2 do
+local y = 366 + (i - 1) * 28
+rwFootL[i] = U.lbl(rw, { Position = UDim2.fromOffset(20, y), Size = UDim2.new(0.6, 0, 0, 24), Text = "", TextSize = 18, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, Visible = false, ZIndex = 3 })
+rwFootV[i] = U.lbl(rw, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -20, 0, y), Size = UDim2.new(0.4, 0, 0, 24), Text = "", Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Right, Visible = false, ZIndex = 3 })
+end
+local function rwRefresh()
+local rows = {}
+for i, r in ipairs(FHK.REWARD_ROWS) do
+local v = 0
+for k, n in pairs(rewards.earned) do if fixedSets[i][norm(k)] then v = v + n end end
+if v > 0 then rows[#rows + 1] = { r[1], fmt(v) } end
+end
+for k, n in pairs(rewards.earned) do
+if n > 0 and not fixedAll[norm(k)] then rows[#rows + 1] = { (string.gsub(tostring(k), "(%l)(%u)", "%1 %2")), fmt(n) } end
+end
+for i = 1, 10 do
+local row = rows[i]
+rwRowL[i].Visible = row ~= nil
+rwRowV[i].Visible = row ~= nil
+if row then rwRowL[i].Text, rwRowV[i].Text = row[1], row[2] end
+end
+local kills = (cfg.session.vics or 0) + (cfg.session.sprouts or 0) + (cfg.session.windy or 0) + (cfg.session.mondo or 0)
+rwFootL[1].Text, rwFootV[1].Text = "Session time", FHK.fmtSession(FHK.sessionSecs())
+rwFootL[2].Text, rwFootV[2].Text = "Kills", fmt(kills)
+for i = 1, 2 do rwFootL[i].Visible = true rwFootV[i].Visible = true end
+end
+task.spawn(function()
+while not shuttingDown do
+task.wait(0.5)
+if rw.Visible then pcall(rwRefresh) end
+end
+end)
+makeDraggable(rw, rw, 360, 430, function() return 1 end, function() setCollapsed(false, true) end, function()
+cfg.sq.x = rw.Position.X.Offset
+cfg.sq.y = rw.Position.Y.Offset
+saveCfg()
+end)
 task.spawn(function()
 while not shuttingDown do
 task.wait(0.5)
@@ -8647,10 +8721,12 @@ end)
 end
 local function setCollapsed(v, animate)
 cfg.collapsed = v
+if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/ui_state.txt", v and "1" or "0") end
 saveCfg()
 if not animate then
 main.Visible = not v
-square.Visible = v
+square.Visible = v and cfg.pillStyle ~= "Rewards"
+FHK.rwFrame.Visible = v and cfg.pillStyle == "Rewards"
 return
 end
 if v then
@@ -8707,11 +8783,13 @@ end)
 task.delay(0.3, function()
 if not cfg.collapsed then return end
 sqScale.Scale = 0.85
-square.Visible = true
+square.Visible = cfg.pillStyle ~= "Rewards"
+FHK.rwFrame.Visible = cfg.pillStyle == "Rewards"
 U.tween(sqScale, { Scale = 1 }, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
 end)
 else
 square.Visible = false
+FHK.rwFrame.Visible = false
 local target = targetScale()
 uiScale.Scale = target * 0.92
 veil.BackgroundTransparency = 0
@@ -10190,7 +10268,7 @@ saveCfg()
 end)
 addNote(cVicKill, "Kill method: Walk fights on foot 14 studs from the bee, dodges spike disks always, and collects ability tokens and nearby loot. Tween fights from a platform held above the bee's head and collects nothing during the fight. Precise targets are farmed before ordinary tokens and are off until you turn them on.", 60)
 footer(pVic)
-local cKey = card(pSet, "Room key")
+local cKey = card(FHK.pAltSet, "Room key")
 local keyShow = addNote(cKey, "Current key: " .. (RLY.bubbleKey() or "not set"), 24)
 addNote(cKey, "Paste this room key into the Paste key box on the main and every alt. The same key everywhere.", 56)
 addButton(cKey, "Copy room key", function()
@@ -11853,6 +11931,11 @@ end)
 if (cfg.uiStyleIdx or 1) > 1 then FHK.applyStyle(cfg.uiStyleIdx) end
 local cPanel = card(pSet, "Panel")
 do addToggle(cPanel, "Pop-ups for kills", "popups") end
+dropdown(cPanel, function() return "Pill style: " .. tostring(cfg.pillStyle) end, { "Classic", "Rewards" }, function(m)
+cfg.pillStyle = m
+pcall(saveCfg)
+setCollapsed(cfg.collapsed, false)
+end)
 addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
 do
 RLY.F.popup = function(text)
@@ -12047,13 +12130,24 @@ if string.match(u, "^https://%S+$") then return u end
 return WH.DEFAULT_AVATAR
 end
 function WH.embed(title, rows, color)
+local fields = {}
+for _, r in ipairs(rows) do
+if #fields >= 25 then break end
+if type(r) == "table" then
+local v = tostring(r[2] == nil and "N/A" or r[2])
+fields[#fields + 1] = { name = tostring(r[1]), value = "`" .. string.sub(v, 1, 1000) .. "`", inline = #v <= 28 }
+elseif r ~= "" then
+fields[#fields + 1] = { name = "\u{200B}", value = "**" .. tostring(r) .. "**", inline = false }
+end
+end
 return {
-title = string.upper(tostring(title)),
-description = WH.block(rows),
+title = tostring(title),
 color = color,
+fields = fields,
 author = { name = FHK.UI_NAME, icon_url = WH.avatar() },
 thumbnail = { url = WH.avatar() },
-footer = { text = FHK.UI_NAME },
+footer = { text = FHK.UI_NAME .. "  |  " .. os.date("%H:%M") },
+timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 }
 end
 
@@ -12370,7 +12464,7 @@ elseif prev ~= on then
 local p = WH.altPend[key]
 if not p or p.val ~= on then
 WH.altPend[key] = { val = on, since = os.clock() }
-elseif os.clock() - p.since >= 20 then
+elseif os.clock() - p.since >= 120 then
 WH.altOn[key], WH.altPend[key] = on, nil
 if cfg.whEnabled == true and cfg.whEvAlt ~= false then
 local nm = names[key] or key
@@ -12430,6 +12524,24 @@ local j = b.join or {}
 local n = math.floor(tonumber(j.n) or 0)
 if n == 0 then return "0" end
 return string.format("%d  (avg %.1fs from alt find)", n, (tonumber(j.sec) or 0) / n)
+end
+function WH.sessionRows()
+local function key(k) return string.lower((string.gsub(tostring(k), "[^%w]", ""))) end
+local rows = {}
+rows[#rows + 1] = { "Vichop killed", WH.fmtNum(cfg.session.vics or 0) }
+rows[#rows + 1] = { "Sprouts", WH.fmtNum(cfg.session.sprouts or 0) }
+local stingers = 0
+for _, r in ipairs(FHK.REWARD_ROWS) do
+local v = 0
+for k, n in pairs(rewards.earned or {}) do
+for _, name in ipairs(r[2]) do if key(k) == name then v = v + n end end
+end
+if r[1] == "Stingers" then stingers = v end
+if v > 0 then rows[#rows + 1] = { r[1], WH.fmtNum(v) } end
+end
+rows[#rows + 1] = { "Stingers", WH.fmtNum(stingers) }
+rows[#rows + 1] = { "Session time", FHK.fmtSession(FHK.sessionSecs()) }
+return rows
 end
 function WH.report()
 local rr = { "15 min  /  session  /  lifetime" }
@@ -12491,6 +12603,7 @@ local mr = {
 WH.enqueue({
 username = FHK.UI_NAME,
 embeds = {
+WH.embed("Session totals", WH.sessionRows(), WH.FROST),
 WH.embed("15 min report  |  Rewards", rr, WH.CYAN),
 WH.embed("15 min report  |  Kills", kr, WH.BLUE),
 WH.embed("15 min report  |  Main account", mr, WH.ICE),
