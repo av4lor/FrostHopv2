@@ -3561,9 +3561,7 @@ local tw = os.clock()
 while alive() and RLY.myFind and RLY.sentFind ~= RLY.myFind.id and os.clock() - tw < 5 do task.wait(0.1) end
 if not alive() then return end
 local delivered = RLY.myFind and RLY.sentFind == RLY.myFind.id
-setStatus(RLY.KIND[tgt] .. (delivered and " sent to the main, hopping on" or " could not be sent, hopping on"))
-hop(true)
-return
+setStatus(RLY.KIND[tgt] .. (delivered and " sent to the main, staying until it is gone" or " could not be sent, staying until it is gone"))
 end
 elseif tgt and reported and not cfg.altKeepHopping then
 if RLY.mainHere() then
@@ -3667,6 +3665,10 @@ if now - lastGone < 60 and RLY.F.rewardUp and RLY.F.rewardUp(RLY.F.lootCenter) t
 remain = math.max(remain, quietAt + 2 - now, (RLY.F.lootUntil or 0) - now)
 end
 if RLY.F and lastGone > 0 then RLY.F.lockAbility(math.max(remain, 0) + 1) end
+-- a target must have been missing for 3 s before the loot/done logic can end the stay (one missed scan is not a kill)
+for _, key in ipairs({ "vic", "windy", "spr", "mondo", "boss" }) do
+if goneAt[key] and now - goneAt[key] < 3 then remain = math.max(remain, 3 - (now - goneAt[key])) end
+end
 if remain <= 0 then
 setStatus("Done, hopping")
 hop()
@@ -6575,7 +6577,6 @@ if not hrp then break end
 
 if os.clock() - (F.preAt or 0) > 0.5 then
 F.preAt = os.clock()
-if t.kind == "boss" and not F.lootBusyNow() and RLY.pullNow() then F.pullHop = true break end
 if F.sproutUp() or (t.kind ~= "vic" and findTarget(t.kind == "windy" and 3 or 4)) then break end
 end
 local r = rootOf(m)
