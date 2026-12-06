@@ -109,7 +109,7 @@ forceHop = 2,
 dontHop = false,
 bubbleRoom = false,
 checkTime = 5,
-seenMins = 5,
+seenMins = 30,
 maxPlayers = 6,
 maxPing = 0,
 maxStay = 900,
@@ -1921,6 +1921,7 @@ return true
 end
 conns[#conns + 1] = TeleportService.TeleportInitFailed:Connect(function(_, _, msg)
 FHK.failedJob = FHK.lastTpJob or FHK.failedJob
+FHK.lastTeleportMsg = tostring(msg or "")
 FHK.noteSaveErr(msg, true)
 tpFailed = true
 tpBusy = false
@@ -2181,82 +2182,48 @@ if type(job) == "string" and #job == 36 and job ~= game.JobId then return job en
 return nil
 end
 
+-- BubbleHop's server pick (ported): the relay lease first; otherwise Roblox's public list read directly
+-- (games.roblox.com only, no mirror), up to 3 pages stopping at the first page with a candidate. A server
+-- qualifies when it is not this one, has fewer players than min(Max players, its own max), and was not
+-- visited within the seen-minutes setting. With "prefer low" the list is read Asc and sorted by players;
+-- either way one of the first 8 is picked at random.
+local function fetchRobloxPage(cursor, order)
+local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=" .. order .. "&limit=100&excludeFullGames=true"
+if cursor then url = url .. "&cursor=" .. HttpService:UrlEncode(cursor) end
+local body, code = httpGet(url)
+if code == 429 then return nil, true end
+if not body or code ~= 200 then return nil, false end
+local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+if not ok or type(data) ~= "table" or type(data.data) ~= "table" then return nil, false end
+return data.data, false, type(data.nextPageCursor) == "string" and data.nextPageCursor or nil
+end
 local function pickServer()
-local lowMode = (tonumber(cfg.maxPlayers) or 6) <= 3
-local function leaseOrNil()
-local id = FHK.leaseServer()
-if id then return { id = id, p = 0, m = 0, lease = true } end
-return nil
-end
-local l = leaseOrNil()
-if l then return l end
-local list = fetchShared()
-if not list or #list == 0 then return lowMode and leaseOrNil() or nil end
-local function anyFresh(l)
-local n = 0
-for _, s in ipairs(l) do
-if s.id ~= game.JobId and s.p < s.m and not FHK.isSeen(s.id) then n = n + 1 end
-end
-return n >= 3
-end
-if not anyFresh(list) and os.time() - (FHK.lastForce or 0) >= 20 then
-FHK.lastForce = os.time()
-FHK.forceFetch = true
-local okF, l2 = pcall(fetchShared)
-FHK.forceFetch = false
-if okF and type(l2) == "table" and #l2 > 0 then list = l2 end
-end
-local hard = tonumber(cfg.maxPing) or 0
-local lim = cfg.maxPlayers
-local function collect(maxP, relaxSeen)
-local out = {}
-for _, s in ipairs(list) do
-if s.id ~= game.JobId and s.p < s.m and s.p <= maxP
-and (hard <= 0 or s.g == nil or s.g <= hard)
-and (relaxSeen or not FHK.isSeen(s.id)) then
-out[#out + 1] = { s = s, r = math.random() }
+local lim = tonumber(cfg.maxPlayers) or 6
+local preferLow = cfg.preferLow ~= false
+local seenSecs = (tonumber(cfg.seenMins) or 30) * 60
+local now = os.time()
+local leased = FHK.leaseServer()
+if leased then return { id = leased, p = 0, m = 0, playing = 0, lease = true } end
+local cursor, pool = nil, {}
+for _ = 1, 3 do
+local rows, limited, nextCursor = fetchRobloxPage(cursor, preferLow and "Asc" or "Desc")
+if limited or not rows then break end
+for _, s in ipairs(rows) do
+if type(s.id) == "string" and type(s.playing) == "number" and type(s.maxPlayers) == "number"
+and s.id ~= game.JobId and s.playing < math.min(lim, s.maxPlayers) then
+local seenAt = FHK.seenAt(s.id)
+if not seenAt or now - seenAt >= seenSecs then
+pool[#pool + 1] = s
 end
 end
-return out
 end
-local pool = collect(lim, false)
-if #pool == 0 then pool = collect(99, false) end
-if #pool == 0 then return lowMode and leaseOrNil() or nil end
-
--- ordering: max players 3 or less -> fewest players first (never full);
--- max ping under 70 -> lowest ping first (never full); otherwise random among eligible servers
-local order
-if lim <= 3 then
-order = "players"
-elseif hard > 0 and hard < 70 then
-order = "ping"
-else
-order = "random"
+cursor = nextCursor
+if #pool > 0 or not cursor then break end
 end
-for _, e in ipairs(pool) do
-if order == "players" then e.k = e.s.p + e.r * 0.5
-elseif order == "ping" then e.k = (e.s.g or 99999) + e.r * 0.5
-else e.k = e.r end
-end
-table.sort(pool, function(a, b) return a.k < b.k end)
-local N, rank = 1, 0
-if FHK.SLOT.info then N, rank = FHK.SLOT.info() end
-if N > 1 then
-local mine = {}
-for _, e in ipairs(pool) do
-local h = tonumber(string.sub((string.gsub(e.s.id, "%-", "")), -7), 16) or 0
-if h % N == rank then mine[#mine + 1] = e end
-end
-if #mine > 0 then pool = mine end
-end
-for i = 1, math.min(#pool, 12) do
-local s = pool[i].s
-if tryClaim(s.id) then
-return { id = s.id, playing = s.p, ping = s.g }
-end
-end
-local s = pool[1].s
-return { id = s.id, playing = s.p, ping = s.g }
+if #pool == 0 then return nil end
+if preferLow then table.sort(pool, function(a, b) return a.playing < b.playing end) end
+local s = pool[math.random(1, math.min(#pool, 8))]
+return { id = s.id, playing = s.playing, p = s.playing, m = s.maxPlayers }
 end
 local nextServer, nextServerAt
 local function prefetch()
@@ -2422,10 +2389,10 @@ if last > 0 and os.time() - last <= 180 then return "Connected" end
 if last > 0 and (RLY.net.fails or 0) < 3 then return "Connected" end
 return "Disconnected"
 end
-function RLY.report(kind, detail)
+function RLY.report(kind, detail, gifted)
 RLY.myFind = {
 id = tostring(lp.UserId) .. "-" .. tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999)),
-kind = kind, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = string.sub(tostring(detail or ""), 1, 60),
+kind = kind, gifted = gifted == true, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = string.sub(tostring(detail or ""), 1, 60),
 }
 RLY.urgent = true
 RLY.kick = true
@@ -2461,12 +2428,20 @@ for k, v in pairs(RLY.joined) do if now - v >= 600 then RLY.joined[k] = nil end 
 if FHK.canFile then pcall(writefile, RLY.JOINED_FILE, HttpService:JSONEncode(RLY.joined)) end
 end
 
-RLY.KIND_RANK = { sprout = 4, vic = 3, windy = 2, boss = 1 }
+-- Several finds, best first: gifted Vicious 1, sprout 2, normal Vicious 3, Windy 4, any other boss 5.
+-- Only the ordering changes; the boss priority list is separate and untouched.
+RLY.PRIORITY = { giftedvic = 1, sprout = 2, vic = 3, windy = 4, boss = 5 }
+function RLY.priorityOf(f)
+if not f then return 99 end
+if f.kind == "vic" and f.gifted then return RLY.PRIORITY.giftedvic end
+return RLY.PRIORITY[f.kind] or 99
+end
 -- true while the main is fighting a boss in this server: only alt sprout finds may pull it away
 function RLY.bossHere()
 return RLY.F ~= nil and RLY.F.lock ~= nil and RLY.F.lock.kind == "boss"
 end
-local function rankOf(f) return RLY.KIND_RANK[f and f.kind] or 0 end
+-- Higher rank = taken first, so the priority number is inverted (1 becomes 5, 5 becomes 1).
+local function rankOf(f) return 6 - RLY.priorityOf(f) end
 -- A main that is online and is in, or heading to, this server. Alts keep away from those servers.
 function RLY.mainClaims(job)
 local sn = RLY.srvNow and RLY.srvNow()
@@ -2575,7 +2550,7 @@ if type(f) == "table" and f.place == game.PlaceId and f.job ~= game.JobId
 and not RLY.joinedHas(f.job) and not RLY.pending[id] then
 local age = sn - (f.t or sn)
 if age <= RLY.FIND_TTL then
-RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind, backend = f.backend }
+RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind, backend = f.backend, gifted = f.gifted }
 end
 end
 end
@@ -2778,7 +2753,7 @@ a = string.sub(tostring(statusText or ""), 1, 60), h = cfg.session.hops or 0 }
 if cfg.roleMain and RLY.joiningJob and os.time() - (RLY.joiningAt or 0) < 90 then d.to = RLY.joiningJob end
 if cfg.roleAlt then
 local f = RLY.myFind
-if f then d.f = { id = f.id, kind = f.kind, job = f.job, place = f.place, detail = f.detail } end
+if f then d.f = { id = f.id, kind = f.kind, job = f.job, place = f.place, detail = f.detail, gifted = f.gifted } end
 end
 if RLY.useBubbleTopic then
 -- On BubbleHop's own room topic, shaped like BubbleHop's "here" message so the relay accepts it.
@@ -2813,7 +2788,7 @@ local f = m.f
 if m.r == "alt" and type(f) == "table" and type(f.id) == "string" and #f.id <= 64 and type(f.job) == "string"
 and #f.job <= 64 and not S.finds[f.id] then
 S.finds[f.id] = { id = f.id, kind = tostring(f.kind or "sprout"), job = f.job, place = tonumber(f.place) or 0,
-from = m.n, to = type(m.to) == "string" and m.to or "", t = t }
+from = m.n, to = type(m.to) == "string" and m.to or "", t = t, gifted = f.gifted == true }
 end
 end
 local function apply()
@@ -2852,7 +2827,7 @@ local a = string.lower(f.from)
 if RLY.KIND[f.kind] and states[a] and age <= FIND_TTL then
 states[a].text = "Found " .. RLY.KIND[f.kind]
 if not RLY.pending[id] and f.place == game.PlaceId and f.job ~= game.JobId and not RLY.joinedHas(f.job) then
-RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind, backend = f.backend }
+RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind, backend = f.backend, gifted = f.gifted }
 end
 end
 end
@@ -3279,6 +3254,11 @@ FHK.leaseNow = function()
 FHK.leaseFailUntil = 0
 return FHK.leaseServer()
 end
+-- BubbleHop's hop, ported. Destination: a find in the room first, then the server pick (BubbleHop rules), then
+-- Roblox matchmaking. Up to 6 teleport attempts: Roblox gets 10 s to start the teleport and 60 s more while a
+-- transfer runs. A full server is retried after a slot wait (20 s for a reported server, 8 s otherwise). A
+-- reported server that still fails is skipped and counted as a failed join. Save-error waits and the busy check
+-- stay as FrostHop has them.
 local function hop(skipPre, allowNow)
 if hopping then return end
 if not allowNow and not cfg.roleAlt and FHK.scanNow then
@@ -3292,265 +3272,154 @@ end
 end
 hopping = true
 FHK.hopShow = true
-local function tpTo(sv)
-FHK.lastTpJob = sv.id
-local ok, err
-if sv.random then ok, err = pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
-else FHK.markHop() ok, err = pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp) end
-if not ok and sv.id then FHK.failedJob = sv.id end
-return ok, err
-end
-local function tpAlt(sv)
-FHK.lastTpJob = sv.id
-local okA, errA = pcall(function()
-local opts = Instance.new("TeleportOptions")
-opts.ServerInstanceId = sv.id
-TeleportService:TeleportAsync(game.PlaceId, { lp }, opts)
-end)
-if not okA then FHK.failedJob = sv.id end
-return okA, errA
-end
-FHK.markSeen(game.JobId)
-cfg.lastHopWhy = string.sub(tostring(statusText or ""), 1, 120)
-cfg.session.hops = cfg.session.hops + 1
-cfg.stats.hops = cfg.stats.hops + 1
-saveCfg()
-saveRewards()
-if FHK.evt then FHK.evt("hop") end
+FHK.backendBad = FHK.backendBad or {}
 task.spawn(function()
-while hopping do
-if FHK.saveBlockUntil > os.clock() then
+-- A save error blocks hops (noteSaveErr): wait it out before teleporting.
+while hopping and not shuttingDown and FHK.saveBlockUntil > os.clock() do
 pcall(TeleportService.TeleportCancel, TeleportService)
 tpBusy = false
-while hopping and not shuttingDown and os.clock() < FHK.saveBlockUntil do
 setStatus(string.format("Data still saving (error #%d), waiting %ds before the next hop", FHK.saveStreak, math.ceil(FHK.saveBlockUntil - os.clock())))
 task.wait(0.5)
 end
-if not hopping then break end
+if not hopping or shuttingDown then
+hopping = false
+FHK.hopShow = false
+return
 end
-if not skipPre and not (nextServer and nextServer.fromAlt) and not (true and RLY.hasFind()) and RLY.F and RLY.F.beforeHop then pcall(RLY.F.beforeHop, function() return hopping and not shuttingDown and not (true and RLY.hasFind()) end) end
-local s = true and RLY.quickCheck() or nil
-if not s then
-s = nextServer
+
+if not skipPre and not (nextServer and nextServer.fromAlt) and not RLY.hasFind() and RLY.F and RLY.F.beforeHop then
+pcall(RLY.F.beforeHop, function() return hopping and not shuttingDown and not RLY.hasFind() end)
+end
+if not hopping then return end
+
+-- 1. a find in the room; 2. a server picked just before (fresh only); 3. the server pick now.
+RLY.refreshFinds()
+local dest = RLY.takeJob()
+if not dest and nextServer and nextServer.id and os.clock() - (nextServerAt or 0) <= 90 then dest = nextServer end
 nextServer = nil
-if s and (s.fromAlt and s.ts and os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL) or os.clock() - nextServerAt > 90) then s = nil end
-if s and not s.fromAlt and s.id and FHK.isSeen(s.id) then s = nil end
-if s and not s.fromAlt then s = nil end
-end
-if not s and hopping then
--- 5 visible checks of backend (BubbleHop) and alt finds before any normal or random hop; a find found here is joined
-for i = 1, 5 do
-if not hopping then break end
-setStatus("Checking backend/alt finds " .. i .. "/5")
-if os.clock() - (FHK.lastPollAt or 0) >= 1 then pcall(FHK.bubblePoll) end
-RLY.refreshFinds()
-local cf = RLY.takeJob()
-if cf then s = cf break end
-task.wait(0.2)
-end
-end
-if not s then
+if dest and dest.id == game.JobId then dest = nil end
+if not dest then
 setStatus("Finding a server...")
-s = pickServer()
-if not s and hopping then
-local found = false
-if hopping then
-local deadline = os.clock() + 2
-repeat
-local id = FHK.leaseNow()
-if id then s = { id = id, p = 0, m = 0 } break end
-RLY.refreshFinds()
-local af = RLY.takeJob()
-if af then s = af break end
-local r = FHK.scanNow and FHK.scanNow() or {}
-if r.vic or r.windy or r.spr or r.mondo or r.boss then found = true break end
-task.wait(0.5)
-until os.clock() >= deadline or not hopping
+local okP, picked = pcall(pickServer)
+if okP and picked and picked.id then dest = picked end
 end
-if found and hopping then
+if not dest then
+-- Nothing usable: a target that spawned during the check keeps us here, otherwise matchmaking decides.
+local r = FHK.scanNow and FHK.scanNow() or {}
+if r.vic or r.windy or r.spr or r.mondo or r.boss then
 hopping = false
 FHK.hopShow = false
 setStatus("Target spawned during the hop check, staying")
 FHK.restartRun()
 return
 end
-if not s and hopping then s = { random = true, playing = "any" } end
+dest = { random = true, playing = "any" }
 end
-end
-if hopping and not (s and s.fromAlt) then
--- last look at BubbleHop and the alt finds before a normal or random hop (BubbleHop is polled every 1 s, and again here if the last poll is older than 1 s)
-if os.clock() - (FHK.lastPollAt or 0) >= 1 then pcall(FHK.bubblePoll) end
-RLY.refreshFinds()
-end
-if true and hopping then
-local f = RLY.takeJob()
-if RLY.better(f, s) then s = f end
-end
-if s and hopping then
-if s.id then FHK.markSeen(s.id) end
-if s.fromAlt then
-setStatus("Joining find - " .. tostring(RLY.KIND[s.kind] or "find"))
-cfg.followJob, cfg.followAt = s.id, os.time()
-if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
-if FHK.postTake then FHK.postTake(s.id) end
+
+local reported = (dest.fromAlt or dest.backend) and true or false
+if reported then
+setStatus("Joining find - " .. tostring(RLY.KIND[dest.kind] or "find"))
+cfg.followJob, cfg.followAt = dest.id, os.time()
+if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = dest.id, os.time(), true end
+if FHK.postTake then FHK.postTake(dest.id) end
 saveCfg()
+end
+
+cfg.lastHopWhy = string.sub(tostring(statusText or ""), 1, 120)
+cfg.session.hops = cfg.session.hops + 1
+cfg.stats.hops = cfg.stats.hops + 1
+saveCfg()
+saveRewards()
+if FHK.evt then FHK.evt("hop") end
+
+local function tpTo(sv)
+FHK.lastTpJob = sv.id
+local ok, err
+if sv.random then
+cfg.matchmadeAt = os.time()
+ok, err = pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
 else
-setStatus("Hopping (" .. tostring(s.playing) .. " players" .. (s.ping and (", " .. math.floor(s.ping) .. "ms") or "") .. ")")
+cfg.matchmadeAt = nil
+FHK.markHop()
+ok, err = pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
 end
-tpFailed = false
-tpBusy = false
-FHK.altTried = false
-local sent = tpTo(s)
-if not sent then tpFailed = true end
-local t0 = os.clock()
-while hopping do
-if tpFailed then
-if not FHK.altTried and (s.fromAlt or s.backend) and s.id then
-FHK.altTried = true
-tpFailed = false
-tpAlt(s)
-t0 = os.clock()
+if not ok then
+if sv.id then FHK.failedJob = sv.id end
+tpFailed = true
+end
+return ok, err
+end
+local fullDeadline, landed = nil, false
+for attempt = 1, 6 do
+if not hopping or shuttingDown then break end
+if fullDeadline and os.clock() >= fullDeadline then break end
+local target = dest
+if attempt > 1 and not reported then
+setStatus("Looking up a new server")
+local okP, picked = pcall(pickServer)
+target = (okP and picked and picked.id) and picked or { random = true, playing = "any" }
+end
+if target.id then FHK.markSeen(target.id) end
+setStatus("Hopping (attempt " .. attempt .. ")")
+pcall(TeleportService.TeleportCancel, TeleportService)
+FHK.lastTeleportMsg = nil
+tpBusy, tpFailed = false, false
+local sent = tpTo(target)
+if sent then
+local started, transferDeadline = os.clock(), nil
+while hopping and not shuttingDown and not tpFailed do
+if tpBusy and not transferDeadline then
+transferDeadline = os.clock() + 60
+setStatus("Roblox is transferring to another server")
+end
+if os.clock() >= (transferDeadline or started + 10) then
+tpFailed = true
+break
+end
+task.wait(0.2)
+end
 else
+tpFailed = true
+end
+if not hopping or shuttingDown then break end
+if not tpFailed then
+landed = true
 break
 end
+
+if target.id then FHK.failedJob = target.id end
+local msg = string.lower(FHK.lastTeleportMsg or "")
+if msg:find("full", 1, true) then
+fullDeadline = fullDeadline or os.clock() + (reported and 20 or 8)
 end
-local e = os.clock() - t0
-if cfg.roleMain then
-local f = RLY.takeJob()
-if RLY.better(f, s) then
-pcall(TeleportService.TeleportCancel, TeleportService)
-tpBusy = false
-task.wait(0.15)
-s = f
-FHK.markSeen(s.id)
-cfg.followJob, cfg.followAt = s.id, os.time()
-if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
-if FHK.postTake then FHK.postTake(s.id) end
-saveCfg()
-setStatus("Joining find - " .. tostring(RLY.KIND[s.kind] or "find"))
-tpFailed = false
-if not tpTo(s) then tpFailed = true end
-t0 = os.clock()
+if reported and not fullDeadline and attempt >= 2 then break end
+if attempt < 6 then
+if fullDeadline then
+local remaining = fullDeadline - os.clock()
+if remaining <= 0 then break end
+setStatus("Server full. Waiting for a slot")
+task.wait(math.min(attempt + 2, remaining))
+else
+task.wait(math.min(attempt, 3))
 end
 end
-local force = tonumber(cfg.forceHop) or 2
-if s.fromAlt and s.ts and os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL) then
-pcall(TeleportService.TeleportCancel, TeleportService)
-setStatus("Find is too old to join, stopping")
-task.wait(0.1)
-break
 end
-if force > 0 and e >= math.max(force, 10) and not tpBusy and not s.fromAlt and not s.backend then
-if s.id then FHK.failedJob = s.id end
-if s.lease then tpFailed = true end
-pcall(TeleportService.TeleportCancel, TeleportService)
-if s.fromAlt then nextServer, nextServerAt = s, os.clock() end
-setStatus("Hop took over " .. force .. "s, forcing it")
-task.wait(0.1)
-break
-end
-if tpBusy then
-if ((s.fromAlt or s.backend) and (not s.ts or os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL))) or (not (s.fromAlt or s.backend) and e >= 60) then break end
-elseif ((s.fromAlt or s.backend) and (not s.ts or os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL))) or (not (s.fromAlt or s.backend) and e >= 15) then
-if s.id and not (s.fromAlt or s.backend) then FHK.failedJob = s.id end
-break
-end
-task.wait(0.25)
-end
-if hopping and tpFailed and s.lease and FHK.saveBlockUntil <= os.clock() then
-local lt = 0
-while hopping and tpFailed and lt < 5 and FHK.saveBlockUntil <= os.clock() do
-lt = lt + 1
-if s.id then FHK.failedJob = s.id end
-local nid = FHK.leaseNow()
-if not nid then break end
-s = { id = nid, p = 0, m = 0, lease = true }
-FHK.markSeen(nid)
-setStatus("Leased server failed, trying the next one " .. (lt + 1) .. "/6")
-pcall(TeleportService.TeleportCancel, TeleportService)
-task.wait(0.15)
-tpFailed = false
-tpBusy = false
-if not tpTo(s) then tpFailed = true end
-local t1 = os.clock()
-while hopping and not tpFailed and not tpBusy and os.clock() - t1 < 4 do task.wait(0.1) end
-local t2 = os.clock()
-while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
+
+if not landed and hopping and not shuttingDown then
+if reported then
+FHK.backendBad[dest.id] = os.time()
+setStatus(fullDeadline and "Server full. Checking the next report" or "Server unavailable. Checking the next report")
+else
+setStatus("Teleport attempts exhausted. Retrying on the next scan")
 end
 end
-if hopping and tpFailed and not s.fromAlt and FHK.saveBlockUntil <= os.clock() then
-local okL, list = pcall(fetchShared)
-local cands = {}
-if okL and type(list) == "table" then
-for i, sv in ipairs(list) do
-if sv.id ~= game.JobId and sv.p < sv.m and not FHK.isSeen(sv.id) then cands[#cands + 1] = { sv = sv, k = sv.p + i * 1e-6 } end
-end
-end
-table.sort(cands, function(a, b) return a.k < b.k end)
-for i = 1, math.min(10, #cands) do
-if not hopping or tpBusy then break end
-local sv = cands[i].sv
-FHK.markSeen(sv.id)
-setStatus("Teleport failed, trying lowest player server " .. i .. "/10 (" .. tostring(sv.p) .. " players)")
-tpFailed = false
-FHK.markHop() pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
-local t1 = os.clock()
-while hopping and os.clock() - t1 < 1 and not tpBusy do task.wait(0.1) end
-if tpBusy and not tpFailed then break end
-end
-local t2 = os.clock()
-while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
-end
-if hopping and tpFailed and s.backend and s.id then
--- a backend find failed: 5 tries in total (this one plus up to 4 different finds) before the wait below
-FHK.backendBad = FHK.backendBad or {}
-local tries = 0
-while hopping and tpFailed and s.backend and s.id and tries < 4 do
-FHK.backendBad[s.id] = os.time()
-RLY.refreshFinds()
-local f = RLY.takeJob()
-if not f or f.id == s.id then break end
-tries = tries + 1
-s = f
-FHK.markSeen(s.id)
-cfg.followJob, cfg.followAt = s.id, os.time()
-if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
-if FHK.postTake then FHK.postTake(s.id) end
-saveCfg()
-setStatus("Backend find failed, trying another " .. (tries + 1) .. "/5")
-pcall(TeleportService.TeleportCancel, TeleportService)
-task.wait(0.15)
-tpFailed = false
-tpBusy = false
-if not tpTo(s) then tpFailed = true end
-local t1 = os.clock()
-while hopping and not tpFailed and not tpBusy and os.clock() - t1 < 1.5 do task.wait(0.1) end
-local t2 = os.clock()
-while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
-end
-end
-if hopping and tpFailed and s.backend then
--- every try failed: wait up to 5 s (was 15 s), checking for new backend finds twice a second
-local t3 = os.clock()
-while hopping and os.clock() - t3 < 5 do
-RLY.refreshFinds()
-if RLY.takeJob() then break end
-task.wait(0.5)
-end
-elseif hopping and tpFailed and s.fromAlt and s.ts and os.time() - s.ts < RLY.FIND_TTL then
-nextServer, nextServerAt = s, os.clock()
-task.wait(5)
-elseif hopping and s.fromAlt and s.ts and os.time() - s.ts < (s.backend and 180 or RLY.FIND_TTL) then
-nextServer, nextServerAt = s, os.clock()
-task.wait(2)
-end
-elseif hopping then
-setStatus("No server under " .. tostring(cfg.maxPing) .. "ms yet, refreshing...")
-task.wait(4)
-end
-end
+hopping = false
+FHK.hopShow = false
+tpBusy, tpFailed = false, false
+if not landed then FHK.restartRun() end
 end)
 end
+
 local runId = 0
 local function stopRun()
 runId = runId + 1
@@ -3802,14 +3671,15 @@ end
 if countOnce("sprHook") then FHK.sendHook("Sprout found", "A sprout is active in this server", 0x50C878) end
 end
 if cfg.roleAlt and RLY.ready() then
-local tgt, tdet
-if r.spr then tgt, tdet = "sprout", r.spr
+local tgt, tdet, tgift
+if r.vic and r.vic.gifted then tgt, tdet, tgift = "vic", "Lvl " .. tostring(r.vic.lvl) .. " " .. tostring(r.vic.field or ""), true
+elseif r.spr then tgt, tdet = "sprout", r.spr
 elseif r.vic then tgt, tdet = "vic", "Lvl " .. tostring(r.vic.lvl) .. " " .. tostring(r.vic.field or "")
 elseif r.windy then tgt, tdet = "windy", "Lvl " .. tostring(r.windy.lvl) .. " " .. tostring(r.windy.field or "")
 elseif r.boss then tgt, tdet = "boss", tostring(type(r.boss) == "table" and r.boss.label or "Boss") end
 if tgt and (not reported or reportedKind ~= tgt) then
 reported, reportedAt, reportedKind = true, now, tgt
-RLY.report(tgt, tdet)
+RLY.report(tgt, tdet, tgift)
 if cfg.altKeepHopping then
 setStatus("Sending " .. RLY.KIND[tgt] .. " to the main...")
 local tw = os.clock()
