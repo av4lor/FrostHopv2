@@ -2109,7 +2109,7 @@ local okR, res = pcall(FHK.httpRequest, {
 Url = FHK.BUBBLE_RELAY .. "/h/hop?name=" .. HttpService:UrlEncode(lp.Name),
 Method = "POST",
 Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
-Body = HttpService:JSONEncode({ job = game.JobId, scanned = not cfg.roleMain, seen = cfg.roleMain or nil, maxp = cfg.maxPlayers }),
+Body = HttpService:JSONEncode({ job = game.JobId, scanned = not cfg.roleMain, seen = cfg.roleMain or nil }),
 })
 if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
 local code = okR and type(res) == "table" and res.StatusCode or nil
@@ -2157,7 +2157,6 @@ job = game.JobId,
 scanned = searcher or nil,
 seen = (not searcher) or nil,
 failed = failed,
-maxp = cfg.maxPlayers,
 list = list,
 }),
 })
@@ -2181,10 +2180,18 @@ return nil
 end
 
 local function pickServer()
-local leased = FHK.leaseServer()
-if leased then return { id = leased, p = 0, m = 0 } end
+local lowMode = (tonumber(cfg.maxPlayers) or 6) <= 3
+local function leaseOrNil()
+local id = FHK.leaseServer()
+if id then return { id = id, p = 0, m = 0 } end
+return nil
+end
+if not lowMode then
+local l = leaseOrNil()
+if l then return l end
+end
 local list = fetchShared()
-if not list or #list == 0 then return nil end
+if not list or #list == 0 then return lowMode and leaseOrNil() or nil end
 local function anyFresh(l)
 local n = 0
 for _, s in ipairs(l) do
@@ -2214,7 +2221,7 @@ return out
 end
 local pool = collect(lim, false)
 if #pool == 0 then pool = collect(99, false) end
-if #pool == 0 then return nil end
+if #pool == 0 then return lowMode and leaseOrNil() or nil end
 
 -- ordering: max players 3 or less -> fewest players first (never full);
 -- max ping under 70 -> lowest ping first (never full); otherwise random among eligible servers
@@ -2475,13 +2482,17 @@ best = f
 end
 end
 if not best then return nil end
-return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind, ts = best.ts }
+return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind, ts = best.ts, backend = best.backend }
 end
 
 
 FHK.takeBest = function() return RLY.takeJob() end
 -- Checked every 0.5s while a hop is waiting: a new find replaces the scheduled destination and ends the wait.
 local findCheckAt = 0
+FHK.searchWhileWaiting = function()
+RLY.refreshFinds()
+prefetch()
+end
 FHK.findWaiting = function()
 if os.clock() < findCheckAt then return false end
 findCheckAt = os.clock() + 0.5
@@ -2503,7 +2514,7 @@ if type(f) == "table" and f.place == game.PlaceId and f.job ~= game.JobId
 and not RLY.joinedHas(f.job) and not RLY.pending[id] then
 local age = sn - (f.t or sn)
 if age <= RLY.FIND_TTL then
-RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind }
+RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind, backend = f.backend }
 end
 end
 end
@@ -2770,7 +2781,7 @@ local a = string.lower(f.from)
 if RLY.KIND[f.kind] and states[a] and age <= FIND_TTL then
 states[a].text = "Found " .. RLY.KIND[f.kind]
 if not RLY.pending[id] and f.place == game.PlaceId and f.job ~= game.JobId and not RLY.joinedHas(f.job) then
-RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind }
+RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind, backend = f.backend }
 end
 end
 end
@@ -3131,7 +3142,7 @@ local age = sn - env.time
 local fid = "bh-" .. env.id
 if age >= -60 and age <= RLY.FIND_TTL and not RLY.finds[fid] then
 RLY.finds[fid] = { id = fid, kind = ({ spr = "sprout", vic = "vic", wnd = "windy", mon = "boss" })[m.t], job = m.job,
-place = game.PlaceId, from = type(m.name) == "string" and m.name or "Other account", to = "", t = sn - math.max(0, age) }
+place = game.PlaceId, from = type(m.name) == "string" and m.name or "Other account", to = "", t = sn - math.max(0, age), backend = true }
 end
 end
 if okM and type(m) == "table" and m.t == "here" and type(m.name) == "string" and m.name ~= lp.Name then
@@ -3189,6 +3200,7 @@ s = nextServer
 nextServer = nil
 if s and (s.fromAlt and s.ts and os.time() - s.ts >= RLY.FIND_TTL or os.clock() - nextServerAt > 90) then s = nil end
 if s and not s.fromAlt and s.id and FHK.isSeen(s.id) then s = nil end
+if s and not s.fromAlt then s = nil end
 end
 if not s then
 setStatus("Finding a server...")
@@ -3232,9 +3244,9 @@ t0 = os.clock()
 end
 end
 local force = tonumber(cfg.forceHop) or 2
-if s.fromAlt and s.ts and os.time() - s.ts >= RLY.FIND_TTL then
+if s.fromAlt and s.ts and os.time() - s.ts >= (s.backend and 30 or RLY.FIND_TTL) then
 pcall(TeleportService.TeleportCancel, TeleportService)
-setStatus("Alt find expired, skipping it")
+setStatus("Find is too old to join, stopping")
 task.wait(0.1)
 break
 end
@@ -3275,7 +3287,7 @@ end
 local t2 = os.clock()
 while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
 end
-if hopping and s.fromAlt and s.ts and os.time() - s.ts < RLY.FIND_TTL then
+if hopping and s.fromAlt and s.ts and os.time() - s.ts < (s.backend and 30 or RLY.FIND_TTL) then
 nextServer, nextServerAt = s, os.clock()
 task.wait(2)
 end
@@ -3592,7 +3604,9 @@ setStatus("Targets gone (hop disabled)")
 else
 if saw.vic and stingBase ~= nil and not (saw.windy or saw.spr or saw.mondo or saw.boss) then
 if not vicStingAt and FHK.stingerCount() > stingBase then vicStingAt = os.clock() end
-if vicStingAt then
+if vicStingAt and F.lootBusyNow and F.lootBusyNow() then
+setStatus("Collecting loot before hop")
+elseif vicStingAt then
 setStatus("Stingers collected, hopping")
 hop()
 return
@@ -7062,9 +7076,13 @@ end)
 if not ok then warn("[FrostHop] planter error: " .. tostring(err)) end
 done = true
 end)
+local nextLook = 0
 while not done and os.clock() - t0 < 45 do
 task.wait(0.1)
-if FHK.findWaiting and FHK.findWaiting() then break end
+if os.clock() >= nextLook then
+nextLook = os.clock() + 5
+if FHK.searchWhileWaiting then pcall(FHK.searchWhileWaiting) end
+end
 end
 cancelled = true
 F.pause = false
