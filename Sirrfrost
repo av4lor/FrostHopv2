@@ -9534,6 +9534,9 @@ if c.Name == "DotBg" then
 local cl = c:Clone()
 cl.Name = "ThemeClone"
 cl.Parent = rw
+-- the copied dot background was drawn over the text; push it behind everything in the panel
+cl.ZIndex = 0
+for _, d in ipairs(cl:GetDescendants()) do if d:IsA("GuiObject") then d.ZIndex = 0 end end
 for _, d in ipairs(cl:GetDescendants()) do
 if d.Name == "DotHolder" and FHK.dotDrift then pcall(FHK.dotDrift, d) end
 end
