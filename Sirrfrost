@@ -3524,6 +3524,7 @@ local sprRewardAt = nil
 while alive() do
 r = scan()
 local now = os.clock()
+if FHK.lagAt and now - FHK.lagAt < 1 then for k in pairs(goneAt) do goneAt[k] = nil end end
 if now - (FHK.nextRefreshAt or 0) >= 30 and (r.vic or r.windy or r.spr or r.mondo or r.boss) then
 FHK.nextRefreshAt = now
 task.spawn(prefetch)
@@ -3670,7 +3671,7 @@ if last >= goneAt.spr then sprRewardAt = last else sprRewardAt = nil end
 if sprRewardAt then remain = sprRewardAt + 3 - now else remain = goneAt.spr + 5 - now end
 if now - goneAt.spr > 60 then remain = 0 end
 elseif (saw.spr or saw.mondo or saw.boss) and not (saw.vic or saw.windy) then
-local quietAt = math.max(RLY.F.lastTokenAt or 0, lastGone + 2)
+local quietAt = math.max(math.min(RLY.F.lastTokenAt or 0, lastGone + 10), lastGone + 2)
 if now - lastGone < 60 and RLY.F.rewardUp and RLY.F.rewardUp(RLY.F.lootCenter) then quietAt = now end
 remain = math.max(remain, quietAt + 2 - now, (RLY.F.lootUntil or 0) - now)
 end
@@ -3726,6 +3727,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}, { __mode = "k" }), lootUntil = 0, lootCenter = nil, lootSkip = false,
 planters = 0, platform = nil, excursion = false, lock = nil, tok = nil, planterNote = "", killed = setmetatable({}, { __mode = "k" }), texCache = setmetatable({}, { __mode = "k" }) }
 RLY.F = F
+FHK.lagLast = os.clock()
+RunService.Heartbeat:Connect(function()
+local t = os.clock()
+local gap = t - FHK.lagLast
+FHK.lagLast = t
+if gap > 1 then
+FHK.lagAt = t
+for p, fs in pairs(F.firstSeen or {}) do F.firstSeen[p] = fs + gap end
+end
+end)
 local function parts()
 local c = lp.Character
 local hrp = c and c:FindFirstChild("HumanoidRootPart")
@@ -4978,8 +4989,8 @@ end
 
 F.REWARD_GROUPS = {
 { "Gifted Mythic Egg" }, { "Mythic Egg" }, { "Choose-A-Mythic Egg" }, { "Gifted Gold Egg" }, { "Gifted Diamond Egg" },
-{ "Star Egg" }, { "Super Smoothie" }, { "Purple Potion" }, { "Atomic Treat" }, { "Star Jelly" }, { "Magic Bean" },
-{ "Glue" }, { "Glitter" }, { "Blue Extract", "Red Extract" }, { "Oil" }, { "Enzymes" }, { "Ticket" }, { "Tropical Drink" },
+{ "Star Egg" }, { "Super Smoothie" }, { "Purple Potion" }, { "Ticket" }, { "Atomic Treat" }, { "Star Jelly" }, { "Magic Bean" },
+{ "Glue" }, { "Glitter" }, { "Blue Extract", "Red Extract" }, { "Oil" }, { "Enzymes" }, { "Tropical Drink" },
 { "Smooth Dice" }, { "Loaded Dice" }, { "Moon Charm" }, { "Blueberry" }, { "Strawberry" }, { "Pineapple" }, { "Sunflower Seed" },
 { "Silver Egg" }, { "Gold Egg" }, { "Diamond Egg" }, { "Gifted Silver Egg" },
 }
@@ -4987,6 +4998,7 @@ F.REWARD_RANK = {}
 for i, g in ipairs(F.REWARD_GROUPS) do
 for _, n in ipairs(g) do F.REWARD_RANK[n] = i end
 end
+for _, n in ipairs({ "Blueberry", "Strawberry", "Pineapple", "Sunflower Seed" }) do F.REWARD_RANK[n] = 22 end
 function F.rewardScore(tk)
 local rank = 100
 if tk.kind == "ability" then rank = 0 end
