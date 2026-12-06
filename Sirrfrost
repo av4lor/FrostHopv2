@@ -2110,27 +2110,6 @@ end
 -- FrostHop posts on its own topic. BubbleHop reads only nh_<room>, so it never sees FrostHop traffic.
 FHK.FH_TOPIC = function(room) return "nhf_" .. FHK.topicHash(room) end
 FHK.leaseFailUntil = 0
-function FHK.leaseServer()
-if os.time() < FHK.leaseFailUntil or not FHK.httpRequest then return nil end
-local okR, res = pcall(FHK.httpRequest, {
-Url = FHK.BUBBLE_RELAY .. "/h/hop?name=" .. HttpService:UrlEncode(lp.Name),
-Method = "POST",
-Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
-Body = HttpService:JSONEncode({ job = game.JobId, scanned = not cfg.roleMain, seen = cfg.roleMain or nil }),
-})
-if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
-local code = okR and type(res) == "table" and res.StatusCode or nil
-local transient = (not code) or code == 429 or code >= 500
-FHK.leaseFailUntil = os.time() + (transient and 15 or 300)
-return nil
-end
-local okJ, body = pcall(HttpService.JSONDecode, HttpService, res.Body)
-if not okJ or type(body) ~= "table" then return nil end
-if body.fetch ~= nil then return nil end
-local job = body.job
-if type(job) == "string" and #job == 36 and job ~= game.JobId then return job end
-return nil
-end
 -- Backend lease, matching BubbleHop's App:LeaseServer. A searcher (alt) reports the servers it scans, a main
 -- reports only the server it leaves as seen (so it is not counted as a searcher), the server that failed last
 -- is sent, and a page request is answered with the public list before asking again.
@@ -2153,20 +2132,36 @@ function FHK.leaseServer()
 if os.time() < FHK.leaseFailUntil or not FHK.httpRequest then return nil end
 local failed = FHK.failedJob
 FHK.failedJob = nil
-local searcher = cfg.roleAlt and true or false
+-- same rule as BubbleHop: everything except a Main counts as a searcher (a solo account is one too)
+local searcher = not cfg.roleMain
+local roomKey = nil
+pcall(function() roomKey = FHK.getRoom and FHK.getRoom() end)
+if type(roomKey) ~= "string" or roomKey == "" then roomKey = nil end
 local function ask(list)
-local okR, res = pcall(FHK.httpRequest, {
+local done, okR, res = false, false, nil
+task.spawn(function()
+okR, res = pcall(FHK.httpRequest, {
 Url = FHK.BUBBLE_RELAY .. "/h/hop?name=" .. HttpService:UrlEncode(lp.Name),
 Method = "POST",
 Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
 Body = HttpService:JSONEncode({
+room = roomKey,
 job = game.JobId,
 scanned = searcher or nil,
 seen = (not searcher) or nil,
 failed = failed,
+maxp = tonumber(cfg.maxPlayers),
 list = list,
 }),
 })
+done = true
+end)
+local t0 = os.clock()
+while not done and os.clock() - t0 < 6 do task.wait(0.05) end
+if not done then
+FHK.leaseFailUntil = os.time() + 15
+return nil
+end
 if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
 local code = okR and type(res) == "table" and res.StatusCode or nil
 local transient = (not code) or code == 429 or code >= 500
@@ -2190,7 +2185,7 @@ local function pickServer()
 local lowMode = (tonumber(cfg.maxPlayers) or 6) <= 3
 local function leaseOrNil()
 local id = FHK.leaseServer()
-if id then return { id = id, p = 0, m = 0 } end
+if id then return { id = id, p = 0, m = 0, lease = true } end
 return nil
 end
 local l = leaseOrNil()
@@ -2390,6 +2385,7 @@ end
 function RLY.room()
 return RLY.bubbleKey() or RLY.autoRoom
 end
+FHK.getRoom = function() return RLY.bubbleKey() end
 -- the room key is the BubbleHop room key the user pastes; nothing is generated here
 function RLY.base()
 return FHK.BUBBLE_RELAY
@@ -3229,6 +3225,9 @@ if FHK.polling and os.clock() - (FHK.lastPollAt or 0) < 5 then return end
 FHK.polling, FHK.lastPollAt = true, os.clock()
 local okP, errP = pcall(FHK.bubblePollOnce, room)
 FHK.polling = false
+local nowP = os.time()
+for id, t in pairs(FHK.bubbleIds) do if nowP - t > 900 then FHK.bubbleIds[id] = nil end end
+for job, t in pairs(FHK.taken) do if nowP - t > 900 then FHK.taken[job] = nil end end
 end
 FHK.bubblePollOnce = function(room)
 local res = FHK.bubbleReq("GET", "/" .. FHK.BUBBLE_TOPIC(room) .. "/json?poll=1&since=" .. HttpService:UrlEncode(FHK.bubbleCursor), nil)
@@ -3291,7 +3290,6 @@ FHK.restartRun()
 return
 end
 end
-print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
 hopping = true
 FHK.hopShow = true
 local function tpTo(sv)
@@ -3443,6 +3441,8 @@ task.wait(0.1)
 break
 end
 if force > 0 and e >= math.max(force, 10) and not tpBusy and not s.fromAlt and not s.backend then
+if s.id then FHK.failedJob = s.id end
+if s.lease then tpFailed = true end
 pcall(TeleportService.TeleportCancel, TeleportService)
 if s.fromAlt then nextServer, nextServerAt = s, os.clock() end
 setStatus("Hop took over " .. force .. "s, forcing it")
@@ -3452,9 +3452,31 @@ end
 if tpBusy then
 if ((s.fromAlt or s.backend) and (not s.ts or os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL))) or (not (s.fromAlt or s.backend) and e >= 60) then break end
 elseif ((s.fromAlt or s.backend) and (not s.ts or os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL))) or (not (s.fromAlt or s.backend) and e >= 15) then
+if s.id and not (s.fromAlt or s.backend) then FHK.failedJob = s.id end
 break
 end
 task.wait(0.25)
+end
+if hopping and tpFailed and s.lease and FHK.saveBlockUntil <= os.clock() then
+local lt = 0
+while hopping and tpFailed and lt < 5 and FHK.saveBlockUntil <= os.clock() do
+lt = lt + 1
+if s.id then FHK.failedJob = s.id end
+local nid = FHK.leaseNow()
+if not nid then break end
+s = { id = nid, p = 0, m = 0, lease = true }
+FHK.markSeen(nid)
+setStatus("Leased server failed, trying the next one " .. (lt + 1) .. "/6")
+pcall(TeleportService.TeleportCancel, TeleportService)
+task.wait(0.15)
+tpFailed = false
+tpBusy = false
+if not tpTo(s) then tpFailed = true end
+local t1 = os.clock()
+while hopping and not tpFailed and not tpBusy and os.clock() - t1 < 4 do task.wait(0.1) end
+local t2 = os.clock()
+while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
+end
 end
 if hopping and tpFailed and not s.fromAlt and FHK.saveBlockUntil <= os.clock() then
 local okL, list = pcall(fetchShared)
@@ -3859,7 +3881,7 @@ setStatus("Targets gone (hop disabled)")
 else
 if saw.vic and stingBase ~= nil and not (saw.windy or saw.spr or saw.mondo or saw.boss) then
 if not vicStingAt and goneAt.vic and now - goneAt.vic >= 3 and FHK.stingerCount() > stingBase then vicStingAt = os.clock() end
-if vicStingAt and F.lootBusyNow and F.lootBusyNow() then
+if vicStingAt and RLY.F and RLY.F.lootBusyNow and RLY.F.lootBusyNow() then
 setStatus("Collecting loot before hop")
 elseif vicStingAt then
 setStatus("Stingers collected, hopping")
@@ -12813,7 +12835,7 @@ Body = state,
 FHK.dashPosted = os.time()
 end
 task.spawn(function()
-while true do
+while not shuttingDown do
 task.wait(15)
 if not shuttingDown then pcall(FHK.dashReport) end
 end
