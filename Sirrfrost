@@ -2750,6 +2750,10 @@ if cfg.roleAlt then
 local f = RLY.myFind
 if f then d.f = { id = f.id, kind = f.kind, job = f.job, place = f.place, detail = f.detail } end
 end
+if RLY.useBubbleTopic then
+-- On BubbleHop's own room topic, shaped like BubbleHop's "here" message so the relay accepts it.
+d.t, d.name, d.role, d.mode, d.job, d.nonce = "here", lp.Name, d.r, "frosthop", game.JobId, HttpService:GenerateGUID(false)
+end
 return d
 end
 local function ingest(ev)
@@ -3116,7 +3120,7 @@ RLY.net.fails = fails
 S.okRuns = 0
 if res == "limited" then S.pace = math.min(4, S.pace + 0.5) end
 delay = math.min(cfg.roleMain and 5 or 30, 2 ^ math.min(fails, 5)) + RLY.rng:NextNumber()
-RLY.net.text = RLY.net.text .. ", retry in " .. math.floor(delay) .. "s"
+RLY.net.text = RLY.net.text .. ", retry in " .. math.floor(delay) .. "s [post " .. tostring(RLY.dbg.pub or "-") .. ", read " .. tostring(RLY.dbg.poll or "-") .. (RLY.useBubbleTopic and ", room topic]" or ", frost topic]")
 if os.time() - RLY.net.lastOk > ONLINE_FOR then RLY.states = {} end
 if cfg.roleAlt and res ~= "limited" and RLY.myFind and RLY.sentFind ~= RLY.myFind.id then delay = math.min(delay, 2) end
 end
@@ -10177,6 +10181,21 @@ end
 FHK.dashCached = code
 return code
 end
+-- BubbleHop's personal room key for this PC (BubbleHop/room_<userid>.txt), made the way BubbleHop makes it when missing.
+-- The dashboard report sends it as personalRoom, like BubbleHop's own dashboard state does.
+FHK.personalRoom = function()
+if not FHK.canFile then return "" end
+local ok, v = pcall(function()
+local path = "BubbleHop/room_" .. lp.UserId .. ".txt"
+local cur = isfile(path) and string.lower((string.gsub(readfile(path), "%s", ""))) or ""
+if RLY.bhValid(cur) then return cur end
+if not isfolder("BubbleHop") then makefolder("BubbleHop") end
+local k = RLY.makeKey()
+writefile(path, k)
+return k
+end)
+return ok and type(v) == "string" and v or ""
+end
 local cDash = card(pSet, "Dashboard")
 addNote(cDash, "Made automatically on first run, same as BubbleHop. Open the dashboard link, or paste this code into BubbleHop's dashboard.", 44)
 addNote(cDash, "Code: " .. (FHK.dashCode() or "not set yet"), 24)
@@ -12481,6 +12500,7 @@ players = #game:GetService("Players"):GetPlayers(),
 ver = "FrostHop",
 job = game.JobId,
 room = RLY.bubbleKey() or "",
+personalRoom = FHK.personalRoom and FHK.personalRoom() or "",
 bees = 0,
 cfg = { role = cfg.roleMain and "main" or (cfg.roleAlt and "alt" or "solo"), maxplayers = cfg.maxPlayers },
 s = {},
