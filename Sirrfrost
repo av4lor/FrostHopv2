@@ -2191,10 +2191,8 @@ local id = FHK.leaseServer()
 if id then return { id = id, p = 0, m = 0 } end
 return nil
 end
-if not lowMode then
 local l = leaseOrNil()
 if l then return l end
-end
 local list = fetchShared()
 if not list or #list == 0 then return lowMode and leaseOrNil() or nil end
 local function anyFresh(l)
@@ -2510,8 +2508,11 @@ RLY.skipWhy.bossHere = (RLY.skipWhy.bossHere or 0) + 1
 elseif FHK.taken and FHK.taken[f.job] and now - FHK.taken[f.job] < 300 then
 -- another account already took this server
 RLY.skipWhy.takenByOther = (RLY.skipWhy.takenByOther or 0) + 1
-elseif f.backend and now - (f.ts or 0) >= 30 then
--- backend finds are joined only within 30 s of being found
+elseif f.backend and FHK.backendBad and FHK.backendBad[f.job] and now - FHK.backendBad[f.job] < 15 then
+-- this backend find just failed to teleport, so a different one is tried
+RLY.skipWhy.backendFailed = (RLY.skipWhy.backendFailed or 0) + 1
+elseif f.backend and now - (f.ts or 0) >= 90 then
+-- backend finds are joined only within 90 s of being found
 RLY.skipWhy.backendOver30s = (RLY.skipWhy.backendOver30s or 0) + 1
 else
 cands[#cands + 1] = f
@@ -3290,6 +3291,16 @@ else FHK.markHop() ok, err = pcall(TeleportService.TeleportToPlaceInstance, Tele
 if not ok and sv.id then FHK.failedJob = sv.id end
 return ok, err
 end
+local function tpAlt(sv)
+FHK.lastTpJob = sv.id
+local okA, errA = pcall(function()
+local opts = Instance.new("TeleportOptions")
+opts.ServerInstanceId = sv.id
+TeleportService:TeleportAsync(game.PlaceId, { lp }, opts)
+end)
+if not okA then FHK.failedJob = sv.id end
+return okA, errA
+end
 FHK.markSeen(game.JobId)
 cfg.lastHopWhy = string.sub(tostring(statusText or ""), 1, 120)
 cfg.session.hops = cfg.session.hops + 1
@@ -3313,7 +3324,7 @@ local s = true and RLY.quickCheck() or nil
 if not s then
 s = nextServer
 nextServer = nil
-if s and (s.fromAlt and s.ts and os.time() - s.ts >= (s.backend and 30 or RLY.FIND_TTL) or os.clock() - nextServerAt > 90) then s = nil end
+if s and (s.fromAlt and s.ts and os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL) or os.clock() - nextServerAt > 90) then s = nil end
 if s and not s.fromAlt and s.id and FHK.isSeen(s.id) then s = nil end
 if s and not s.fromAlt then s = nil end
 end
@@ -3323,17 +3334,17 @@ s = pickServer()
 if not s and hopping then
 local found = false
 if hopping then
+local deadline = os.clock() + 2
+repeat
 local id = FHK.leaseNow()
-if id then s = { id = id, p = 0, m = 0 } end
-if not s then
+if id then s = { id = id, p = 0, m = 0 } break end
 RLY.refreshFinds()
 local af = RLY.takeJob()
-if af then s = af end
-end
-if not s then
+if af then s = af break end
 local r = FHK.scanNow and FHK.scanNow() or {}
-if r.vic or r.windy or r.spr or r.mondo or r.boss then found = true end
-end
+if r.vic or r.windy or r.spr or r.mondo or r.boss then found = true break end
+task.wait(0.5)
+until os.clock() >= deadline or not hopping
 end
 if found and hopping then
 hopping = false
@@ -3362,10 +3373,21 @@ setStatus("Hopping (" .. tostring(s.playing) .. " players" .. (s.ping and (", " 
 end
 tpFailed = false
 tpBusy = false
+FHK.altTried = false
 local sent = tpTo(s)
 if not sent then tpFailed = true end
 local t0 = os.clock()
-while hopping and not tpFailed do
+while hopping do
+if tpFailed then
+if not FHK.altTried and (s.fromAlt or s.backend) and s.id then
+FHK.altTried = true
+tpFailed = false
+tpAlt(s)
+t0 = os.clock()
+else
+break
+end
+end
 local e = os.clock() - t0
 if cfg.roleMain then
 local f = RLY.takeJob()
@@ -3386,13 +3408,13 @@ t0 = os.clock()
 end
 end
 local force = tonumber(cfg.forceHop) or 2
-if s.fromAlt and s.ts and os.time() - s.ts >= (s.backend and 30 or RLY.FIND_TTL) then
+if s.fromAlt and s.ts and os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL) then
 pcall(TeleportService.TeleportCancel, TeleportService)
 setStatus("Find is too old to join, stopping")
 task.wait(0.1)
 break
 end
-if force > 0 and e >= math.max(force, 10) and not tpBusy and not s.fromAlt then
+if force > 0 and e >= math.max(force, 10) and not tpBusy and not s.fromAlt and not s.backend then
 pcall(TeleportService.TeleportCancel, TeleportService)
 if s.fromAlt then nextServer, nextServerAt = s, os.clock() end
 setStatus("Hop took over " .. force .. "s, forcing it")
@@ -3400,8 +3422,8 @@ task.wait(0.1)
 break
 end
 if tpBusy then
-if e >= 60 then break end
-elseif e >= (s.fromAlt and 6 or 15) then
+if ((s.fromAlt or s.backend) and (not s.ts or os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL))) or (not (s.fromAlt or s.backend) and e >= 60) then break end
+elseif ((s.fromAlt or s.backend) and (not s.ts or os.time() - s.ts >= (s.backend and 180 or RLY.FIND_TTL))) or (not (s.fromAlt or s.backend) and e >= 15) then
 break
 end
 task.wait(0.25)
@@ -3429,7 +3451,37 @@ end
 local t2 = os.clock()
 while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
 end
-if hopping and s.fromAlt and s.ts and os.time() - s.ts < (s.backend and 30 or RLY.FIND_TTL) then
+if hopping and tpFailed and s.backend and s.id then
+-- a backend find failed: try up to 10 different backend finds back to back before the wait below
+FHK.backendBad = FHK.backendBad or {}
+local tries = 0
+while hopping and tpFailed and s.backend and s.id and tries < 10 do
+FHK.backendBad[s.id] = os.time()
+RLY.refreshFinds()
+local f = RLY.takeJob()
+if not f or f.id == s.id then break end
+tries = tries + 1
+s = f
+FHK.markSeen(s.id)
+cfg.followJob, cfg.followAt = s.id, os.time()
+if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
+if FHK.postTake then FHK.postTake(s.id) end
+saveCfg()
+setStatus("Backend find failed, trying another " .. tries .. "/10")
+tpFailed = false
+tpBusy = false
+if not tpTo(s) then tpFailed = true end
+local t1 = os.clock()
+while hopping and not tpFailed and not tpBusy and os.clock() - t1 < 1.5 do task.wait(0.1) end
+local t2 = os.clock()
+while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
+end
+end
+if hopping and tpFailed and s.fromAlt and s.ts and os.time() - s.ts < (s.backend and 180 or RLY.FIND_TTL) then
+-- every try failed: queue the last find again and wait 5 s (was 15 s) before trying again
+nextServer, nextServerAt = s, os.clock()
+task.wait(5)
+elseif hopping and s.fromAlt and s.ts and os.time() - s.ts < (s.backend and 180 or RLY.FIND_TTL) then
 nextServer, nextServerAt = s, os.clock()
 task.wait(2)
 end
@@ -3798,7 +3850,7 @@ if F2.rewardUp and F2.rewardUp(F2.lootCenter) then last = now
 elseif (F2.lastTokenAt or 0) >= goneAt.spr then last = math.max(last, F2.lastTokenAt) end
 end
 if last >= goneAt.spr then sprRewardAt = last else sprRewardAt = nil end
-if sprRewardAt then remain = sprRewardAt + 3 - now else remain = goneAt.spr + 5 - now end
+if sprRewardAt then remain = sprRewardAt + 1.5 - now else remain = goneAt.spr + 5 - now end
 if now - goneAt.spr > 60 then remain = 0 end
 elseif (saw.spr or saw.mondo or saw.boss) and not (saw.vic or saw.windy) then
 local quietAt = math.max(math.min(RLY.F.lastTokenAt or 0, lastGone + 10), lastGone + 2)
