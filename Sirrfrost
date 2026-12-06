@@ -2464,8 +2464,26 @@ function RLY.bossHere()
 return RLY.F ~= nil and RLY.F.lock ~= nil and RLY.F.lock.kind == "boss"
 end
 local function rankOf(f) return RLY.KIND_RANK[f and f.kind] or 0 end
+-- A main that is online and is in, or heading to, this server. Alts keep away from those servers.
+function RLY.mainClaims(job)
+local sn = RLY.srvNow and RLY.srvNow()
+if not sn then return false end
+for _, m in pairs(RLY.members) do
+if m.role == "main" and sn - m.t <= RLY.onlineFor() and (m.to == job or m.job == job) then return true end
+end
+return false
+end
+function RLY.mainOnline()
+local sn = RLY.srvNow and RLY.srvNow()
+if not sn then return false end
+for _, m in pairs(RLY.members) do
+if m.role == "main" and sn - m.t <= RLY.onlineFor() then return true end
+end
+return false
+end
 function RLY.takeJob()
 local now, best = os.time(), nil
+local cands = {}
 for id, f in pairs(RLY.pending) do
 if now - f.ts > FIND_TTL then
 RLY.pending[id] = nil
@@ -2477,10 +2495,23 @@ elseif FHK.isSeen(f.job) and (FHK.seenAt(f.job) or 0) >= (f.ts or 0) then
 -- no-rejoin window: only rejoin if an alt found something there after we last left it
 elseif RLY.bossHere() and f.kind ~= "sprout" and f.kind ~= "vic" then
 -- boss server: ignore this find
-elseif not best or rankOf(f) > rankOf(best) or (rankOf(f) == rankOf(best) and f.ts < best.ts) then
-best = f
+else
+cands[#cands + 1] = f
 end
 end
+table.sort(cands, function(a, b)
+if rankOf(a) ~= rankOf(b) then return rankOf(a) > rankOf(b) end
+return (a.ts or 0) < (b.ts or 0)
+end)
+-- An alt never takes the find a main would take: it skips the best one and any server a main is in or heading to.
+if cfg.roleAlt and RLY.mainOnline() then
+local keep = {}
+for i, f in ipairs(cands) do
+if i > 1 and not RLY.mainClaims(f.job) then keep[#keep + 1] = f end
+end
+cands = keep
+end
+best = cands[1]
 if not best then return nil end
 return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind, ts = best.ts, backend = best.backend }
 end
@@ -2629,7 +2660,7 @@ task.wait(5)
 end
 end)
 end
-local POLL_MAIN, POLL_ALT = 1, 90
+local POLL_MAIN, POLL_ALT = 1, 1
 local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
 RLY.members = S.members
 RLY.finds = S.finds
@@ -2714,6 +2745,7 @@ end
 local function payload()
 local d = { v = 1, n = lp.Name, u = lp.UserId, r = cfg.roleMain and "main" or "alt", j = game.JobId, p = game.PlaceId, s = stateName(),
 a = string.sub(tostring(statusText or ""), 1, 60), h = cfg.session.hops or 0 }
+if cfg.roleMain and RLY.joiningJob and os.time() - (RLY.joiningAt or 0) < 90 then d.to = RLY.joiningJob end
 if cfg.roleAlt then
 local f = RLY.myFind
 if f then d.f = { id = f.id, kind = f.kind, job = f.job, place = f.place, detail = f.detail } end
@@ -2788,11 +2820,11 @@ end
 RLY.states = states
 end
 end
-local function result(code)
+local function result(code, isPub)
 if code == 0 then RLY.net.text = "Relay unreachable" return "fail" end
 if code == 429 then RLY.net.reach = os.time() RLY.net.text = "Relay busy" return "limited" end
--- 404 on the alt-sync topic just means nothing has been posted there yet, not a failed connection
-if code == 404 then RLY.net.text = "Connected, waiting for the other account" return "ok" end
+-- A 404 when READING can mean nothing was posted yet. A 404 (or any 4xx) when POSTING is a real refusal.
+if code == 404 and not isPub and not RLY.useBubbleTopic then RLY.net.text = "Connected, waiting for the other account" return "ok" end
 if code < 200 or code >= 300 then RLY.net.text = "Relay error " .. tostring(code) return "fail" end
 return "ok"
 end
@@ -2833,7 +2865,11 @@ return "ok"
 end
 local pcode = httpPublish(base, topic, json)
 RLY.dbg.pub = tostring(pcode) .. " " .. os.date("%H:%M:%S")
-local r = result(pcode)
+local r = result(pcode, true)
+if r == "fail" and type(pcode) == "number" and pcode >= 400 and pcode < 500 and not RLY.useBubbleTopic then
+RLY.useBubbleTopic = true
+RLY.kick = true
+end
 if r == "ok" then
 RST.hb, RST.n = os.time(), RST.n + 1
 saveR()
@@ -2846,7 +2882,7 @@ local base, room = RLY.base(), RLY.bubbleKey()
 if not base then RLY.net.ok = false RLY.net.text = "No relay URL" return "idle" end
 if not room then RLY.net.ok = false RLY.net.text = "Paste your room key" return "idle" end
 if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "Set main username" return "idle" end
-local topic = FHK.FH_TOPIC(room)
+local topic = (RLY.useBubbleTopic and FHK.BUBBLE_TOPIC) and FHK.BUBBLE_TOPIC(room) or FHK.FH_TOPIC(room)
 local clk = os.clock()
 local hbEvery, capNow = RLY.tune()
 
@@ -2872,7 +2908,7 @@ end
 end
 local connecting = (not linked) and clk - S.t0 < 120
 local hbNow = (connecting and RST.n < capNow * 0.6) and math.min(hbEvery, 20) or hbEvery
-local pollAlt = connecting and 5 or POLL_ALT
+local pollAlt = POLL_ALT
 if linked and (RLY.dbg.lc or 0) > 0 then
 RLY.net.ok = true
 RLY.net.text = "Connected (same PC)"
@@ -2928,6 +2964,9 @@ local okText = "Connected"
 if linked then RLY.net.text = okText
 elseif connecting then RLY.net.text = okText .. ", looking for the other account (" .. math.floor(clk - S.t0) .. "s of 120s)"
 else RLY.net.text = okText .. ", no other account seen (check the room key)" end
+if not linked then
+RLY.net.text = RLY.net.text .. " [post " .. tostring(RLY.dbg.pub or "-") .. ", read " .. tostring(RLY.dbg.poll or "-") .. ", msgs " .. tostring(RLY.dbg.got or 0) .. (RLY.useBubbleTopic and ", room topic" or ", frost topic") .. "]"
+end
 RLY.net.lastOk = os.time()
 return "ok"
 end
@@ -3061,7 +3100,7 @@ task.spawn(function()
 local fails = 0
 if not cfg.roleMain then task.wait(RLY.rng:NextNumber() * 1.5) end
 while not shuttingDown do
-local delay = cfg.roleMain and 0.1 or 1
+local delay = 0.1
 if cfg.roleMain or cfg.roleAlt then
 RLY.urgent = false
 local okC, res = pcall(RLY.sync)
@@ -3070,7 +3109,7 @@ if res == "ok" or res == "idle" then
 fails = 0
 RLY.net.fails = 0
 S.okRuns = S.okRuns + 1
-if S.okRuns >= (cfg.roleMain and 150 or 30) and S.pace > 1 then S.pace = math.max(1, S.pace - 0.25) S.okRuns = 0 end
+if S.okRuns >= 150 and S.pace > 1 then S.pace = math.max(1, S.pace - 0.25) S.okRuns = 0 end
 else
 fails = fails + 1
 RLY.net.fails = fails
@@ -3248,6 +3287,7 @@ if s.id then FHK.markSeen(s.id) end
 if s.fromAlt then
 setStatus("Joining find - " .. tostring(RLY.KIND[s.kind] or "find"))
 cfg.followJob, cfg.followAt = s.id, os.time()
+if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
 saveCfg()
 else
 setStatus("Hopping (" .. tostring(s.playing) .. " players" .. (s.ping and (", " .. math.floor(s.ping) .. "ms") or "") .. ")")
@@ -3268,6 +3308,7 @@ task.wait(0.15)
 s = f
 FHK.markSeen(s.id)
 cfg.followJob, cfg.followAt = s.id, os.time()
+if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
 saveCfg()
 setStatus("Joining find - " .. tostring(RLY.KIND[s.kind] or "find"))
 tpFailed = false
@@ -10118,17 +10159,26 @@ keyShow.Text = "Current key: " .. (RLY.bubbleKey() or "not set")
 setStatus("Connected to BubbleHop key")
 end)
 -- Dashboard (BubbleHop's dashboard, approved by Bubble for this script): a random code per PC, saved in the FrostHop folder.
--- BubbleHop's dashboard code (BubbleHop/dashcode.txt). FrostHop only reads it, it never makes one.
+-- BubbleHop's dashboard code (BubbleHop/dashcode.txt), same file and format as BubbleHop's. Read when it exists,
+-- made here (like BubbleHop's DashboardCode) when this PC never ran BubbleHop.
 FHK.dashCode = function()
-if FHK.canFile and isfile("BubbleHop/dashcode.txt") then
+if FHK.dashCached then return FHK.dashCached end
+if not FHK.canFile then return nil end
+local code
+if isfile("BubbleHop/dashcode.txt") then
 local okR, v = pcall(readfile, "BubbleHop/dashcode.txt")
-local code = okR and type(v) == "string" and string.match(v, "^%s*([a-z0-9]+)%s*$") or nil
-if code and #code >= 8 and #code <= 32 then return code end
+code = okR and type(v) == "string" and string.match(v, "^%s*([a-z0-9]+)%s*$") or nil
 end
-return nil
+if not code or #code < 8 or #code > 32 then
+code = string.sub(string.lower((string.gsub(HttpService:GenerateGUID(false), "%-", ""))), 1, 24)
+if not isfolder("BubbleHop") then pcall(makefolder, "BubbleHop") end
+if not pcall(writefile, "BubbleHop/dashcode.txt", code) then return nil end
+end
+FHK.dashCached = code
+return code
 end
 local cDash = card(pSet, "Dashboard")
-addNote(cDash, "The dashboard code comes from BubbleHop. Open BubbleHop once on this PC to make it.", 44)
+addNote(cDash, "Made automatically on first run, same as BubbleHop. Open the dashboard link, or paste this code into BubbleHop's dashboard.", 44)
 addNote(cDash, "Code: " .. (FHK.dashCode() or "not set yet"), 24)
 addButton(cDash, "Copy dashboard code", function()
 local c = FHK.dashCode()
