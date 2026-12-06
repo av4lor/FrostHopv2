@@ -8614,11 +8614,6 @@ task.wait(0.5)
 if rw.Visible then pcall(rwRefresh) end
 end
 end)
-makeDraggable(rw, rw, 360, 430, function() return 1 end, function() setCollapsed(false, true) end, function()
-cfg.sq.x = rw.Position.X.Offset
-cfg.sq.y = rw.Position.Y.Offset
-saveCfg()
-end)
 task.spawn(function()
 while not shuttingDown do
 task.wait(0.5)
@@ -8878,6 +8873,11 @@ makeDraggable(dotsHandle, main, W, H, winScale, nil, savePos)
 makeDraggable(square, square, 360, 54, function() return 1 end, function() setCollapsed(false, true) end, function()
 cfg.sq.x = square.Position.X.Offset
 cfg.sq.y = square.Position.Y.Offset
+saveCfg()
+end)
+makeDraggable(rw, rw, 360, 430, function() return 1 end, function() setCollapsed(false, true) end, function()
+cfg.sq.x = rw.Position.X.Offset
+cfg.sq.y = rw.Position.Y.Offset
 saveCfg()
 end)
 btnClose.MouseButton1Click:Connect(function()
