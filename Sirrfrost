@@ -558,7 +558,12 @@ local t = seen[id]
 return t ~= nil and (os.time() - t) < (math.max(tonumber(cfg.seenMins) or 5, 5) * 60)
 end
 FHK.seenAt = function(id) return seen[id] end
-FHK.repeatArrival = FHK.isSeen(game.JobId) and game.JobId ~= (cfg.followJob or "")
+FHK.repeatArrival = (function()
+local last, mm = seen[game.JobId], tonumber(cfg.matchmadeAt)
+local now = os.time()
+return mm ~= nil and last ~= nil and now - mm >= 0 and now - mm < 180 and last <= mm and now - last < 900
+end)()
+cfg.matchmadeAt = nil
 FHK.markSeen(game.JobId)
 local statusText = "Stopped"
 FHK.statusLabels = {}
@@ -3221,7 +3226,7 @@ FHK.taken[m.job] = os.time()
 for id, f in pairs(RLY.finds) do if type(f) == "table" and f.job == m.job then RLY.finds[id] = nil end end
 for id, f in pairs(RLY.pending) do if f.job == m.job then RLY.pending[id] = nil end end
 end
-if okM and type(m) == "table" and (m.t == "spr" or m.t == "vic" or m.t == "wnd" or m.t == "mon") and type(m.job) == "string" and #m.job == 36 and type(env.time) == "number" and true then
+if okM and type(m) == "table" and (m.t == "spr" or m.t == "vic" or m.t == "wnd" or m.t == "mon") and type(m.job) == "string" and #m.job == 36 and type(env.time) == "number" and m.name ~= lp.Name then
 -- BubbleHop finds are read only: FrostHop joins them, and BubbleHop never sees FrostHop traffic
 if RLY.seedClock then RLY.seedClock(env.time) end
 local sn = (RLY.srvNow and RLY.srvNow()) or os.time()
@@ -3248,6 +3253,52 @@ while not shuttingDown do
 pcall(FHK.bubblePoll)
 tick = tick + 1
 task.wait(1)
+end
+end)
+-- Alt finds in BubbleHop's own message format on the room topic, so BubbleHop mains take them too.
+-- BubbleHop's kinds only: spr (sprouts), vic, wnd (Windy Bee) and mon (Mondo Chick). Other bosses stay on FrostHop's own topic.
+local function nameOf(x)
+if type(x) == "string" then return x end
+if typeof(x) == "Instance" then return x.Name end
+return "?"
+end
+FHK.publishFind = function(kind, r, gifted)
+local room = RLY.bubbleKey()
+if not room or room == "" or not FHK.httpRequest or game.JobId == "" then return end
+local msg = { job = game.JobId, name = lp.Name, players = #Players:GetPlayers(), hold = false }
+if kind == "vic" and r.vic then
+msg.t, msg.field, msg.lvl, msg.gifted = "vic", nameOf(r.vic.field), tonumber(r.vic.lvl) or 0, gifted == true
+elseif kind == "windy" and r.windy then
+msg.t, msg.field, msg.lvl = "wnd", nameOf(r.windy.field), tonumber(r.windy.lvl) or 0
+elseif kind == "sprout" then
+local rarity = "Unknown"
+local sprouts = workspace:FindFirstChild("Sprouts")
+for _, d in ipairs(sprouts and sprouts:GetChildren() or {}) do
+local ok, t = pcall(FHK.sproutType, d)
+if ok and type(t) == "string" and t ~= "Unknown" then rarity = t break end
+end
+msg.t, msg.rarity, msg.field = "spr", rarity, "?"
+elseif kind == "boss" and r.boss and string.find(tostring(r.boss.name or ""), "Mondo", 1, true) then
+msg.t, msg.field, msg.lvl = "mon", "?", 0
+else
+return
+end
+msg.nonce = HttpService:GenerateGUID(false)
+local okJ, js = pcall(HttpService.JSONEncode, HttpService, msg)
+if okJ then task.spawn(function() pcall(FHK.bubbleReq, "POST", "/" .. FHK.BUBBLE_TOPIC(room), js) end) end
+end
+-- Presence in BubbleHop's shape (role "Main" or "Alt", as BubbleHop counts searchers), once a minute.
+task.spawn(function()
+while not shuttingDown do
+local room = RLY.bubbleKey()
+if room and room ~= "" and FHK.httpRequest then
+local okJ, js = pcall(HttpService.JSONEncode, HttpService, {
+t = "here", nonce = HttpService:GenerateGUID(false), name = lp.Name,
+role = cfg.roleMain and "Main" or "Alt", mode = "frosthop", job = game.JobId, s = { sprouts = {} },
+})
+if okJ then pcall(FHK.bubbleReq, "POST", "/" .. FHK.BUBBLE_TOPIC(room), js) end
+end
+task.wait(60)
 end
 end)
 FHK.leaseNow = function()
@@ -3356,6 +3407,7 @@ FHK.lastTpJob = sv.id
 local ok, err
 if sv.random then
 cfg.matchmadeAt = os.time()
+saveCfg()
 ok, err = pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
 else
 cfg.matchmadeAt = nil
@@ -3623,11 +3675,11 @@ if cfg.autoClaimHive and not cfg.roleAlt and RLY.F and RLY.F.ensureHive then pca
 RLY.F.hiveBusy = false
 if not alive() then return end
 local stayStart = os.clock()
--- 5 minute limit: after 5 minutes in one server the main hops, whatever it is doing (targets, loot, tokens)
+-- 3 minute limit: after 3 minutes in one server the script hops, whatever it is doing (targets, loot, tokens)
 task.spawn(function()
 while alive() do
-if os.clock() - stayStart >= 300 then
-setStatus("5 minutes in this server, hopping")
+if os.clock() - stayStart >= 180 then
+setStatus("3 minutes in this server, hopping")
 hop(false, true)
 return
 end
@@ -3666,6 +3718,7 @@ if countOnce("vic") then
 cfg.session.vics = cfg.session.vics + 1
 cfg.stats.vics = cfg.stats.vics + 1
 if r.vic.gifted then cfg.session.gifted = cfg.session.gifted + 1 end
+FHK.dashEvent("vic", r.vic.lvl, r.vic.gifted)
 saveCfg()
 end
 if countOnce("vicHook") then FHK.sendHook((r.vic.gifted and "Gifted " or "") .. "Vicious Bee found",
@@ -3676,6 +3729,7 @@ saw.windy = true
 if countOnce("windy") then
 cfg.session.windy = cfg.session.windy + 1
 cfg.stats.windy = cfg.stats.windy + 1
+FHK.dashEvent("wnd", r.windy.lvl)
 saveCfg()
 end
 if countOnce("windyHook") then FHK.sendHook("Windy Bee found", "Level " .. tostring(r.windy.lvl) .. " at " .. tostring(r.windy.field), 0x5CA8FF) end
@@ -3685,6 +3739,9 @@ saw.spr = true
 if countOnce("spr") then
 cfg.session.sprouts = cfg.session.sprouts + 1
 cfg.stats.sprouts = cfg.stats.sprouts + 1
+local srr = FHK.dashSproutRarity()
+FHK.dashEvent("spr", 0, false, srr)
+FHK.countSprout(srr)
 saveCfg()
 end
 if countOnce("sprHook") then FHK.sendHook("Sprout found", "A sprout is active in this server", 0x50C878) end
@@ -3699,6 +3756,7 @@ elseif r.boss then tgt, tdet = "boss", tostring(type(r.boss) == "table" and r.bo
 if tgt and (not reported or reportedKind ~= tgt) then
 reported, reportedAt, reportedKind = true, now, tgt
 RLY.report(tgt, tdet, tgift)
+pcall(FHK.publishFind, tgt, r, tgift)
 if cfg.altKeepHopping then
 setStatus("Sending " .. RLY.KIND[tgt] .. " to the main...")
 local tw = os.clock()
@@ -3734,6 +3792,7 @@ end
 if r.mondo and not saw.mondo then
 saw.mondo = true
 cfg.session.mondo = cfg.session.mondo + 1
+FHK.dashEvent("mon", 0)
 cfg.stats.mondo = cfg.stats.mondo + 1
 saveCfg()
 FHK.sendHook("Mondo Chick found", "Mondo Chick at " .. tostring(r.mondo.field), 0xF2C94C)
@@ -4095,7 +4154,7 @@ end
 local d = flat(hrp.Position, pos)
 if fast == "scale" then speed = F.scaleSpeed(d) end
 if d <= stop and math.abs(hrp.Position.Y - pos.Y) < 14 then return "ok" end
-if os.clock() > limit then return "stuck" end
+if os.clock() > limit and (os.clock() > limit + 10 or not (FHK.lagAt and os.clock() - FHK.lagAt < 3)) then return "stuck" end
 
 
 local refZone = targetZone or zoneAt(hrp.Position)
@@ -4137,7 +4196,9 @@ setNoclip(false)
 applyWalk(hum)
 hum:MoveTo(pos)
 task.wait(0.1)
-if os.clock() - markT >= 0.7 then
+if FHK.lagAt and os.clock() - FHK.lagAt < 1 then
+mark, markT, stuck = hrp.Position, os.clock(), 0
+elseif os.clock() - markT >= 0.7 then
 if (hrp.Position - mark).Magnitude < 0.8 then
 stuck = stuck + 1
 hum.Jump = true
@@ -4860,8 +4921,18 @@ F.touchedAt[p] = os.clock()
 end
 F.fails = setmetatable({}, { __mode = "k" })
 function F.failBlock(p, secs, lim)
+local now = os.clock()
+-- A freeze makes the walk look stuck. That is not the token's fault: no failure is counted and the block is short.
+if FHK.lagAt and now - FHK.lagAt < 3 then
+F.blocked[p] = now + math.min(secs or 2, 2)
+return
+end
+-- Failures more than 2 minutes apart do not add up, so one bad moment cannot block a token for 10 minutes.
+F.failAt = F.failAt or setmetatable({}, { __mode = "k" })
+if F.failAt[p] and now - F.failAt[p] > 120 then F.fails[p] = nil end
+F.failAt[p] = now
 F.fails[p] = (F.fails[p] or 0) + 1
-block(p, F.fails[p] >= lim and 600 or secs)
+F.blocked[p] = now + (F.fails[p] >= lim and 600 or secs)
 end
 F.ROUTE_WIDTH = 30
 F.ROUTE_MAX = 10
@@ -12690,38 +12761,195 @@ end
 -- Dashboard report: posts this account's state to BubbleHop's dashboard, the same /h/s call BubbleHop makes
 -- with the same dashboard code (BubbleHop/dashcode.txt). Runs every 15 seconds while FrostHop is loaded.
 FHK.dashPosted = 0
+FHK.dashReceipts = FHK.dashReceipts or {}
+FHK.dashEvents = FHK.dashEvents or {}
+FHK.RECEIPTS_FILE = FHK.FOLDER .. "/dash_receipts.json"
+FHK.receiptsLoaded = false
+FHK.loadReceipts = function()
+if FHK.receiptsLoaded then return end
+FHK.receiptsLoaded = true
+if FHK.canFile and isfile and isfile(FHK.RECEIPTS_FILE) then
+local ok, data = pcall(function() return HttpService:JSONDecode(readfile(FHK.RECEIPTS_FILE)) end)
+if ok and type(data) == "table" then FHK.dashReceipts = data end
+end
+end
+FHK.saveReceipts = function()
+if FHK.canFile then pcall(writefile, FHK.RECEIPTS_FILE, HttpService:JSONEncode(FHK.dashReceipts)) end
+end
+-- One event per find or kill, in BubbleHop's shape (k, lvl, gift, r). Sent until the dashboard acknowledges it.
+FHK.dashEvent = function(k, lvl, gifted, rarity)
+table.insert(FHK.dashEvents, {
+id = HttpService:GenerateGUID(false), sid = tostring(game.JobId), job = game.JobId, k = k, at = os.time(),
+items = {}, gift = gifted == true, lvl = tonumber(lvl) or 0, n = 1, r = rarity,
+})
+while #FHK.dashEvents > 50 do table.remove(FHK.dashEvents, 1) end
+end
+FHK.dashEventsOut = function()
+local out = {}
+for i, e in ipairs(FHK.dashEvents) do out[i] = e end
+return out
+end
+FHK.dashSproutRarity = function()
+local sprouts = workspace:FindFirstChild("Sprouts")
+for _, d in ipairs(sprouts and sprouts:GetChildren() or {}) do
+local ok, t = pcall(FHK.sproutType, d)
+if ok and type(t) == "string" and t ~= "Unknown" then return t end
+end
+return "Unknown"
+end
+-- Honeycomb cells with a bee in them, read from the game's own stat cache (as BubbleHop does).
+FHK.beeCountNow = function()
+local ok, st = pcall(function() return require(ReplicatedStorage:WaitForChild("ClientStatCache", 2)):Get() end)
+if not ok or type(st) ~= "table" or type(st.Honeycomb) ~= "table" then return 0 end
+local n = 0
+for _, row in pairs(st.Honeycomb) do
+if type(row) == "table" then
+for _, cell in pairs(row) do
+if type(cell) == "table" and cell.Type and cell.Type ~= "Empty" then n = n + 1 end
+end
+end
+end
+return n
+end
+-- Session loot: everything the game gave this session (rewards.earned resets with each session).
+FHK.dashLoot = function()
+local out = {}
+local ok, earned = pcall(function() return rewards.earned end)
+if ok and type(earned) == "table" then
+for k, v in pairs(earned) do
+if type(v) == "number" and v > 0 then out[k] = math.floor(v) end
+end
+end
+return out
+end
+FHK.countSprout = function(rarity)
+local ses = cfg.session
+if not ses then return end
+ses.srar = ses.srar or {}
+local key = rarity or "Unknown"
+ses.srar[key] = (ses.srar[key] or 0) + 1
+end
+FHK.dashSrar = function() return (cfg.session and cfg.session.srar) or {} end
+-- Seconds spent per mode this session. Each dashboard report adds the time since the last one (at most 60 s,
+-- so a long freeze is not counted as farming).
+FHK.dashModeTimes = function()
+local ses = cfg.session or {}
+local now = os.clock()
+local dt = FHK.dashTick and math.min(now - FHK.dashTick, 60) or 0
+FHK.dashTick = now
+if cfg.enabled and dt > 0 then
+ses.mt = ses.mt or {}
+local mode = cfg.hopVic and "vichop" or (cfg.hopSprouts and "sprouts") or (cfg.hopWindy and "windy") or "none"
+ses.mt[mode] = (ses.mt[mode] or 0) + dt
+end
+return ses.mt or {}
+end
+-- Farm settings the dashboard can read and change, mapped to FrostHop's keys.
+FHK.farmKeys = { farmbasic = "spBasic", farmrare = "spRare", farmepic = "spEpic", farmlegendary = "spLegendary",
+farmgummy = "spGummy", farmmoon = "spMoon", farmsupreme = "spSupreme", mondo = "hopMondo" }
+-- BubbleHop's dashboard commands (start, stop, restart, hop, rejoin, mode, set role, set max players).
+FHK.dashCmd = function(c)
+if type(c) ~= "table" then return end
+local a, v, k = c.a, c.v, c.k
+if a == "start" then setEnabled(true)
+elseif a == "stop" then setEnabled(false)
+elseif a == "restart" then setEnabled(false) setEnabled(true)
+elseif a == "hop" or a == "rejoin" then if cfg.enabled then pcall(hop, false, true) end
+elseif a == "mode" and type(v) == "string" then
+cfg.hopVic, cfg.hopSprouts, cfg.hopWindy = v == "vichop", v == "sprouts", v == "windy"
+saveCfg()
+elseif a == "set" and k == "role" and (v == "main" or v == "solo" or v == "alt") then
+cfg.roleMain, cfg.roleAlt = v == "main", v == "alt"
+saveCfg()
+elseif a == "set" and FHK.farmKeys[k] and type(v) == "boolean" then
+cfg[FHK.farmKeys[k]] = v
+saveCfg()
+elseif a == "set" and k == "maxplayers" and tonumber(v) then
+cfg.maxPlayers = math.clamp(tonumber(v), 2, 6)
+saveCfg()
+end
+end
 FHK.dashReport = function()
 if not (FHK.httpRequest and FHK.canFile) then return end
 local code = FHK.dashCode and FHK.dashCode()
 if not code then return end
+local ses = cfg.session or {}
+local now = os.time()
+FHK.loadReceipts()
+for id, t in pairs(FHK.dashReceipts) do if now - t > 3600 then FHK.dashReceipts[id] = nil end end
+local acks = {}
+for id in pairs(FHK.dashReceipts) do acks[#acks + 1] = id end
 local okB, state = pcall(function() return HttpService:JSONEncode({
-nid = nil,
-evts = {},
-ack = {},
+evts = FHK.dashEventsOut(),
+ack = acks,
 st = {
 on = cfg.enabled and true or false,
-sent = math.floor(os.time() * 1000),
+sid = tostring(ses.id or game.JobId),
+sent = DateTime.now().UnixTimestampMillis,
 uptime = math.floor(os.clock()),
-mode = cfg.mode or "",
+mode = cfg.hopVic and "vichop" or (cfg.hopSprouts and "sprouts") or (cfg.hopWindy and "windy") or "",
+waitingForReports = (FHK.statusText and string.find(tostring(FHK.statusText), "waiting", 1, true) ~= nil) or false,
 status = (FHK.dashStatus and FHK.dashStatus()) or (cfg.enabled and "Running" or "Stopped"),
-players = #game:GetService("Players"):GetPlayers(),
-ver = "FrostHop",
+players = #Players:GetPlayers(),
+started = ses.start or now,
+ver = "FrostHop " .. tostring(FHK.VERSION),
+bees = FHK.beeCountNow(),
 job = game.JobId,
 room = RLY.bubbleKey() or "",
 personalRoom = FHK.personalRoom and FHK.personalRoom() or "",
-bees = 0,
-cfg = { role = cfg.roleMain and "main" or (cfg.roleAlt and "alt" or "solo"), maxplayers = cfg.maxPlayers },
-s = {},
+hasHook = (cfg.whUrl and cfg.whUrl ~= "") and true or false,
+health = { route = 0, toy = 0, caps = 0, clockoff = 0, cancels = 0, stuckloads = 0, keys = 0 },
+s = {
+id = tostring(ses.id or game.JobId),
+kills = ses.vics or 0, gifted = ses.gifted or 0, stingers = (FHK.stingerCount and FHK.stingerCount()) or 0,
+sprouts = ses.sprouts or 0, tokens = ses.tokens or 0,
+windy = ses.windy or 0, windyFound = ses.windy or 0, wtokens = 0,
+mondo = ses.mondo or 0, mtokens = 0, planters = ses.planters or 0,
+start = ses.start or now, hops = ses.hops or 0,
+loot = FHK.dashLoot(), mt = FHK.dashModeTimes(), srar = FHK.dashSrar(), boss = {},
+},
+cfg = {
+role = cfg.roleMain and "main" or (cfg.roleAlt and "alt" or "solo"),
+donthop = cfg.roleMain and true or false,
+maxplayers = cfg.maxPlayers,
+preferlow = true,
+hopvic = cfg.hopVic and true or false,
+hopsprouts = cfg.hopSprouts and true or false,
+hopwindy = cfg.hopWindy and true or false,
+mondo = cfg.hopMondo and true or false,
+farmbasic = cfg.spBasic ~= false, farmrare = cfg.spRare ~= false, farmepic = cfg.spEpic ~= false,
+farmlegendary = cfg.spLegendary ~= false, farmgummy = cfg.spGummy ~= false,
+farmmoon = cfg.spMoon ~= false, farmsupreme = cfg.spSupreme ~= false,
+},
 },
 }) end)
 if not okB then return end
-pcall(FHK.httpRequest, {
+local okR, res = pcall(FHK.httpRequest, {
 Url = FHK.BUBBLE_RELAY .. "/h/s?code=" .. code .. "&name=" .. HttpService:UrlEncode(lp.Name),
 Method = "POST",
 Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
 Body = state,
 })
 FHK.dashPosted = os.time()
+if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then return end
+local okJ, body = pcall(HttpService.JSONDecode, HttpService, tostring(res.Body))
+if not okJ or type(body) ~= "table" then return end
+if type(body.evack) == "table" then
+local gone = {}
+for _, id in ipairs(body.evack) do gone[tostring(id)] = true end
+for i = #FHK.dashEvents, 1, -1 do
+if gone[FHK.dashEvents[i].id] then table.remove(FHK.dashEvents, i) end
+end
+end
+if type(body.c) ~= "table" then return end
+for index, command in ipairs(body.c) do
+if index > 24 then break end
+if type(command) == "table" and type(command.id) == "string" and #command.id <= 128 and not FHK.dashReceipts[command.id] then
+FHK.dashReceipts[command.id] = now
+pcall(FHK.dashCmd, command)
+FHK.saveReceipts()
+end
+end
 end
 task.spawn(function()
 while not shuttingDown do
@@ -12730,11 +12958,20 @@ if not shuttingDown then pcall(FHK.dashReport) end
 end
 end)
 if FHK.repeatArrival and cfg.enabled then
+FHK.repeatArrival = false
 task.spawn(function()
 task.wait(4)
-if cfg.enabled and not hopping then
-setStatus("Back in a server we just left, hopping again")
-pcall(hop)
-end
+if not (cfg.enabled and not hopping) then return end
+pcall(FHK.bubblePoll)
+RLY.refreshFinds()
+local r = FHK.scanNow and FHK.scanNow() or {}
+local here = r.vic or r.windy or r.spr or r.mondo or r.boss or RLY.takeJob()
+local now = os.time()
+local count = now - (cfg.repeatAt or 0) < 600 and (cfg.repeatHops or 0) or 0
+if here or count >= 3 then return end
+cfg.repeatHops, cfg.repeatAt = count + 1, now
+saveCfg()
+setStatus("Back in a server we just left. Hopping again")
+pcall(hop, false, true)
 end)
 end
