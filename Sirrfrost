@@ -8570,50 +8570,6 @@ local sqTitle = U.lbl(square, { Position = UDim2.fromOffset(56, 7), Size = UDim2
 local sqSub = U.lbl(square, { Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -200, 0, 18), Text = "", TextSize = 12, TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 local sqNum = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 7), Size = UDim2.fromOffset(130, 20), Text = "0", Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = C.acc, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
 local sqUnit = U.lbl(square, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 28), Size = UDim2.fromOffset(130, 18), Text = "rewards", TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
-local rw = new("Frame", { Name = "RewardsPill", Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(360, 430), BackgroundColor3 = C.bg, BorderSizePixel = 0, Visible = false, ZIndex = 2, Active = true }, gui)
-U.round(rw, 22)
-U.stroke(rw, C.acc, 1, 0.55)
-FHK.rwFrame = rw
-U.lbl(rw, { Position = UDim2.fromOffset(20, 14), Size = UDim2.new(1, -40, 0, 26), Text = "Rewards tracker", Font = Enum.Font.GothamBold, TextSize = 22, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3 })
-U.lbl(rw, { Position = UDim2.fromOffset(20, 44), Size = UDim2.new(1, -40, 0, 18), Text = "Session", TextSize = 14, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3 })
-local rwRowL, rwRowV, rwFootL, rwFootV = {}, {}, {}, {}
-for i = 1, 10 do
-local y = 74 + (i - 1) * 28
-rwRowL[i] = U.lbl(rw, { Position = UDim2.fromOffset(20, y), Size = UDim2.new(0.6, 0, 0, 24), Text = "", TextSize = 18, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, Visible = false, ZIndex = 3 })
-rwRowV[i] = U.lbl(rw, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -20, 0, y), Size = UDim2.new(0.4, 0, 0, 24), Text = "", Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Right, Visible = false, ZIndex = 3 })
-end
-for i = 1, 2 do
-local y = 366 + (i - 1) * 28
-rwFootL[i] = U.lbl(rw, { Position = UDim2.fromOffset(20, y), Size = UDim2.new(0.6, 0, 0, 24), Text = "", TextSize = 18, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, Visible = false, ZIndex = 3 })
-rwFootV[i] = U.lbl(rw, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -20, 0, y), Size = UDim2.new(0.4, 0, 0, 24), Text = "", Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Right, Visible = false, ZIndex = 3 })
-end
-local function rwRefresh()
-local rows = {}
-for i, r in ipairs(FHK.REWARD_ROWS) do
-local v = 0
-for k, n in pairs(rewards.earned) do if fixedSets[i][norm(k)] then v = v + n end end
-if v > 0 then rows[#rows + 1] = { r[1], fmt(v) } end
-end
-for k, n in pairs(rewards.earned) do
-if n > 0 and not fixedAll[norm(k)] then rows[#rows + 1] = { (string.gsub(tostring(k), "(%l)(%u)", "%1 %2")), fmt(n) } end
-end
-for i = 1, 10 do
-local row = rows[i]
-rwRowL[i].Visible = row ~= nil
-rwRowV[i].Visible = row ~= nil
-if row then rwRowL[i].Text, rwRowV[i].Text = row[1], row[2] end
-end
-local kills = (cfg.session.vics or 0) + (cfg.session.sprouts or 0) + (cfg.session.windy or 0) + (cfg.session.mondo or 0)
-rwFootL[1].Text, rwFootV[1].Text = "Session time", FHK.fmtSession(FHK.sessionSecs())
-rwFootL[2].Text, rwFootV[2].Text = "Kills", fmt(kills)
-for i = 1, 2 do rwFootL[i].Visible = true rwFootV[i].Visible = true end
-end
-task.spawn(function()
-while not shuttingDown do
-task.wait(0.5)
-if rw.Visible then pcall(rwRefresh) end
-end
-end)
 task.spawn(function()
 while not shuttingDown do
 task.wait(0.5)
@@ -8873,12 +8829,6 @@ makeDraggable(dotsHandle, main, W, H, winScale, nil, savePos)
 makeDraggable(square, square, 360, 54, function() return 1 end, function() setCollapsed(false, true) end, function()
 cfg.sq.x = square.Position.X.Offset
 cfg.sq.y = square.Position.Y.Offset
-saveCfg()
-end)
-local rwDrag = FHK.rwFrame
-makeDraggable(rwDrag, rwDrag, 360, 430, function() return 1 end, function() setCollapsed(false, true) end, function()
-cfg.sq.x = rwDrag.Position.X.Offset
-cfg.sq.y = rwDrag.Position.Y.Offset
 saveCfg()
 end)
 btnClose.MouseButton1Click:Connect(function()
@@ -9491,6 +9441,82 @@ live[#live + 1] = function() local s = d[2]() if v.Text ~= s then v.Text = s end
 end
 end
 local function stingersEarned() return earnedFor(11) end
+do
+-- Rewards pill: built from the same cards, rows and stat boxes as the Main tab, and it animates in when shown.
+local rw = new("Frame", { Name = "RewardsPill", Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(360, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.bg, BorderSizePixel = 0, Visible = false, ZIndex = 2, Active = true }, gui)
+U.round(rw, 22)
+U.stroke(rw, C.acc, 1, 0.55)
+U.pad(rw, 14, 14, 14, 14)
+U.listLayout(rw, 10)
+local rwScale = new("UIScale", { Scale = 1 }, rw)
+FHK.rwFrame = rw
+U.lbl(rw, { Size = UDim2.new(1, 0, 0, 30), Text = "Rewards tracker", Font = Enum.Font.GothamBold, TextSize = 22, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 1 })
+local grid = new("Frame", { Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, LayoutOrder = 2 }, rw)
+new("UIGridLayout", { CellSize = UDim2.new(0.25, -6, 1, 0), CellPadding = UDim2.fromOffset(8, 0) }, grid)
+local function statBox(label, order)
+local b = new("Frame", { BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = order }, grid)
+U.round(b, 14)
+U.stroke(b, C.line, 1, 0.35)
+local v = U.lbl(b, { Position = UDim2.fromOffset(10, 8), Size = UDim2.new(1, -20, 0, 24), Text = "0", Font = Enum.Font.GothamBold, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
+U.lbl(b, { Position = UDim2.fromOffset(10, 34), Size = UDim2.new(1, -20, 0, 16), Text = label, TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
+return v
+end
+local vVics = statBox("vics (session)", 1)
+local vSpr = statBox("sprouts", 2)
+local vSting = statBox("stingers", 3)
+local vTime = statBox("session time", 4)
+local rwCard = card(rw, "Rewards earned (session)")
+rwCard.LayoutOrder = 3
+local rwRows = {}
+for i = 1, 14 do
+local r = row(rwCard, 30)
+local lbl = rowLabel(r, "")
+local val = U.lbl(r, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 160, 1, 0), Text = "", Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right })
+r.Visible = false
+rwRows[i] = { row = r, label = lbl, val = val }
+end
+local function rwRefresh()
+local rows = {}
+for i, rd in ipairs(FHK.REWARD_ROWS) do
+local v = 0
+for k, n in pairs(rewards.earned) do if fixedSets[i][norm(k)] then v = v + n end end
+if v > 0 then rows[#rows + 1] = { rd[1], fmt(v) } end
+end
+for k, n in pairs(rewards.earned) do
+if n > 0 and not fixedAll[norm(k)] then rows[#rows + 1] = { (string.gsub(tostring(k), "(%l)(%u)", "%1 %2")), fmt(n) } end
+end
+for i, slot in ipairs(rwRows) do
+local rd = rows[i]
+slot.row.Visible = rd ~= nil
+if rd then slot.label.Text, slot.val.Text = rd[1], rd[2] end
+end
+vVics.Text = fmt(cfg.session.vics or 0)
+vSpr.Text = fmt(cfg.session.sprouts or 0)
+vSting.Text = fmt(earnedFor(11))
+vTime.Text = FHK.fmtSession(FHK.sessionSecs())
+end
+local wasOn = false
+task.spawn(function()
+while not shuttingDown do
+task.wait(0.5)
+if rw.Visible then
+pcall(rwRefresh)
+if not wasOn then
+wasOn = true
+rwScale.Scale = 0.85
+U.tween(rwScale, { Scale = 1 }, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
+end
+else
+wasOn = false
+end
+end
+end)
+makeDraggable(rw, rw, 360, 320, function() return 1 end, function() setCollapsed(false, true) end, function()
+cfg.sq.x = rw.Position.X.Offset
+cfg.sq.y = rw.Position.Y.Offset
+saveCfg()
+end)
+end
 section("OVERVIEW")
 local pMain = addTab("Main", "Main", "Overview, session stats and rewards")
 section("FARMING")
