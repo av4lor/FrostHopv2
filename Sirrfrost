@@ -3636,6 +3636,12 @@ task.wait(1)
 end
 end)
 local saw = { vic = false, windy = false, spr = false, mondo = false, boss = false }
+local function countOnce(kind)
+if not FHK.countedFor or FHK.countedFor.job ~= game.JobId then FHK.countedFor = { job = game.JobId } end
+if FHK.countedFor[kind] then return false end
+FHK.countedFor[kind] = true
+return true
+end
 local was = { vic = false, windy = false, spr = false, mondo = false, boss = false }
 local goneAt = {}
 local stingBase, vicStingAt = nil, nil
@@ -3657,26 +3663,32 @@ end
 if r.windyAny and r.windyAny.lvl then lastWindyLvl = r.windyAny.lvl end
 if r.vic and not saw.vic then
 saw.vic = true
+if countOnce("vic") then
 cfg.session.vics = cfg.session.vics + 1
 cfg.stats.vics = cfg.stats.vics + 1
 if r.vic.gifted then cfg.session.gifted = cfg.session.gifted + 1 end
 saveCfg()
-FHK.sendHook((r.vic.gifted and "Gifted " or "") .. "Vicious Bee found",
-"Level " .. tostring(r.vic.lvl) .. " at " .. tostring(r.vic.field), 0xE04848)
+end
+if countOnce("vicHook") then FHK.sendHook((r.vic.gifted and "Gifted " or "") .. "Vicious Bee found",
+"Level " .. tostring(r.vic.lvl) .. " at " .. tostring(r.vic.field), 0xE04848) end
 end
 if r.windy and not saw.windy then
 saw.windy = true
+if countOnce("windy") then
 cfg.session.windy = cfg.session.windy + 1
 cfg.stats.windy = cfg.stats.windy + 1
 saveCfg()
-FHK.sendHook("Windy Bee found", "Level " .. tostring(r.windy.lvl) .. " at " .. tostring(r.windy.field), 0x5CA8FF)
+end
+if countOnce("windyHook") then FHK.sendHook("Windy Bee found", "Level " .. tostring(r.windy.lvl) .. " at " .. tostring(r.windy.field), 0x5CA8FF) end
 end
 if r.spr and not saw.spr then
 saw.spr = true
+if countOnce("spr") then
 cfg.session.sprouts = cfg.session.sprouts + 1
 cfg.stats.sprouts = cfg.stats.sprouts + 1
 saveCfg()
-FHK.sendHook("Sprout found", "A sprout is active in this server", 0x50C878)
+end
+if countOnce("sprHook") then FHK.sendHook("Sprout found", "A sprout is active in this server", 0x50C878) end
 end
 if cfg.roleAlt and RLY.ready() then
 local tgt, tdet
