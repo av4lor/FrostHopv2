@@ -8875,9 +8875,10 @@ cfg.sq.x = square.Position.X.Offset
 cfg.sq.y = square.Position.Y.Offset
 saveCfg()
 end)
-makeDraggable(rw, rw, 360, 430, function() return 1 end, function() setCollapsed(false, true) end, function()
-cfg.sq.x = rw.Position.X.Offset
-cfg.sq.y = rw.Position.Y.Offset
+local rwDrag = FHK.rwFrame
+makeDraggable(rwDrag, rwDrag, 360, 430, function() return 1 end, function() setCollapsed(false, true) end, function()
+cfg.sq.x = rwDrag.Position.X.Offset
+cfg.sq.y = rwDrag.Position.Y.Offset
 saveCfg()
 end)
 btnClose.MouseButton1Click:Connect(function()
