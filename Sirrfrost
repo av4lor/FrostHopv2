@@ -3163,6 +3163,10 @@ tick = tick + 1
 task.wait(3)
 end
 end)
+FHK.leaseNow = function()
+FHK.leaseFailUntil = 0
+return FHK.leaseServer()
+end
 local function hop(skipPre)
 if hopping then return end
 print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
@@ -3205,7 +3209,25 @@ end
 if not s then
 setStatus("Finding a server...")
 s = pickServer()
-if not s and hopping and not FHK.httpRequest then s = { random = true, playing = "any" } end
+if not s and hopping then
+local deadline = os.clock() + 2
+local found = false
+repeat
+local id = FHK.leaseNow()
+if id then s = { id = id, p = 0, m = 0 } break end
+local r = FHK.scanNow and FHK.scanNow() or {}
+if r.vic or r.windy or r.spr or r.mondo or r.boss then found = true break end
+task.wait(0.5)
+until os.clock() >= deadline or not hopping
+if found and hopping then
+hopping = false
+FHK.hopShow = false
+setStatus("Target spawned during the hop check, staying")
+FHK.restartRun()
+return
+end
+if not s and hopping then s = { random = true, playing = "any" } end
+end
 end
 if true and hopping then
 local f = RLY.takeJob()
@@ -3405,6 +3427,7 @@ if cfg.hopMondo and BOSS.window() then r.mondo = BOSS.find() end
 if cfg.hopBosses then r.boss = BOSS.findBoss() end
 return r
 end
+FHK.scanNow = function() return scan() end
 local function startRun()
 runId = runId + 1
 local my = runId
@@ -3491,6 +3514,10 @@ local sprRewardAt = nil
 while alive() do
 r = scan()
 local now = os.clock()
+if now - (FHK.nextRefreshAt or 0) >= 30 and (r.vic or r.windy or r.spr or r.mondo or r.boss) then
+FHK.nextRefreshAt = now
+task.spawn(prefetch)
+end
 if RLY.F then
 if r.vic then RLY.F.foundVic = true end
 if r.spr or r.boss or r.mondo or r.windy then RLY.F.foundTix = true end
@@ -3603,7 +3630,7 @@ elseif cfg.dontHop then
 setStatus("Targets gone (hop disabled)")
 else
 if saw.vic and stingBase ~= nil and not (saw.windy or saw.spr or saw.mondo or saw.boss) then
-if not vicStingAt and FHK.stingerCount() > stingBase then vicStingAt = os.clock() end
+if not vicStingAt and goneAt.vic and now - goneAt.vic >= 3 and FHK.stingerCount() > stingBase then vicStingAt = os.clock() end
 if vicStingAt and F.lootBusyNow and F.lootBusyNow() then
 setStatus("Collecting loot before hop")
 elseif vicStingAt then
@@ -3657,6 +3684,7 @@ task.wait(0.25)
 end
 end)
 end
+FHK.restartRun = function() if cfg.enabled then startRun() end end
 local function resetSession()
 cfg.session = { start = os.time(), pausedTotal = 0, pauseAt = cfg.enabled and 0 or os.time(), alive = os.time(), vics = 0, gifted = 0, sprouts = 0, windy = 0, mondo = 0, bosses = 0, hops = 0, windyKills = 0, kills = 0, tokens = 0, planters = 0 }
 rewards.earned = {}
