@@ -2389,6 +2389,8 @@ end
 function RLY.base()
 return FHK.BUBBLE_RELAY
 end
+-- Every account uses BubbleHop's room topic (nh_<room>), so main and alts can never end up on different topics.
+RLY.useBubbleTopic = true
 function RLY.mainOk() return true end
 function RLY.ready()
 if RLY.room() == nil or RLY.base() == nil then return false end
@@ -2903,7 +2905,8 @@ local base, room = RLY.base(), RLY.bubbleKey()
 if not base then RLY.net.ok = false RLY.net.text = "No relay URL" return "idle" end
 if not room then RLY.net.ok = false RLY.net.text = "Paste your room key" return "idle" end
 if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "Set main username" return "idle" end
-local topic = (RLY.useBubbleTopic and FHK.BUBBLE_TOPIC) and FHK.BUBBLE_TOPIC(room) or FHK.FH_TOPIC(room)
+local topic = FHK.BUBBLE_TOPIC and FHK.BUBBLE_TOPIC(room)
+if not topic then RLY.net.text = "Starting up" return "idle" end
 local clk = os.clock()
 local hbEvery, capNow = RLY.tune()
 
