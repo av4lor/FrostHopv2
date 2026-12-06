@@ -410,6 +410,8 @@ local t0, errSince = os.clock(), nil
 local earlyTried = {}
 local function earlyFollow()
 if not (cfg.roleMain and FHK.canFile and listfiles) then return end
+-- already in the server we were sent to: stay and farm it, do not get pulled to another find while loading
+if cfg.followJob ~= "" and cfg.followJob == game.JobId and os.time() - (tonumber(cfg.followAt) or 0) < 300 then return end
 local okL, files = pcall(listfiles, FHK.FOLDER)
 if not okL or type(files) ~= "table" then return end
 local joined = {}
@@ -3356,6 +3358,11 @@ end
 if not s and hopping then s = { random = true, playing = "any" } end
 end
 end
+if hopping and not (s and s.fromAlt) then
+-- last look at BubbleHop and alt finds before a normal or random hop
+pcall(FHK.bubblePoll)
+RLY.refreshFinds()
+end
 if true and hopping then
 local f = RLY.takeJob()
 if RLY.better(f, s) then s = f end
@@ -3452,10 +3459,10 @@ local t2 = os.clock()
 while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
 end
 if hopping and tpFailed and s.backend and s.id then
--- a backend find failed: try up to 10 different backend finds back to back before the wait below
+-- a backend find failed: 5 tries in total (this one plus up to 4 different finds) before the wait below
 FHK.backendBad = FHK.backendBad or {}
 local tries = 0
-while hopping and tpFailed and s.backend and s.id and tries < 10 do
+while hopping and tpFailed and s.backend and s.id and tries < 4 do
 FHK.backendBad[s.id] = os.time()
 RLY.refreshFinds()
 local f = RLY.takeJob()
@@ -3467,7 +3474,9 @@ cfg.followJob, cfg.followAt = s.id, os.time()
 if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
 if FHK.postTake then FHK.postTake(s.id) end
 saveCfg()
-setStatus("Backend find failed, trying another " .. tries .. "/10")
+setStatus("Backend find failed, trying another " .. (tries + 1) .. "/5")
+pcall(TeleportService.TeleportCancel, TeleportService)
+task.wait(0.15)
 tpFailed = false
 tpBusy = false
 if not tpTo(s) then tpFailed = true end
@@ -3477,8 +3486,15 @@ local t2 = os.clock()
 while hopping and tpBusy and not tpFailed and os.clock() - t2 < 60 do task.wait(0.25) end
 end
 end
-if hopping and tpFailed and s.fromAlt and s.ts and os.time() - s.ts < (s.backend and 180 or RLY.FIND_TTL) then
--- every try failed: queue the last find again and wait 5 s (was 15 s) before trying again
+if hopping and tpFailed and s.backend then
+-- every try failed: wait up to 5 s (was 15 s), checking for new backend finds twice a second
+local t3 = os.clock()
+while hopping and os.clock() - t3 < 5 do
+RLY.refreshFinds()
+if RLY.takeJob() then break end
+task.wait(0.5)
+end
+elseif hopping and tpFailed and s.fromAlt and s.ts and os.time() - s.ts < RLY.FIND_TTL then
 nextServer, nextServerAt = s, os.clock()
 task.wait(5)
 elseif hopping and s.fromAlt and s.ts and os.time() - s.ts < (s.backend and 180 or RLY.FIND_TTL) then
