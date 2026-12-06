@@ -2495,6 +2495,8 @@ elseif FHK.isSeen(f.job) and (FHK.seenAt(f.job) or 0) >= (f.ts or 0) then
 -- no-rejoin window: only rejoin if an alt found something there after we last left it
 elseif RLY.bossHere() and f.kind ~= "sprout" and f.kind ~= "vic" then
 -- boss server: ignore this find
+elseif FHK.taken and FHK.taken[f.job] and now - FHK.taken[f.job] < 300 then
+-- another account already took this server
 else
 cands[#cands + 1] = f
 end
@@ -2503,11 +2505,12 @@ table.sort(cands, function(a, b)
 if rankOf(a) ~= rankOf(b) then return rankOf(a) > rankOf(b) end
 return (a.ts or 0) < (b.ts or 0)
 end)
--- An alt never takes the find a main would take: it skips the best one and any server a main is in or heading to.
+-- With a main online an alt waits 7 seconds before taking a find, so the main gets first pick. The main announces
+-- the server it takes (a "take" message), and the alt then skips it; if the main is busy and does not take it, the alt does.
 if cfg.roleAlt and RLY.mainOnline() then
 local keep = {}
-for i, f in ipairs(cands) do
-if i > 1 and not RLY.mainClaims(f.job) then keep[#keep + 1] = f end
+for _, f in ipairs(cands) do
+if not RLY.mainClaims(f.job) and now - (f.ts or now) >= 7 then keep[#keep + 1] = f end
 end
 cands = keep
 end
@@ -2763,6 +2766,11 @@ if ev.event ~= "message" or type(ev.message) ~= "string" then return end
 local t = tonumber(ev.time) or 0
 seeTime(t)
 local ok, m = pcall(function() return HttpService:JSONDecode(ev.message) end)
+-- The relay keeps only BubbleHop's own fields on the room topic, so a FrostHop "here" arrives without v, n and r.
+-- BubbleHop itself sends role "Main" or "Solo"; FrostHop sends lowercase "main" or "alt", which tells them apart.
+if ok and type(m) == "table" and m.t == "here" and m.v ~= 1 and type(m.name) == "string" and (m.role == "main" or m.role == "alt") then
+m = { v = 1, n = m.name, r = m.role, j = type(m.job) == "string" and m.job or "", s = "", a = "", h = 0 }
+end
 if not (ok and type(m) == "table" and m.v == 1 and type(m.n) == "string" and RLY.nameOk(m.n)) then return end
 local low = string.lower(m.n)
 if low == string.lower(lp.Name) or (m.r ~= "main" and m.r ~= "alt") then return end
@@ -2878,6 +2886,15 @@ if r == "ok" then
 RST.hb, RST.n = os.time(), RST.n + 1
 saveR()
 if f then RLY.sentFind = f.id end
+end
+-- On the room topic a find is also sent as BubbleHop's own find message (the main reads those), because the
+-- relay drops FrostHop's extra fields.
+if r == "ok" and f and RLY.useBubbleTopic and (RLY.nativeId ~= f.id or os.time() - (RLY.nativeAt or 0) > 120) then
+local code = ({ sprout = "spr", vic = "vic", windy = "wnd", boss = "mon" })[f.kind]
+if code and type(f.job) == "string" then
+local okN, js = pcall(function() return HttpService:JSONEncode({ t = code, job = f.job, name = lp.Name, field = string.sub(tostring(f.detail or "?"), 1, 80), nonce = HttpService:GenerateGUID(false) }) end)
+if okN then httpPublish(base, topic, js) RLY.nativeId, RLY.nativeAt = f.id, os.time() end
+end
 end
 return r
 end
@@ -3147,6 +3164,7 @@ end
 return ("nh_%08x%08x"):format(first, second)
 end
 FHK.bubblePeers, FHK.bubbleIds, FHK.bubbleCursor = {}, {}, "5m"
+FHK.taken = {}
 FHK.bubbleReq = function(method, path, body)
 if not FHK.httpRequest then return nil end
 local ok, res = pcall(FHK.httpRequest, {
@@ -3155,6 +3173,15 @@ Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE
 Body = body,
 })
 return ok and type(res) == "table" and res or nil
+end
+-- BubbleHop's own "take" message: tells the room this account is going to that server.
+FHK.postTake = function(job)
+local room = RLY.bubbleKey()
+if not (room and type(job) == "string" and #job == 36 and FHK.httpRequest) then return end
+task.spawn(function()
+local okJ, js = pcall(function() return HttpService:JSONEncode({ t = "take", job = job, name = lp.Name, nonce = HttpService:GenerateGUID(false) }) end)
+if okJ then pcall(FHK.bubbleReq, "POST", "/" .. FHK.BUBBLE_TOPIC(room), js) end
+end)
 end
 FHK.bubbleRoom = function()
 local room = RLY.bubbleKey()
@@ -3177,13 +3204,18 @@ if ok and type(env) == "table" and type(env.id) == "string" and #env.id > 0 and 
 FHK.bubbleIds[env.id] = os.time()
 FHK.bubbleCursor = env.id
 local okM, m = pcall(HttpService.JSONDecode, HttpService, tostring(env.message))
+if okM and type(m) == "table" and m.t == "take" and type(m.job) == "string" and #m.job == 36 and m.name ~= lp.Name then
+FHK.taken[m.job] = os.time()
+for id, f in pairs(RLY.finds) do if type(f) == "table" and f.job == m.job then RLY.finds[id] = nil end end
+for id, f in pairs(RLY.pending) do if f.job == m.job then RLY.pending[id] = nil end end
+end
 if okM and type(m) == "table" and (m.t == "spr" or m.t == "vic" or m.t == "wnd" or m.t == "mon") and type(m.job) == "string" and #m.job == 36 and type(env.time) == "number" and true then
 -- BubbleHop finds are read only: FrostHop joins them, and BubbleHop never sees FrostHop traffic
 if RLY.seedClock then RLY.seedClock(env.time) end
 local sn = (RLY.srvNow and RLY.srvNow()) or os.time()
 local age = sn - env.time
 local fid = "bh-" .. env.id
-if age >= -60 and age <= RLY.FIND_TTL and not RLY.finds[fid] then
+if age >= -60 and age <= RLY.FIND_TTL and not RLY.finds[fid] and not (FHK.taken[m.job] and os.time() - FHK.taken[m.job] < 300) then
 RLY.finds[fid] = { id = fid, kind = ({ spr = "sprout", vic = "vic", wnd = "windy", mon = "boss" })[m.t], job = m.job,
 place = game.PlaceId, from = type(m.name) == "string" and m.name or "Other account", to = "", t = sn - math.max(0, age), backend = true }
 end
@@ -3292,6 +3324,7 @@ if s.fromAlt then
 setStatus("Joining find - " .. tostring(RLY.KIND[s.kind] or "find"))
 cfg.followJob, cfg.followAt = s.id, os.time()
 if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
+if FHK.postTake then FHK.postTake(s.id) end
 saveCfg()
 else
 setStatus("Hopping (" .. tostring(s.playing) .. " players" .. (s.ping and (", " .. math.floor(s.ping) .. "ms") or "") .. ")")
@@ -3313,6 +3346,7 @@ s = f
 FHK.markSeen(s.id)
 cfg.followJob, cfg.followAt = s.id, os.time()
 if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = s.id, os.time(), true end
+if FHK.postTake then FHK.postTake(s.id) end
 saveCfg()
 setStatus("Joining find - " .. tostring(RLY.KIND[s.kind] or "find"))
 tpFailed = false
