@@ -3167,8 +3167,17 @@ FHK.leaseNow = function()
 FHK.leaseFailUntil = 0
 return FHK.leaseServer()
 end
-local function hop(skipPre)
+local function hop(skipPre, allowNow)
 if hopping then return end
+if not allowNow and not cfg.roleAlt and FHK.scanNow then
+local r = FHK.scanNow() or {}
+local busy = r.vic or r.windy or r.spr or r.mondo or r.boss or (RLY.F and RLY.F.lootBusyNow and RLY.F.lootBusyNow())
+if busy then
+setStatus("Hop blocked, target or loot still active")
+FHK.restartRun()
+return
+end
+end
 print("[FrostHop] hop called, status: " .. tostring(statusText) .. "\n" .. debug.traceback())
 hopping = true
 FHK.hopShow = true
@@ -3181,6 +3190,7 @@ if not ok and sv.id then FHK.failedJob = sv.id end
 return ok, err
 end
 FHK.markSeen(game.JobId)
+cfg.lastHopWhy = string.sub(tostring(statusText or ""), 1, 120)
 cfg.session.hops = cfg.session.hops + 1
 cfg.stats.hops = cfg.stats.hops + 1
 saveCfg()
@@ -3621,7 +3631,7 @@ if r.boss then parts[#parts + 1] = r.boss.name .. (r.boss.alive and " (alive)" o
 setStatus("Staying: " .. table.concat(parts, " + "))
 if now - stayStart > cfg.maxStay then
 setStatus("Max stay reached, hopping")
-hop()
+hop(false, true)
 return
 end
 elseif cfg.dontHop then
@@ -9264,7 +9274,7 @@ startBtn.MouseButton1Click:Connect(function() setEnabled(not cfg.enabled) end)
 hopBtn.MouseButton1Click:Connect(function()
 if cfg.enabled then
 setStatus("Manual hop")
-hop()
+hop(false, true)
 end
 end)
 controls[#controls + 1] = { dot = dot, dotGlow = dotGlow, head = head, start = startBtn, startStroke = startStroke, hop = hopBtn }
@@ -9387,6 +9397,7 @@ end
 local cMain = card(pMain)
 addToggle(cMain, "Convert honey at hive when bag is full", "convertHoney")
 addToggle(cMain, "Don't hop", "dontHop")
+addNote(cMain, "Last hop reason: " .. tostring(cfg.lastHopWhy or "none"), 40)
 -- BubbleHop room is always the transport now (no beta toggle)
 addButton(cMain, "Copy settings", function(b)
 local ok, t = pcall(FHK.exportConfig)
