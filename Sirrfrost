@@ -9529,21 +9529,45 @@ FHK.syncRewardsLook = function()
 rw.BackgroundColor3 = main.BackgroundColor3
 rw.BackgroundTransparency = main.BackgroundTransparency
 for _, c in ipairs(rw:GetChildren()) do if c.Name == "ThemeClone" then c:Destroy() end end
+for _, c in ipairs(gui:GetChildren()) do if c.Name == "RewardsDotBg" then c:Destroy() end end
+-- The dot background goes behind the pill as its own sibling, not inside it: inside the pill its layout
+-- pushed every row out of the visible area, which is why the Dothop pill looked blank.
+local function placeBg(bg)
+bg.Position = rw.Position
+bg.Size = rw.Size
+bg.Visible = rw.Visible
+end
 for _, c in ipairs(main:GetChildren()) do
 if c.Name == "DotBg" then
 local cl = c:Clone()
-cl.Name = "ThemeClone"
-cl.Parent = rw
--- the copied dot background was drawn over the text; push it behind everything in the panel
-cl.ZIndex = 0
-for _, d in ipairs(cl:GetDescendants()) do if d:IsA("GuiObject") then d.ZIndex = 0 end end
+cl.Name = "RewardsDotBg"
+cl.Parent = gui
+cl.ZIndex = 1
 for _, d in ipairs(cl:GetDescendants()) do
+if d:IsA("GuiObject") then d.ZIndex = 1 end
 if d.Name == "DotHolder" and FHK.dotDrift then pcall(FHK.dotDrift, d) end
+end
+placeBg(cl)
+if not FHK.rwBgLinked then
+FHK.rwBgLinked = true
+for _, prop in ipairs({ "Position", "Size", "Visible" }) do
+rw:GetPropertyChangedSignal(prop):Connect(function()
+local bg = gui:FindFirstChild("RewardsDotBg")
+if bg then placeBg(bg) end
+end)
+end
 end
 elseif c:IsA("UIGradient") then
 local cl = c:Clone()
 cl.Name = "ThemeClone"
 cl.Parent = rw
+-- the main window's gradients drift; a copy is frozen unless it is driven the same way
+if c.Name == "FHBgAnim" then
+cl.Offset = Vector2.new(-0.6, 0)
+TweenService:Create(cl, TweenInfo.new(9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0) }):Play()
+elseif FHK.driftGrad then
+pcall(FHK.driftGrad, cl, Vector2.new(-0.5, 0), Vector2.new(0.5, 0), 7)
+end
 end
 end
 for _, card in ipairs(FHK.rwPanelCards) do card.BackgroundTransparency = FHK.cardAlpha or 0 end
