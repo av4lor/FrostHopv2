@@ -307,6 +307,8 @@ cfg.lootTweenSpeed = tonumber(cfg.lootTweenSpeed) or 200
 cfg.walkRadius = tonumber(cfg.walkRadius) or 35
 cfg.walkSpeed = math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
 cfg.tokenGap = 0.022
+-- farming, token collecting and hive claiming are always on and have no switches in the UI
+cfg.farmOn, cfg.farmTokens, cfg.autoClaimHive = true, true, true
 if not cfg.allOnV1 then
 for k in pairs(cfg) do
 if string.find(k, "^rare%u") then cfg[k] = true end
@@ -9764,10 +9766,6 @@ task.delay(2, function() b.Text = "Paste settings" end)
 end)
 addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
 local cFarm = card(pMain, "Farming")
-addToggle(cFarm, "Auto farm (walk / tween)", "farmOn")
-addToggle(cFarm, "Collect my tokens", "farmTokens")
-addToggle(cFarm, "Auto claim hive", "autoClaimHive")
-addStat(cFarm, "Hive", function() local F = RLY.F return (F and F.hiveNote) or "-" end)
 addStat(cFarm, "Activity", function()
 local F = RLY.F
 if not F then return "-" end
