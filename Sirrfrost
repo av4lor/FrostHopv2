@@ -2209,25 +2209,37 @@ local seenSecs = (tonumber(cfg.seenMins) or 30) * 60
 local now = os.time()
 local leased = FHK.leaseServer()
 if leased then return { id = leased, p = 0, m = 0, playing = 0, lease = true } end
-local cursor, pool = nil, {}
+local pool = {}
+local function take(rows)
+for _, s in ipairs(rows) do
+local id, pl, mx = s.id, s.playing or s.p, s.maxPlayers or s.m
+if type(id) == "string" and type(pl) == "number" and type(mx) == "number" and id ~= game.JobId and pl < math.min(lim, mx) then
+local seenAt = FHK.seenAt(id)
+if not seenAt or now - seenAt >= seenSecs then
+pool[#pool + 1] = { id = id, playing = pl, maxPlayers = mx }
+end
+end
+end
+end
+-- The relay lease gave nothing (busy or down): use the shared server list first. It is cached for 90 s across
+-- every account on this PC, backs off when Roblox rate limits, and can use the mirror. This avoids an own request
+-- per hop, and avoids falling back to a random server when Roblox answers 429.
+local okS, shared = pcall(fetchShared)
+if okS and type(shared) == "table" then take(shared) end
+if #pool == 0 then
+local cursor
 for _ = 1, 3 do
 local rows, limited, nextCursor = fetchRobloxPage(cursor, preferLow and "Asc" or "Desc")
 if limited or not rows then break end
-for _, s in ipairs(rows) do
-if type(s.id) == "string" and type(s.playing) == "number" and type(s.maxPlayers) == "number"
-and s.id ~= game.JobId and s.playing < math.min(lim, s.maxPlayers) then
-local seenAt = FHK.seenAt(s.id)
-if not seenAt or now - seenAt >= seenSecs then
-pool[#pool + 1] = s
-end
-end
-end
+take(rows)
 cursor = nextCursor
 if #pool > 0 or not cursor then break end
 end
+end
 if #pool == 0 then return nil end
 if preferLow then table.sort(pool, function(a, b) return a.playing < b.playing end) end
-local s = pool[math.random(1, math.min(#pool, 8))]
+-- pick from a wider group than 8 so accounts and other users of the same list spread out over more servers
+local s = pool[math.random(1, math.min(#pool, 16))]
 return { id = s.id, playing = s.playing, p = s.playing, m = s.maxPlayers }
 end
 local nextServer, nextServerAt
