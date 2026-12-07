@@ -2203,10 +2203,13 @@ local searcher = not cfg.roleMain
 local roomKey = nil
 pcall(function() roomKey = FHK.getRoom and FHK.getRoom() end)
 if type(roomKey) ~= "string" or roomKey == "" then roomKey = nil end
--- BubbleHop gives the whole lease 1 s; FrostHop allows 2 s because the executor's requests are slower. A slow backend never holds a hop longer
-local deadline = os.clock() + 2
+local function leaseLog(why)
+if os.clock() - (FHK.leaseLogAt or -1e9) >= 20 then
+FHK.leaseLogAt = os.clock()
+print("[FrostHop] backend lease failed: " .. tostring(why))
+end
+end
 local function ask(list)
-if deadline - os.clock() <= 0 then return nil end
 local done, okR, res = false, false, nil
 task.spawn(function()
 okR, res = pcall(FHK.httpRequest, {
@@ -2226,14 +2229,16 @@ list = list,
 done = true
 end)
 local t0 = os.clock()
-while not done and os.clock() - t0 < math.max(0.05, deadline - t0) do task.wait(0.05) end
+while not done and os.clock() - t0 < 6 do task.wait(0.05) end
 if not done then
+leaseLog("no answer in 6s")
 FHK.leaseFailUntil = os.time() + 15
 return nil
 end
 if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
 local code = okR and type(res) == "table" and res.StatusCode or nil
 local transient = (not code) or code == 429 or code >= 500
+leaseLog(code and ("HTTP " .. code) or "request error")
 FHK.leaseFailUntil = os.time() + (transient and 15 or 300)
 return nil
 end
@@ -3293,7 +3298,13 @@ for job, t in pairs(FHK.taken) do if nowP - t > 900 then FHK.taken[job] = nil en
 end
 FHK.bubblePollOnce = function(room)
 local res = FHK.bubbleReq("GET", "/" .. FHK.BUBBLE_TOPIC(room) .. "/json?poll=1&since=" .. HttpService:UrlEncode(FHK.bubbleCursor), nil)
-if not res or res.StatusCode ~= 200 or type(res.Body) ~= "string" then return end
+if not res or res.StatusCode ~= 200 or type(res.Body) ~= "string" then
+if os.clock() - (FHK.pollLogAt or -1e9) >= 20 then
+FHK.pollLogAt = os.clock()
+print("[FrostHop] BubbleHop find poll failed: " .. tostring(res and res.StatusCode or "no answer"))
+end
+return
+end
 local lines = 0
 for line in res.Body:gmatch("[^\r\n]+") do
 lines = lines + 1
