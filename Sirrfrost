@@ -543,7 +543,7 @@ FHK.saveSeen = function()
 if not FHK.canFile then return end
 local now = os.time()
 for id, t in pairs(seen) do
-if now - t > 7200 then seen[id] = nil end
+if now - t > math.max(3600, (tonumber(cfg.seenMins) or 30) * 60) then seen[id] = nil end
 end
 pcall(writefile, FHK.SEEN_FILE, HttpService:JSONEncode(seen))
 end
@@ -2134,8 +2134,9 @@ end
 end
 return { servers = rows, next = type(data.nextPageCursor) == "string" and data.nextPageCursor or nil }
 end
-function FHK.leaseServer()
+function FHK.leaseServer(deadline)
 if os.time() < FHK.leaseFailUntil or not FHK.httpRequest then return nil end
+deadline = deadline or (os.clock() + 6)
 local failed = FHK.failedJob
 FHK.failedJob = nil
 -- same rule as BubbleHop: everything except a Main counts as a searcher (a solo account is one too)
@@ -2144,6 +2145,8 @@ local roomKey = nil
 pcall(function() roomKey = FHK.getRoom and FHK.getRoom() end)
 if type(roomKey) ~= "string" or roomKey == "" then roomKey = nil end
 local function ask(list)
+local remaining = deadline - os.clock()
+if remaining <= 0 then return nil end
 local done, okR, res = false, false, nil
 task.spawn(function()
 okR, res = pcall(FHK.httpRequest, {
@@ -2163,7 +2166,7 @@ list = list,
 done = true
 end)
 local t0 = os.clock()
-while not done and os.clock() - t0 < 6 do task.wait(0.05) end
+while not done and os.clock() - t0 < remaining do task.wait(0.05) end
 if not done then
 FHK.leaseFailUntil = os.time() + 15
 return nil
@@ -2179,7 +2182,7 @@ if not okJ or type(body) ~= "table" then return nil end
 return body
 end
 local answer = ask(nil)
-if answer and answer.fetch ~= nil then
+if answer and answer.fetch ~= nil and deadline - os.clock() > 0 then
 answer = ask(leasePage(answer.fetch ~= "" and answer.fetch or nil) or { servers = {} })
 end
 local job = answer and answer.job
@@ -2203,43 +2206,41 @@ if not ok or type(data) ~= "table" or type(data.data) ~= "table" then return nil
 return data.data, false, type(data.nextPageCursor) == "string" and data.nextPageCursor or nil
 end
 local function pickServer()
+local started = os.clock()
+local deadline = started + 3
 local lim = tonumber(cfg.maxPlayers) or 6
 local preferLow = cfg.preferLow ~= false
 local seenSecs = (tonumber(cfg.seenMins) or 30) * 60
 local now = os.time()
-local leased = FHK.leaseServer()
-if leased then return { id = leased, p = 0, m = 0, playing = 0, lease = true } end
-local pool = {}
-local function take(rows)
-for _, s in ipairs(rows) do
-local id, pl, mx = s.id, s.playing or s.p, s.maxPlayers or s.m
-if type(id) == "string" and type(pl) == "number" and type(mx) == "number" and id ~= game.JobId and pl < math.min(lim, mx) then
-local seenAt = FHK.seenAt(id)
-if not seenAt or now - seenAt >= seenSecs then
-pool[#pool + 1] = { id = id, playing = pl, maxPlayers = mx }
+-- a server another room member was seen in within 90 s is skipped (BubbleHop's occupied check)
+local function occupied(job)
+for name, peer in pairs(FHK.bubblePeers or {}) do
+if name ~= lp.Name and peer.job == job and now - (peer.last or 0) < 90 then return true end
 end
+return false
 end
-end
-end
--- The relay lease gave nothing (busy or down): use the shared server list first. It is cached for 90 s across
--- every account on this PC, backs off when Roblox rate limits, and can use the mirror. This avoids an own request
--- per hop, and avoids falling back to a random server when Roblox answers 429.
-local okS, shared = pcall(fetchShared)
-if okS and type(shared) == "table" then take(shared) end
-if #pool == 0 then
-local cursor
+local leased = FHK.leaseServer(started + 1)
+if leased and not occupied(leased) then return { id = leased, p = 0, m = 0, playing = 0, lease = true } end
+local cursor, pool = nil, {}
 for _ = 1, 3 do
+if deadline - os.clock() <= 0 then return nil end
 local rows, limited, nextCursor = fetchRobloxPage(cursor, preferLow and "Asc" or "Desc")
 if limited or not rows then break end
-take(rows)
+for _, s in ipairs(rows) do
+if type(s.id) == "string" and type(s.playing) == "number" and type(s.maxPlayers) == "number"
+and s.id ~= game.JobId and s.playing < math.min(lim, s.maxPlayers) then
+local seenAt = FHK.seenAt(s.id)
+if (not seenAt or now - seenAt >= seenSecs) and not occupied(s.id) then
+pool[#pool + 1] = s
+end
+end
+end
 cursor = nextCursor
 if #pool > 0 or not cursor then break end
 end
-end
 if #pool == 0 then return nil end
 if preferLow then table.sort(pool, function(a, b) return a.playing < b.playing end) end
--- pick from a wider group than 8 so accounts and other users of the same list spread out over more servers
-local s = pool[math.random(1, math.min(#pool, 16))]
+local s = pool[math.random(1, math.min(#pool, 8))]
 return { id = s.id, playing = s.playing, p = s.playing, m = s.maxPlayers }
 end
 local nextServer, nextServerAt
@@ -10465,6 +10466,7 @@ end)
 return ok and type(v) == "string" and v or ""
 end
 local cDash = card(pSet, "Dashboard")
+addStat(cDash, "Searchers", function() return FHK.searchers and tostring(FHK.searchers.count) or "-" end)
 addNote(cDash, "Made automatically on first run, same as BubbleHop. Open the dashboard link, or paste this code into BubbleHop's dashboard.", 44)
 addNote(cDash, "Code: " .. (FHK.dashCode() or "not set yet"), 24)
 addButton(cDash, "Copy dashboard code", function()
@@ -12893,6 +12895,21 @@ saveCfg()
 elseif a == "set" and k == "maxplayers" and tonumber(v) then
 cfg.maxPlayers = math.clamp(tonumber(v), 2, 6)
 saveCfg()
+elseif a == "set" and k == "preferlow" and type(v) == "boolean" then
+cfg.preferLow = v
+saveCfg()
+elseif a == "set" and k == "donthop" and type(v) == "boolean" then
+cfg.roleMain = v
+if v then cfg.roleAlt = false end
+saveCfg()
+elseif a == "set" and k == "popups" and type(v) == "boolean" then
+cfg.popups = v
+saveCfg()
+elseif a == "set" and (k == "hopvic" or k == "hopsprouts" or k == "hopwindy") and type(v) == "boolean" then
+cfg[k == "hopvic" and "hopVic" or (k == "hopsprouts" and "hopSprouts" or "hopWindy")] = v
+saveCfg()
+elseif a == "config" and type(v) == "table" then
+for key, val in pairs(v) do pcall(FHK.dashCmd, { a = "set", k = key, v = val }) end
 end
 end
 FHK.dashReport = function()
@@ -12960,6 +12977,8 @@ FHK.dashPosted = os.time()
 if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then return end
 local okJ, body = pcall(HttpService.JSONDecode, HttpService, tostring(res.Body))
 if not okJ or type(body) ~= "table" then return end
+local roomNow = RLY.bubbleKey() or ""
+FHK.searchers = (type(body.searchers) == "number" and roomNow ~= "") and { count = body.searchers, at = os.time(), room = roomNow } or nil
 if type(body.evack) == "table" then
 local gone = {}
 for _, id in ipairs(body.evack) do gone[tostring(id)] = true end
