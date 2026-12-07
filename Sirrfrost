@@ -678,7 +678,7 @@ local monsters = workspace:FindFirstChild("Monsters")
 if not monsters then return nil end
 local bad
 for _, m in ipairs(monsters:GetChildren()) do
-if string.find(m.Name, "Vicious Bee") and not genv.__FH_dead(m) then
+if string.find(m.Name, "Vicious Bee") and not genv.__FH_dead(m) and not FHK.killedMonster(m) then
 local ok, why, info = FHK.vicCheck(m)
 info.ok, info.why = ok, why
 if ok then return info end
@@ -3916,6 +3916,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}, { __mode = "k" }), lootUntil = 0, lootCenter = nil, lootSkip = false,
 planters = 0, platform = nil, excursion = false, lock = nil, tok = nil, planterNote = "", killed = setmetatable({}, { __mode = "k" }), texCache = setmetatable({}, { __mode = "k" }) }
 RLY.F = F
+FHK.killedMonster = function(m) return F.killed ~= nil and F.killed[m] == true end
 FHK.lagLast = os.clock()
 RunService.Heartbeat:Connect(function()
 local t = os.clock()
@@ -8191,6 +8192,8 @@ local _, hrp = parts()
 if not hrp then return end
 
 if F.hiveBusy then task.wait(0.25) return end
+local vicFirst = findTargetCached()
+if vicFirst and vicFirst.kind == "vic" then combat(vicFirst) return end
 if F.babyGrab(nil, nil, nil) then return end
 if F.precStep() then return end
 if cfg.farmTokens and F.lootCenter and os.clock() < (F.lootUntil or 0) then
