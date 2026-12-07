@@ -300,6 +300,8 @@ if not cfg.speedV2 then cfg.rareTweenSpeed = 400 cfg.speedV2 = true end
 cfg.rareTweenSpeed = math.clamp(tonumber(cfg.rareTweenSpeed) or 400, 30, 400)
 
 cfg.mobDodgeRange = tonumber(cfg.mobDodgeRange) or 15
+-- the rewards tracker pill is removed: always the classic pill, even if an old save says Rewards
+cfg.pillStyle = "Classic"
 cfg.tweenSpeed = tonumber(cfg.tweenSpeed) or 40
 cfg.lootTweenSpeed = tonumber(cfg.lootTweenSpeed) or 200
 cfg.walkRadius = tonumber(cfg.walkRadius) or 35
@@ -8882,8 +8884,7 @@ if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/ui_state.txt", v and "1" or
 saveCfg()
 if not animate then
 main.Visible = not v
-square.Visible = v and cfg.pillStyle ~= "Rewards"
-FHK.rwFrame.Visible = v and cfg.pillStyle == "Rewards"
+square.Visible = v
 return
 end
 if v then
@@ -8940,13 +8941,11 @@ end)
 task.delay(0.3, function()
 if not cfg.collapsed then return end
 sqScale.Scale = 0.85
-square.Visible = cfg.pillStyle ~= "Rewards"
-FHK.rwFrame.Visible = cfg.pillStyle == "Rewards"
+square.Visible = true
 U.tween(sqScale, { Scale = 1 }, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
 end)
 else
 square.Visible = false
-FHK.rwFrame.Visible = false
 local target = targetScale()
 uiScale.Scale = target * 0.92
 veil.BackgroundTransparency = 0
@@ -9647,134 +9646,6 @@ live[#live + 1] = function() local s = d[2]() if v.Text ~= s then v.Text = s end
 end
 end
 local function stingersEarned() return earnedFor(11) end
-do
--- Rewards pill: wider, the rewards list scrolls inside its card, and it fades in with the window.
-local rw = new("Frame", { Name = "RewardsPill", Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(440, 470), BackgroundColor3 = C.bg, BorderSizePixel = 0, Visible = false, ZIndex = 2, Active = true, ClipsDescendants = true }, gui)
-U.round(rw, 22)
-U.stroke(rw, C.acc, 1, 0.55)
-U.pad(rw, 16, 16, 16, 16)
-U.listLayout(rw, 12)
-local rwScale = new("UIScale", { Scale = 1 }, rw)
-FHK.rwFrame = rw
-FHK.rwPanelCards = {}
-U.lbl(rw, { Size = UDim2.new(1, 0, 0, 34), Text = "Rewards tracker", Font = Enum.Font.GothamBold, TextSize = 24, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 1 })
-local grid = new("Frame", { Size = UDim2.new(1, 0, 0, 74), BackgroundTransparency = 1, LayoutOrder = 2 }, rw)
-new("UIGridLayout", { CellSize = UDim2.new(0.25, -6, 1, 0), CellPadding = UDim2.fromOffset(8, 0) }, grid)
-local function statBox(label, order)
-local b = new("Frame", { BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = order }, grid)
-FHK.rwPanelCards[#FHK.rwPanelCards + 1] = b
-U.round(b, 14)
-U.stroke(b, C.line, 1, 0.35)
-local v = U.lbl(b, { Position = UDim2.fromOffset(10, 8), Size = UDim2.new(1, -20, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
-U.lbl(b, { Position = UDim2.fromOffset(10, 38), Size = UDim2.new(1, -20, 0, 16), Text = label, TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
-return v
-end
-local vVics = statBox("vics", 1)
-local vSpr = statBox("sprouts", 2)
-local vSting = statBox("stingers", 3)
-local vTime = statBox("time", 4)
--- the rewards card has a fixed height; its list scrolls inside it
-local rwCard = new("Frame", { Size = UDim2.new(1, 0, 0, 280), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = 3 }, rw)
-FHK.rwPanelCards[#FHK.rwPanelCards + 1] = rwCard
-U.round(rwCard, 14)
-U.stroke(rwCard, C.line, 1, 0.35)
-U.lbl(rwCard, { Position = UDim2.fromOffset(16, 10), Size = UDim2.new(1, -32, 0, 26), Text = "Rewards earned (session)", Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left })
-local scroll = new("ScrollingFrame", { Position = UDim2.fromOffset(12, 42), Size = UDim2.new(1, -24, 1, -50), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, rwCard)
-new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, scroll)
-local rwRows = {}
-for i = 1, 60 do
-local r = new("Frame", { Size = UDim2.new(1, -6, 0, 32), BackgroundTransparency = 1, LayoutOrder = i, Visible = false }, scroll)
-local lbl = U.lbl(r, { Size = UDim2.new(0.62, 0, 1, 0), Text = "", TextSize = 18, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
-local val = U.lbl(r, { Position = UDim2.new(0.62, 0, 0, 0), Size = UDim2.new(0.38, 0, 1, 0), Text = "", Font = Enum.Font.GothamBold, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right })
-rwRows[i] = { row = r, label = lbl, val = val }
-end
-local function rwRefresh()
-local rows = {}
-for i, rd in ipairs(FHK.REWARD_ROWS) do
-local v = 0
-for k, n in pairs(rewards.earned) do if fixedSets[i][norm(k)] then v = v + n end end
-if v > 0 then rows[#rows + 1] = { rd[1], fmt(v) } end
-end
-for k, n in pairs(rewards.earned) do
-if n > 0 and not fixedAll[norm(k)] then rows[#rows + 1] = { (string.gsub(tostring(k), "(%l)(%u)", "%1 %2")), fmt(n) } end
-end
-for i, slot in ipairs(rwRows) do
-local rd = rows[i]
-slot.row.Visible = rd ~= nil
-if rd then slot.label.Text, slot.val.Text = rd[1], rd[2] end
-end
-vVics.Text = fmt(cfg.session.vics or 0)
-vSpr.Text = fmt(cfg.session.sprouts or 0)
-vSting.Text = fmt(earnedFor(11))
-vTime.Text = FHK.fmtSession(FHK.sessionSecs())
-end
--- fades every background, text and outline in the panel from invisible to its own colour
-local function fadeIn(root)
-local info = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-root.BackgroundTransparency = 1
-U.tween(root, { BackgroundTransparency = 0 }, info)
-for _, d in ipairs(root:GetDescendants()) do
-if d:IsA("GuiObject") and d.BackgroundTransparency < 1 then
-local target = d.BackgroundTransparency
-d.BackgroundTransparency = 1
-U.tween(d, { BackgroundTransparency = target }, info)
-end
-if d:IsA("TextLabel") or d:IsA("TextButton") then
-local tt = d.TextTransparency
-d.TextTransparency = 1
-U.tween(d, { TextTransparency = tt }, info)
-end
-if d:IsA("UIStroke") then
-local tr = d.Transparency
-d.Transparency = 1
-U.tween(d, { Transparency = tr }, info)
-end
-end
-end
-FHK.syncRewardsLook = function()
-rw.BackgroundColor3 = main.BackgroundColor3
-rw.BackgroundTransparency = main.BackgroundTransparency
-for _, c in ipairs(rw:GetChildren()) do if c.Name == "ThemeClone" then c:Destroy() end end
-for _, c in ipairs(main:GetChildren()) do
-if c.Name == "DotBg" then
-local cl = c:Clone()
-cl.Name = "ThemeClone"
-cl.Parent = rw
-for _, d in ipairs(cl:GetDescendants()) do
-if d.Name == "DotHolder" and FHK.dotDrift then pcall(FHK.dotDrift, d) end
-end
-elseif c:IsA("UIGradient") then
-local cl = c:Clone()
-cl.Name = "ThemeClone"
-cl.Parent = rw
-end
-end
-for _, card in ipairs(FHK.rwPanelCards) do card.BackgroundTransparency = FHK.cardAlpha or 0 end
-end
-local wasOn = false
-task.spawn(function()
-while not shuttingDown do
-task.wait(0.5)
-if rw.Visible then
-pcall(rwRefresh)
-if not wasOn then
-wasOn = true
-rwScale.Scale = 0.9
-U.tween(rwScale, { Scale = 1 }, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
-pcall(FHK.syncRewardsLook)
-pcall(fadeIn, rw)
-end
-else
-wasOn = false
-end
-end
-end)
-makeDraggable(rw, rw, 440, 470, function() return 1 end, function() setCollapsed(false, true) end, function()
-cfg.sq.x = rw.Position.X.Offset
-cfg.sq.y = rw.Position.Y.Offset
-saveCfg()
-end)
-end
 section("OVERVIEW")
 local pMain = addTab("Main", "Main", "Overview, session stats and rewards")
 section("FARMING")
@@ -11829,7 +11700,6 @@ safeFx(FHK.applyWindowAnim)
 safeFx(FHK.restyleSliders)
 safeFx(FHK.applyTabLook, FHK.UI_NAME)
 safeFx(FHK.applyTextFx, FHK.UI_NAME == "Prismatichop")
-safeFx(FHK.syncRewardsLook)
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
 FHK.ddRegistry = FHK.ddRegistry or {}
@@ -12171,11 +12041,6 @@ end)
 if (cfg.uiStyleIdx or 1) > 1 then FHK.applyStyle(cfg.uiStyleIdx) end
 local cPanel = card(pSet, "Panel")
 do addToggle(cPanel, "Pop-ups for kills", "popups") end
-dropdown(cPanel, function() return "Pill style: " .. tostring(cfg.pillStyle) end, { "Classic", "Rewards" }, function(m)
-cfg.pillStyle = m
-pcall(saveCfg)
-setCollapsed(cfg.collapsed, false)
-end)
 addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
 do
 RLY.F.popup = function(text)
