@@ -3679,8 +3679,14 @@ local stayStart = os.clock()
 task.spawn(function()
 while alive() do
 if os.clock() - stayStart >= 180 then
+-- Give a sprout, target or loot up to 60 more seconds to finish before hopping away from it.
+local waited = 0
+while alive() and waited < 60 and FHK.busyHere() do
+task.wait(1)
+waited = waited + 1
+end
 setStatus("3 minutes in this server, hopping")
-hop(false, true)
+hop(false, false)
 return
 end
 task.wait(1)
@@ -3917,6 +3923,11 @@ local F = { act = "Idle", detail = "", blocked = {}, kindCache = setmetatable({}
 planters = 0, platform = nil, excursion = false, lock = nil, tok = nil, planterNote = "", killed = setmetatable({}, { __mode = "k" }), texCache = setmetatable({}, { __mode = "k" }) }
 RLY.F = F
 FHK.killedMonster = function(m) return F.killed ~= nil and F.killed[m] == true end
+-- True while a sprout, bee, boss or loot pile is still being worked on in this server.
+FHK.busyHere = function()
+local r = FHK.scanNow and FHK.scanNow() or {}
+return (r.vic or r.windy or r.spr or r.mondo or r.boss or (F.lootBusyNow and F.lootBusyNow())) and true or false
+end
 FHK.lagLast = os.clock()
 RunService.Heartbeat:Connect(function()
 local t = os.clock()
