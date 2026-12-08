@@ -112,6 +112,7 @@ checkTime = 5,
 seenMins = 30,
 maxPlayers = 6,
 maxPing = 0,
+useBackend = true,
 maxStay = 900,
 hideKey = "RightShift",
 bgSnow = true,
@@ -2118,7 +2119,6 @@ return ("%08x%08x"):format(first, second)
 end
 -- FrostHop posts on its own topic. BubbleHop reads only nh_<room>, so it never sees FrostHop traffic.
 FHK.FH_TOPIC = function(room) return "nhf_" .. FHK.topicHash(room) end
-FHK.leaseFailUntil = 0
 -- Backend lease, matching BubbleHop's App:LeaseServer. A searcher (alt) reports the servers it scans, a main
 -- reports only the server it leaves as seen (so it is not counted as a searcher), the server that failed last
 -- is sent, and a page request is answered with the public list before asking again.
@@ -2137,124 +2137,12 @@ end
 end
 return { servers = rows, next = type(data.nextPageCursor) == "string" and data.nextPageCursor or nil }
 end
-function FHK.leaseServer(deadline)
-if os.time() < FHK.leaseFailUntil or not FHK.httpRequest then return nil end
-deadline = deadline or (os.clock() + 6)
-local failed = FHK.failedJob
-FHK.failedJob = nil
--- same rule as BubbleHop: everything except a Main counts as a searcher (a solo account is one too)
-local searcher = not (cfg.roleMain and cfg.dontHop)
-local roomKey = nil
-pcall(function() roomKey = FHK.getRoom and FHK.getRoom() end)
-if type(roomKey) ~= "string" or roomKey == "" then roomKey = nil end
-local function ask(list)
-local remaining = deadline - os.clock()
-if remaining <= 0 then return nil end
-local done, okR, res = false, false, nil
-task.spawn(function()
-okR, res = pcall(FHK.httpRequest, {
-Url = FHK.BUBBLE_RELAY .. "/h/hop?name=" .. HttpService:UrlEncode(lp.Name),
-Method = "POST",
-Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
-Body = HttpService:JSONEncode({
-room = roomKey,
-job = game.JobId,
-scanned = searcher or nil,
-seen = (not searcher) or nil,
-failed = failed,
-maxp = tonumber(cfg.maxPlayers),
-list = list,
-}),
-})
-done = true
-end)
-local t0 = os.clock()
-while not done and os.clock() - t0 < remaining do task.wait(0.05) end
-if not done then
-FHK.leaseFailUntil = os.time() + 15
-return nil
-end
-if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
-local code = okR and type(res) == "table" and res.StatusCode or nil
-FHK.relayNote(code)
-FHK.noteDate(res)
-local transient = (not code) or code == 429 or code >= 500
-FHK.leaseFailUntil = os.time() + (transient and 15 or 300)
-return nil
-end
-local okJ, body = pcall(HttpService.JSONDecode, HttpService, res.Body)
-if not okJ or type(body) ~= "table" then return nil end
-return body
-end
-local answer = ask(nil)
-if answer and answer.fetch ~= nil and deadline - os.clock() > 0 then
-answer = ask(leasePage(answer.fetch ~= "" and answer.fetch or nil) or { servers = {} })
-end
-local job = answer and answer.job
-if type(job) == "string" and #job == 36 and job ~= game.JobId then return job end
-return nil
-end
 
 -- BubbleHop's server pick (ported): the relay lease first; otherwise Roblox's public list read directly
 -- (games.roblox.com only, no mirror), up to 3 pages stopping at the first page with a candidate. A server
 -- qualifies when it is not this one, has fewer players than min(Max players, its own max), and was not
 -- visited within the seen-minutes setting. With "prefer low" the list is read Asc and sorted by players;
 -- either way one of the first 8 is picked at random.
-local function fetchRobloxPage(cursor, order)
-local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=" .. order .. "&limit=100&excludeFullGames=true"
-if cursor then url = url .. "&cursor=" .. HttpService:UrlEncode(cursor) end
-local body, code = httpGet(url)
-if code == 429 then return nil, true end
-if not body or code ~= 200 then return nil, false end
-local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
-if not ok or type(data) ~= "table" or type(data.data) ~= "table" then return nil, false end
-return data.data, false, type(data.nextPageCursor) == "string" and data.nextPageCursor or nil
-end
-local function pickServer()
-local started = os.clock()
-local deadline = started + 3
-local lim = tonumber(cfg.maxPlayers) or 6
-local preferLow = cfg.preferLow ~= false
-local seenSecs = (tonumber(cfg.seenMins) or 30) * 60
-local now = os.time()
--- a server another room member was seen in within 90 s is skipped (BubbleHop's occupied check)
-local function occupied(job)
-for name, peer in pairs(FHK.bubblePeers or {}) do
-if name ~= lp.Name and peer.job == job and now - (peer.last or 0) < 90 then return true end
-end
-return false
-end
-local leased = FHK.leaseServer(started + 1)
-if leased and not occupied(leased) then return { id = leased, p = 0, m = 0, playing = 0, lease = true } end
-local cursor, pool = nil, {}
-for _ = 1, 3 do
-if deadline - os.clock() <= 0 then return nil end
-local rows, limited, nextCursor = fetchRobloxPage(cursor, preferLow and "Asc" or "Desc")
-if limited or not rows then break end
-for _, s in ipairs(rows) do
-if type(s.id) == "string" and type(s.playing) == "number" and type(s.maxPlayers) == "number"
-and s.id ~= game.JobId and s.playing < math.min(lim, s.maxPlayers) then
-local seenAt = FHK.seenAt(s.id)
-if (not seenAt or now - seenAt >= seenSecs) and not occupied(s.id) then
-pool[#pool + 1] = s
-end
-end
-end
-cursor = nextCursor
-if #pool > 0 or not cursor then break end
-end
-if #pool == 0 then return nil end
-if preferLow then table.sort(pool, function(a, b) return a.playing < b.playing end) end
-local s = pool[math.random(1, math.min(#pool, 8))]
-return { id = s.id, playing = s.playing, p = s.playing, m = s.maxPlayers }
-end
-local nextServer, nextServerAt
-local function prefetch()
-task.spawn(function()
-local s = pickServer()
-if s then nextServer, nextServerAt = s, os.clock() end
-end)
-end
 local RLY = {
 states = {}, pending = {}, handled = {}, mainJob = nil, mainTs = 0, myFind = nil, ALT_MAX = 6, WAIT_MAIN = 150,
 KIND = { sprout = "sprout", vic = "Vicious Bee", windy = "Windy Bee", boss = "Boss" },
@@ -2413,14 +2301,22 @@ if last > 0 and (RLY.net.fails or 0) < 3 then return "Connected" end
 return "Disconnected"
 end
 function RLY.report(kind, detail, gifted)
-RLY.myFind = {
-id = tostring(lp.UserId) .. "-" .. tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999)),
-kind = kind, gifted = gifted == true, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = string.sub(tostring(detail or ""), 1, 60),
-}
+local BH = FHK.BH
+local d = tostring(detail or "")
+RLY.myFind = { id = tostring(lp.UserId) .. "-" .. tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999)),
+kind = kind, gifted = gifted == true, job = game.JobId, place = game.PlaceId, ts = os.time(), detail = string.sub(d, 1, 60) }
+RLY.sentFind = RLY.myFind.id
 RLY.urgent = true
 RLY.kick = true
-pcall(RLY.lcWrite)
-pcall(function() if RLY.lcMainFresh() and RLY.myFind then RLY.sentFind = RLY.myFind.id end end)
+-- BubbleHop's own report message (t = vic / spr / wnd), sent to the room. Bosses have no BubbleHop type.
+local code = ({ sprout = "spr", vic = "vic", windy = "wnd" })[kind]
+if code and BH and BH.Backend then
+pcall(BH.SyncConfig, BH)
+local lvl = tonumber(string.match(d, "Lvl (%d+)")) or 0
+local field = string.sub((string.gsub(d, "^Lvl %d+ ?", "")), 1, 80)
+pcall(BH.Backend.Publish, BH.Backend, { t = code, job = game.JobId, name = lp.Name, by = lp.Name,
+field = field, lvl = lvl, gifted = (gifted == true) or nil, nonce = HttpService:GenerateGUID(false) })
+end
 end
 function RLY.clearFind()
 if RLY.myFind and RLY.myFind.job == game.JobId then
@@ -2483,124 +2379,26 @@ end
 return false
 end
 function RLY.takeJob()
-local now, best = os.time(), nil
-RLY.skipWhy = RLY.skipWhy or {}
-local cands = {}
-for id, f in pairs(RLY.pending) do
-if now - f.ts > FIND_TTL then
-RLY.skipWhy.expired = (RLY.skipWhy.expired or 0) + 1
-RLY.pending[id] = nil
-elseif f.job == game.JobId then
-RLY.markJoined(f.job); RLY.pending[id] = nil
-elseif RLY.joinedHas(f.job) then
-RLY.skipWhy.joinedRecently = (RLY.skipWhy.joinedRecently or 0) + 1
-RLY.pending[id] = nil
-elseif FHK.isSeen(f.job) and (FHK.seenAt(f.job) or 0) >= (f.ts or 0) then
--- no-rejoin window: only rejoin if an alt found something there after we last left it
-RLY.skipWhy.seenHere = (RLY.skipWhy.seenHere or 0) + 1
-elseif RLY.bossHere() and f.kind ~= "sprout" and f.kind ~= "vic" then
--- boss server: ignore this find
-RLY.skipWhy.bossHere = (RLY.skipWhy.bossHere or 0) + 1
-elseif FHK.taken and FHK.taken[f.job] and now - FHK.taken[f.job] < 300 then
--- another account already took this server
-RLY.skipWhy.takenByOther = (RLY.skipWhy.takenByOther or 0) + 1
-elseif f.backend and FHK.backendBad and FHK.backendBad[f.job] and now - FHK.backendBad[f.job] < 15 then
--- this backend find just failed to teleport, so a different one is tried
-RLY.skipWhy.backendFailed = (RLY.skipWhy.backendFailed or 0) + 1
-elseif f.backend and now - (f.ts or 0) >= 240 then
--- backend finds are joined within 240 s of being found (BubbleHop's window)
-RLY.skipWhy.backendOver30s = (RLY.skipWhy.backendOver30s or 0) + 1
-else
-cands[#cands + 1] = f
-end
-end
-if next(RLY.skipWhy) and os.clock() - (RLY.logAt or 0) > 60 then
-RLY.logAt = os.clock()
-local parts = {}
-for k, v in pairs(RLY.skipWhy) do parts[#parts + 1] = k .. "=" .. v end
-print("[FrostHop] finds skipped (last 60s): " .. table.concat(parts, " ") .. ", usable now: " .. #cands)
-RLY.skipWhy = {}
-end
-local function stale(f) return (f.backend and now - (f.ts or 0) >= 30) and true or false end
-table.sort(cands, function(a, b)
--- backend finds older than 30 s (usable up to 90 s) only come after fresher finds, since old ones are mostly gone
-if stale(a) ~= stale(b) then return not stale(a) end
-if rankOf(a) ~= rankOf(b) then return rankOf(a) > rankOf(b) end
-return (a.ts or 0) > (b.ts or 0)
-end)
--- With a main online an alt waits 7 seconds before taking a find, so the main gets first pick. The main announces
--- the server it takes (a "take" message), and the alt then skips it; if the main is busy and does not take it, the alt does.
-if cfg.roleAlt and RLY.mainOnline() then
-local keep = {}
-for _, f in ipairs(cands) do
-if not RLY.mainClaims(f.job) and now - (f.ts or now) >= 7 then keep[#keep + 1] = f end
-end
-cands = keep
-end
-best = cands[1]
-if not best then return nil end
-return { id = best.job, playing = "?", fromAlt = best.from, kind = best.kind, ts = best.ts, backend = best.backend }
+local BH = FHK.BH
+if not BH or not BH.Backend then return nil end
+pcall(BH.SyncConfig, BH)
+if BH.Config.room == "" or BH.Config.nobackend then return nil end
+local okE, ev = pcall(BH.Backend.NextEvent, BH.Backend)
+if not okE or not ev or ev.job == game.JobId then return nil end
+local KINDS = { spr = "sprout", vic = "vic", wnd = "windy", mon = "boss" }
+return { id = ev.job, job = ev.job, playing = "?", fromAlt = true, kind = KINDS[ev.kind] or ev.kind,
+ts = ev.last, backend = true, gifted = ev.gifted }
 end
 
 
 FHK.takeBest = function() return RLY.takeJob() end
 -- Checked every 0.5s while a hop is waiting: a new find replaces the scheduled destination and ends the wait.
 local findCheckAt = 0
-FHK.searchWhileWaiting = function()
-RLY.refreshFinds()
-local af = RLY.takeJob()
-if af then nextServer, nextServerAt = af, os.clock() return end
-prefetch()
-end
-FHK.findWaiting = function()
-if os.clock() < findCheckAt then return false end
-findCheckAt = os.clock() + 0.5
-RLY.refreshFinds()
-local f = RLY.takeJob()
-if f then nextServer, nextServerAt = f, os.clock() return true end
-return false
-end
 -- re-read the alt finds from the local files (bypassing the 0.6s cache) and queue the ones we can join
-function RLY.refreshFinds()
-if not (true and RLY.finds) then return end
-RLY.lcCache = nil
-pcall(RLY.lcRead)
-local sn = RLY.srvNow()
-if not sn then return end
-local now = os.time()
-for id, f in pairs(RLY.finds) do
-if type(f) == "table" and f.place == game.PlaceId and f.job ~= game.JobId
-and not RLY.joinedHas(f.job) and not RLY.pending[id] then
-local age = sn - (f.t or sn)
-if age <= RLY.FIND_TTL then
-RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind, backend = f.backend, gifted = f.gifted }
-end
-end
-end
-end
+function RLY.refreshFinds() end -- BubbleHop room polling keeps reports current
 
 -- right before a hop: refresh and check again, up to 3 times, one frame apart (no added wait)
-function RLY.quickCheck()
-if not (true and RLY.finds) then return nil end
-for pass = 1, 3 do
-RLY.refreshFinds()
-local f = RLY.takeJob()
-if f then return f end
-task.wait()
-end
-local anyOn = false
-for _, st in pairs(RLY.states or {}) do if st.online then anyOn = true end end
-if anyOn then
-local t0 = os.clock()
-repeat
-task.wait(0.25)
-RLY.refreshFinds()
-local f2 = RLY.takeJob()
-if f2 then return f2 end
-until os.clock() - t0 >= 2
-end
-return nil
-end
+function RLY.quickCheck() return RLY.takeJob() end
 
 -- boss fight: is there a sprout or Vicious Bee find to go to right now?
 function RLY.pullNow()
@@ -2618,13 +2416,7 @@ if f.id == s.id then return false end
 if rankOf(f) ~= rankOf(s) then return rankOf(f) > rankOf(s) end
 return (f.ts or 0) < (s.ts or 0)
 end
-function RLY.hasFind()
-local now = os.time()
-for id, f in pairs(RLY.pending) do
-if now - f.ts <= FIND_TTL and f.job ~= game.JobId and not RLY.joinedHas(f.job) then return true end
-end
-return false
-end
+function RLY.hasFind() return RLY.takeJob() ~= nil end
 function RLY.onlineCount()
 local n = 0
 for _, st in pairs(RLY.states) do if st.online then n = n + 1 end end
@@ -2923,100 +2715,7 @@ end
 end
 return r
 end
-function RLY.sync()
-local base, room = RLY.base(), RLY.bubbleKey()
-if not base then RLY.net.ok = false RLY.net.text = "No relay URL" return "idle" end
-if not room then RLY.net.ok = false RLY.net.text = "Paste your room key" return "idle" end
-if cfg.roleAlt and not RLY.mainOk() then RLY.net.ok = false RLY.net.text = "Set main username" return "idle" end
-local topic = FHK.BUBBLE_TOPIC and FHK.BUBBLE_TOPIC(room)
-if not topic then RLY.net.text = "Starting up" return "idle" end
-local clk = os.clock()
-local hbEvery, capNow = RLY.tune()
-
-
-local cfgSig = (cfg.roleMain and "main|" or "alt|") .. topic .. "|" .. base
-if RST.sig ~= cfgSig then
-if RST.sig ~= "" then RLY.mainJob, RLY.mainTs, RST.mainTs, RST.job = nil, 0, 0, "" end
-RST.sig = cfgSig
-S.last, S.lastPoll = nil, -1e9
-for k in pairs(S.members) do S.members[k] = nil end
-RLY.kick = true
-S.t0 = clk
-saveR()
-end
-S.t0 = S.t0 or clk
-
-local linked = false
-local sn0 = srvNow()
-if sn0 then
-for _, m in pairs(S.members) do
-if ((cfg.roleAlt and m.role == "main") or (cfg.roleMain and m.role == "alt")) and sn0 - m.t <= ONLINE_FOR then linked = true break end
-end
-end
-local connecting = (not linked) and clk - S.t0 < 120
-local hbNow = (connecting and RST.n < capNow * 0.6) and math.min(hbEvery, 20) or hbEvery
-local pollAlt = POLL_ALT
-if linked and (RLY.dbg.lc or 0) > 0 then
-RLY.net.ok = true
-RLY.net.text = "Connected (same PC)"
-RLY.net.lastOk = os.time()
-apply()
-return "ok"
-end
-local sig = stateName() .. "|" .. (RLY.myFind and RLY.myFind.id or "")
-if sig ~= S.sig and clk - S.lastHb >= 20 then S.sig = sig RLY.kick = true end
-if cfg.roleMain then
-if clk - S.lastPoll >= POLL_MAIN * S.pace then
-S.lastPoll = clk
-local r = readNow(base, topic)
-RLY.polled = true
-if r ~= "ok" then RLY.net.ok = false return r end
-else
-apply()
-end
-if (RLY.kick or clk - S.lastHb >= hbNow * S.pace) and not hbBusy then
-RLY.kick = false
-S.lastHb = clk
-hbBusy = true
-task.spawn(function()
-pcall(publishNow, base, topic)
-hbBusy = false
-end)
-end
-else
-if RLY.kick or clk - S.lastHb >= hbNow * S.pace then
-RLY.kick = false
-local r = publishNow(base, topic)
-if r ~= "ok" then
-RLY.kick = (RLY.myFind ~= nil)
-if clk - S.lastPoll >= pollAlt * S.pace then
-S.lastPoll = clk
-if readNow(base, topic) == "ok" then RLY.net.lastOk = os.time() end
-end
-RLY.net.ok = false
-return r
-end
-S.lastHb = clk
-end
-if clk - S.lastPoll >= pollAlt * S.pace then
-S.lastPoll = clk
-local r = readNow(base, topic)
-if r ~= "ok" then RLY.net.ok = false return r end
-else
-apply()
-end
-end
-RLY.net.ok = true
-local okText = "Connected"
-if linked then RLY.net.text = okText
-elseif connecting then RLY.net.text = okText .. ", looking for the other account (" .. math.floor(clk - S.t0) .. "s of 120s)"
-else RLY.net.text = okText .. ", no other account seen (check the room key)" end
-if not linked then
-RLY.net.text = RLY.net.text .. " [post " .. tostring(RLY.dbg.pub or "-") .. ", read " .. tostring(RLY.dbg.poll or "-") .. ", msgs " .. tostring(RLY.dbg.got or 0) .. (RLY.useBubbleTopic and ", room topic" or ", frost topic") .. "]"
-end
-RLY.net.lastOk = os.time()
-return "ok"
-end
+-- (old FrostHop relay sync removed: BubbleHop room polling replaces it)
 function RLY.lcPath(low) return FHK.FOLDER .. "/lc_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
 function RLY.findsPath(low) return FHK.FOLDER .. "/lf_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
 function RLY.rosterPath() return FHK.FOLDER .. "/lr_" .. (RLY.room() or "x") .. ".json" end
@@ -3141,39 +2840,6 @@ end
 pcall(RLY.lcRead)
 end
 task.wait(cfg.roleMain and 0.5 or 1)
-end
-end)
-task.spawn(function()
-local fails = 0
-if not cfg.roleMain then task.wait(RLY.rng:NextNumber() * 1.5) end
-while not shuttingDown do
-local delay = 0.1
-if cfg.roleMain or cfg.roleAlt then
-RLY.urgent = false
-local okC, res = pcall(RLY.sync)
-if not okC then res = "fail" end
-if res == "ok" or res == "idle" then
-fails = 0
-RLY.net.fails = 0
-S.okRuns = S.okRuns + 1
-if S.okRuns >= 150 and S.pace > 1 then S.pace = math.max(1, S.pace - 0.25) S.okRuns = 0 end
-else
-fails = fails + 1
-RLY.net.fails = fails
-S.okRuns = 0
-if res == "limited" then S.pace = math.min(4, S.pace + 0.5) end
-delay = math.min(cfg.roleMain and 5 or 30, 2 ^ math.min(fails, 5)) + RLY.rng:NextNumber()
-RLY.net.text = RLY.net.text .. ", retry in " .. math.floor(delay) .. "s [post " .. tostring(RLY.dbg.pub or "-") .. ", read " .. tostring(RLY.dbg.poll or "-") .. (RLY.useBubbleTopic and ", room topic]" or ", frost topic]")
-if os.time() - RLY.net.lastOk > ONLINE_FOR then RLY.states = {} end
-if cfg.roleAlt and res ~= "limited" and RLY.myFind and RLY.sentFind ~= RLY.myFind.id then delay = math.min(delay, 2) end
-end
-end
-task.wait(0.1)
-local waited = 0.1
-while waited < delay and not shuttingDown and not RLY.urgent and not (RLY.kick and fails == 0) do
-task.wait(0.1)
-waited = waited + 0.1
-end
 end
 end)
 end
@@ -3468,15 +3134,1365 @@ pcall(FHK.sendPresence)
 task.wait(60)
 end
 end)
-FHK.leaseNow = function()
-FHK.leaseFailUntil = 0
-return FHK.leaseServer()
-end
 -- BubbleHop's hop, ported. Destination: a find in the room first, then the server pick (BubbleHop rules), then
 -- Roblox matchmaking. Up to 6 teleport attempts: Roblox gets 10 s to start the teleport and 60 s more while a
 -- transfer runs. A full server is retried after a slot wait (20 s for a reported server, 8 s otherwise). A
 -- reported server that still fails is skipped and counted as a failed join. Save-error waits and the busy check
 -- stay as FrostHop has them.
+Logic.SproutRarities = { "Basic", "Rare", "Epic", "Legendary", "Supreme", "Gummy", "Moon", "Festive" }
+
+-- ===================================================================================================
+-- BubbleHop hop engine. The hopping method and the backend below are BubbleHop 2.15.26's own functions
+-- (server lookup and lease, relay requests, room polling, teleport attempts, reload loader, loading
+-- recovery), copied as written and only given FrostHop's settings through App.Config / App.Stats.
+-- Kept from FrostHop on purpose: the join retries for finds (up to 5 different finds, then a 5 s wait),
+-- the "several finds" ranking (re-ordered below) and the pre-hop planter guard.
+-- ===================================================================================================
+FHK.BUBBLE_RELAY = "https://relay.bubblevichop.party"
+FHK.BUBBLE_CLIENT = "d4cc699732f9386de040210884beeec0f9cf54c44e421e39b351fa8c0da7abf0"
+do
+local PLACE_ID = 1537690962
+local Environment = (getgenv and getgenv()) or _G
+local Http = HttpService
+local Player = lp
+local ExecutorRequest = FHK.httpRequest
+local QueueTeleport = nil -- FrostHop queues its own autoload
+local CLIENT_KEY = FHK.BUBBLE_CLIENT
+local RELAY_FAILURE_LIMIT, RELAY_QUIET_SECONDS = 5, 60
+local Services = { TeleportService = TeleportService, Players = Players, GuiService = game:GetService("GuiService") }
+local Defaults = { relay = FHK.BUBBLE_RELAY }
+local BOOT_FILE = FHK.FOLDER .. "/fh_boot.lua"
+local BOOT_CALL = 'getgenv().queue = true loadstring(readfile("' .. BOOT_FILE .. '"))()'
+local FALLBACK_CALL = 'if isfile and isfile("' .. FHK.AUTOLOAD_OFF .. '") then return end loadstring(game:HttpGet("' .. tostring(FHK.SCRIPT_URL) .. '"))()'
+local function queueOn()
+	return cfg.autoLoad ~= false and Environment.queue ~= false
+end
+local Logic = {}
+local App = {
+	Version = FHK.VERSION,
+	Job = game.JobId,
+	Alive = true,
+	Generation = 0,
+	InHop = false,
+	Status = "Ready",
+	Folder = FHK.FOLDER,
+	Prefix = FHK.FOLDER .. "/bh_" .. lp.UserId,
+	SourceFile = FHK.FOLDER .. "/source_release.lua",
+	HttpWorkers = {},
+	Logic = Logic,
+	Defaults = Defaults,
+	Config = {},
+	Dashboard = { nextPoll = 0 },
+	SeenServers = seen,
+	ReleaseURL = (FHK.SCRIPT_URL ~= "" and FHK.SCRIPT_URL) or nil,
+}
+local Backend = {}
+App.Backend = Backend
+FHK.BH = App
+if type(cfg.bhStats) ~= "table" then cfg.bhStats = {} end
+App.Stats = cfg.bhStats
+if type(App.Stats.s) ~= "table" then App.Stats.s = { takes = {} } end
+App.Room = nil
+
+-- ---- Logic (BubbleHop's) ----
+
+-- Unix time from an HTTP Date header ("Sat, 29 Nov 2026 23:07:13 GMT"), or nil. Pure arithmetic, so it
+-- does not depend on the device's time zone or clock.
+local HTTP_MONTHS = { Jan = 1, Feb = 2, Mar = 3, Apr = 4, May = 5, Jun = 6, Jul = 7, Aug = 8, Sep = 9, Oct = 10, Nov = 11, Dec = 12 }
+function Logic.httpDate(value)
+	if type(value) ~= "string" then
+		return nil
+	end
+	local day, month, year, hour, minute, second = value:match("(%d+) (%a+) (%d+) (%d+):(%d+):(%d+) GMT")
+	month = HTTP_MONTHS[month or ""]
+	if not month then
+		return nil
+	end
+	local y, m, d = tonumber(year), month, tonumber(day)
+	y = m <= 2 and y - 1 or y
+	local era = (y >= 0 and y or y - 399) // 400
+	local yoe = y - era * 400
+	local doy = (153 * (m + (m > 2 and -3 or 9)) + 2) // 5 + d - 1
+	local doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+	local days = era * 146097 + doe - 719468
+	return days * 86400 + tonumber(hour) * 3600 + tonumber(minute) * 60 + tonumber(second)
+end
+-- Relay clock minus device clock, in seconds, smoothed. Room messages carry the relay's time; a phone
+-- whose clock is a few minutes off would otherwise see every searcher as gone quiet and every report as
+-- minutes old (user report: main hopping alone with 3 searchers online, finds 285 s old on arrival).
+function Logic.clockOffset(current, sample)
+	if type(sample) ~= "number" or math.abs(sample) > 86400 then
+		return current
+	end
+	if type(current) ~= "number" or math.abs(sample - current) > 30 then
+		return sample
+	end
+	return current * 0.8 + sample * 0.2
+end
+function Logic.number(value, fallback, minimum, maximum)
+	local number = (type(value) == "number" or type(value) == "string") and tonumber(value)
+	if not number or number ~= number or math.abs(number) == math.huge then
+		return fallback
+	end
+	return math.clamp(number, minimum or -math.huge, maximum or math.huge)
+end
+function Logic.topic(room)
+	if #room <= 48 and room:match("^[%w_%-]+$") then
+		return "nh_" .. room
+	end
+	local first, second = 5381, 52711
+	for index = 1, #room do
+		local byte = room:byte(index)
+		first = (first * 33 + byte) % 4294967296
+		second = (second * 31 + byte) % 4294967296
+	end
+	return ("nh_%08x%08x"):format(first, second)
+end
+function Logic.serverAllowed(server, job, maxPlayers, seen, now, seenSeconds)
+	return type(server) == "table"
+		and type(server.id) == "string"
+		and server.id ~= job
+		and type(server.playing) == "number"
+		and type(server.maxPlayers) == "number"
+		and server.playing < math.min(maxPlayers, server.maxPlayers)
+		and now - (tonumber(seen[server.id]) or 0) >= seenSeconds
+end
+function Logic.serverFull(result, message)
+	if result ~= nil and result == Enum.TeleportResult.GameFull then
+		return true
+	end
+	local text = string.lower(tostring(message or ""))
+	return text:find("server is full", 1, true) ~= nil
+		or text:find("game is full", 1, true) ~= nil
+		or text:find("experience is full", 1, true) ~= nil
+end
+function Logic.newRoom()
+	return { events = {}, peers = {}, visited = {}, skipped = {}, ids = {}, nextPoll = 0, failures = 0 }
+end
+-- Roblox matchmaking (a hop with no server picked) can put an account back in a server it was just in.
+-- True when the hop that brought us here was matchmade in the last 3 minutes and we were last here within `window`
+-- seconds, before that hop.
+Logic.REPEAT_WINDOW = 900
+function Logic.repeatArrival(seen, job, matchmadeAt, now, window)
+	local matchmade = tonumber(matchmadeAt)
+	local previous = type(seen) == "table" and tonumber(seen[job]) or nil
+	return matchmade ~= nil
+		and previous ~= nil
+		and now - matchmade >= 0
+		and now - matchmade < 180
+		and previous <= matchmade
+		and now - previous < window
+end
+Logic.SproutRank = {
+	Unknown = 0,
+	Basic = 1,
+	Rare = 2,
+	Moon = 3,
+	Gummy = 4,
+	["Epic+"] = 5,
+	Epic = 5,
+	Legendary = 6,
+	Supreme = 7,
+	Festive = 8,
+}
+-- R6: Vicious kill chances by level band and gifted state, from this account's own taken reports. A band counts
+-- only after VIC_ODDS_MIN takes; until then reports are ordered by level alone.
+Logic.VIC_ODDS_MIN = 5
+function Logic.vicBand(level, gifted)
+	level = tonumber(level) or 0
+	local band = level >= 13 and "13+" or level >= 9 and "9-12" or level >= 5 and "5-8" or "1-4"
+	return (gifted and "g" or "") .. band
+end
+function Logic.vicKillChance(odds, level, gifted)
+	local entry = type(odds) == "table" and odds[Logic.vicBand(level, gifted)]
+	local takes = type(entry) == "table" and tonumber(entry.n) or 0
+	if takes < Logic.VIC_ODDS_MIN then
+		return nil
+	end
+	return ((tonumber(entry.k) or 0) + 1) / (takes + 2)
+end
+-- Counts one taken Vicious report; halves the band past 200 takes so old results fade.
+function Logic.noteVicOdds(odds, level, gifted, killed)
+	local key = Logic.vicBand(level, gifted)
+	local entry = type(odds[key]) == "table" and odds[key] or { n = 0, k = 0 }
+	entry.n, entry.k = (tonumber(entry.n) or 0) + 1, (tonumber(entry.k) or 0) + (killed and 1 or 0)
+	if entry.n > 200 then
+		entry.n, entry.k = math.floor(entry.n / 2), math.floor(entry.k / 2)
+	end
+	odds[key] = entry
+	return odds
+end
+-- Which of two reports of the same kind priority to take. Sprouts: rarity, then the emptier server (R12: other
+-- players collect the same drops). Vicious: level, or with enough of this account's own outcomes (odds), expected
+-- Stingers = level x kill chance (R6). Then the fresher report.
+function Logic.eventBefore(a, b, odds)
+	if not b then
+		return true
+	end
+	local left, right
+	if a.kind == "spr" then
+		left, right = Logic.SproutRank[a.rarity] or 0, Logic.SproutRank[b.rarity] or 0
+		if left == right and a.players and b.players and a.players ~= b.players then
+			return a.players < b.players
+		end
+	else
+		left, right = a.lvl or 0, b.lvl or 0
+		if a.kind == "vic" and b.kind == "vic" then
+			local ca, cb = Logic.vicKillChance(odds, a.lvl, a.gifted), Logic.vicKillChance(odds, b.lvl, b.gifted)
+			if ca and cb then
+				left, right = left * ca, right * cb
+			end
+		end
+	end
+	if left ~= right then
+		return left > right
+	end
+	if a.last ~= b.last then
+		return a.last > b.last
+	end
+	if a.job ~= b.job then
+		return a.job < b.job
+	end
+	return a.field < b.field
+end
+function Logic.modeEnabled(config, kind)
+	local key = ({ vic = "hopvic", spr = "hopsprouts", wnd = "hopwindy", mon = "mondo" })[kind]
+	if not key then
+		return false
+	end
+	if kind ~= "mon" and config.hopvic == nil and config.hopsprouts == nil and config.hopwindy == nil then
+		return kind == ({ vichop = "vic", sprouts = "spr", windy = "wnd" })[config.mode]
+	end
+	return config[key] == true
+end
+
+-- Several finds: the order the owner asked for, highest rank first. Gifted Vicious Bee 1st, any sprout 2nd,
+-- normal Vicious Bee 3rd, Windy Bee 4th, any other boss 5th (BubbleHop's own table ranks them differently).
+Logic.REPORT_FRESH_GAP = 30
+-- Higher rank wins. Your order: gifted Vicious 1st (5), sprout 2nd (4), normal Vicious 3rd (3), Windy 4th (2), other bosses 5th (1).
+Logic.ReportKindPriority = { spr = 4, vic = 3, wnd = 2, mon = 1 }
+Logic.GiftedVicBonus = 2
+App.Room = Logic.newRoom()
+
+-- ---- Settings: BubbleHop's names, read from FrostHop's ----
+function App:SyncConfig()
+	if os.clock() - (self.SyncAt or -1e9) < 1 and not self.SyncNow then
+		return
+	end
+	self.SyncAt, self.SyncNow = os.clock(), nil
+	local config = self.Config
+	local room = ""
+	pcall(function()
+		room = (FHK.getRoom and FHK.getRoom()) or ""
+	end)
+	if type(room) ~= "string" then
+		room = ""
+	end
+	if config.room ~= room and config.room ~= nil then
+		self.Room = Logic.newRoom()
+	end
+	config.room = room
+	config.relay = Defaults.relay
+	config.nobackend = cfg.useBackend == false
+	config.donthop = cfg.roleMain == true
+	config.maxplayers = tonumber(cfg.maxPlayers) or 6
+	config.seenmins = tonumber(cfg.seenMins) or 5
+	config.preferlow = cfg.preferLow ~= false
+	config.hopvic, config.hopsprouts, config.hopwindy = cfg.hopVic == true, cfg.hopSprouts == true, cfg.hopWindy == true
+	config.mondo = cfg.hopMondo == true or cfg.hopBosses == true
+	config.mode = "vichop"
+end
+
+function App:OwnsClient()
+	return self.Alive and not shuttingDown
+end
+
+-- generation "load" is a wait before a run (loading screen); any other value is a hop in progress.
+function App:IsRunning(generation)
+	if not self:OwnsClient() or cfg.enabled ~= true then
+		return false
+	end
+	if generation == "load" then
+		return true
+	end
+	return hopping == true
+end
+
+function App:SetStatus(text)
+	self.Status = text
+	setStatus(text)
+end
+
+function App:Log(text)
+	print("[FrostHop] " .. tostring(text))
+end
+
+function App:Notify(text) end
+
+function App:Save()
+	saveCfg()
+	self:Write(self.Prefix .. ".run", cfg.enabled and os.time() or 0, true)
+end
+
+function App:Cache()
+	local ok, stats = pcall(function()
+		if not self.StatCache then
+			self.StatCache = require(game:GetService("ReplicatedStorage"):WaitForChild("ClientStatCache", 2))
+		end
+		return self.StatCache:Get()
+	end)
+	return ok and type(stats) == "table" and stats or {}
+end
+
+-- What FrostHop's own scan sees in this server (BubbleHop's FindTarget, used by the matchmaking bounce).
+function App:FindTarget()
+	local r = FHK.scanNow and FHK.scanNow() or {}
+	return (r.vic or r.windy or r.spr or r.mondo or r.boss) and true or nil
+end
+
+-- Counts what happened to a find this account took (BubbleHop's Stats.s.takes).
+function App:NoteTake(outcome)
+	local session = self.Stats.s
+	local takes = type(session.takes) == "table" and session.takes or {}
+	takes[outcome] = Logic.number(takes[outcome], 0, 0) + 1
+	session.takes = takes
+	self.Take = nil
+end
+
+-- Called once after arriving in a server: picks up the find taken before the teleport, if any.
+function App:ArriveTake()
+	local take = self.Stats.take
+	self.Stats.take = nil
+	if type(take) ~= "table" or type(take.job) ~= "string" or (take.room and take.room ~= self.Config.room) then
+		return
+	end
+	if take.job ~= self.Job then
+		self:NoteTake("joinfail")
+		return
+	end
+	self.Take = { kind = take.kind, arrived = os.clock() }
+end
+
+function App:SetTake(event)
+	self.HopHold = event.hold == true
+	self.Stats.take = { job = event.job, kind = event.kind, reported = event.last, sent = os.time(), room = self.Config.room,
+		lvl = event.lvl, gifted = event.gifted or nil }
+end
+
+-- ---- Requests, files (BubbleHop's) ----
+
+-- The part of a relay address after the relay itself, or nil for any other host.
+local function relayPath(options)
+	local url = options.Url
+	if type(url) == "string" and url:sub(1, #Defaults.relay) == Defaults.relay then
+		return url:sub(#Defaults.relay + 1)
+	end
+	return nil
+end
+-- Seconds to wait before the second attempt, 0.5 to 1.5 times the pause: Retry-After for a server
+-- error (at most 15 s), otherwise one second.
+local function retryPause(response)
+	local pause = 1
+	if response and response.StatusCode >= 500 then
+		for key, value in pairs(type(response.Headers) == "table" and response.Headers or {}) do
+			if type(key) == "string" and key:lower() == "retry-after" then
+				pause = tonumber(value) or pause
+				break
+			end
+		end
+	end
+	return math.clamp(pause, 0.5, 15) * (0.5 + math.random())
+end
+-- Counts relay failures (no answer, 429, 5xx) in a row. After five the relay is left alone for a minute.
+function App:NoteRelayResult(response)
+	if response and response.StatusCode ~= 429 and response.StatusCode < 500 then
+		self.RelayFailures, self.RelayQuietUntil = 0, nil
+		return
+	end
+	self.RelayFailures = (self.RelayFailures or 0) + 1
+	if self.RelayFailures >= RELAY_FAILURE_LIMIT then
+		self.RelayQuietUntil = os.clock() + RELAY_QUIET_SECONDS
+	end
+end
+-- One HTTP attempt. Returns the response, or nil and the reason.
+function App:RequestOnce(options, timeout)
+	if not ExecutorRequest then
+		return nil, "Executor has no HTTP request function"
+	end
+	local done, ok, response = false, false, nil
+	local worker = task.spawn(function()
+		ok, response = pcall(ExecutorRequest, options)
+		done = true
+	end)
+	self.HttpWorkers[worker] = true
+	local started = os.clock()
+	while not done and self:OwnsClient() and os.clock() - started < (timeout or 6) do
+		task.wait(0.05)
+	end
+	self.HttpWorkers[worker] = nil
+	if not done then
+		-- A timed-out request is left to finish on its own, never cancelled: the executor resumes the request's thread when
+		-- the response arrives, and resuming a cancelled thread logs "cannot resume dead coroutine" (and crashed some
+		-- executors after a few minutes of timeouts).
+		return nil, "Request timed out or owner unloaded"
+	end
+	if not ok or type(response) ~= "table" then
+		return nil, tostring(response)
+	end
+	local status = tonumber(response.StatusCode or response.Status)
+	local body = response.Body or ""
+	if
+		not status
+		or status ~= status
+		or status < 100
+		or status > 599
+		or status % 1 ~= 0
+		or type(body) ~= "string"
+		or #body > 2097152
+	then
+		return nil, "Invalid or oversized HTTP response"
+	end
+	response.StatusCode, response.Body = status, body
+	if relayPath(options) and type(response.Headers) == "table" then
+		for key, value in pairs(response.Headers) do
+			if type(key) == "string" and key:lower() == "date" then
+				local server = Logic.httpDate(value)
+				if server then
+					self.ClockOffset = Logic.clockOffset(self.ClockOffset, server - os.time())
+				end
+				break
+			end
+		end
+	end
+	return response
+end
+-- attempts (default 1, at most 2): the second attempt only follows a failure to answer or a 5xx, never a 429.
+-- Relay requests stop for a minute after five failures in a row, except the server lease, which falls back
+-- to Roblox's own matchmaking when it fails.
+function App:Request(options, timeout, attempts)
+	local path = relayPath(options)
+	if path and os.clock() < (self.RelayQuietUntil or 0) and path:sub(1, 6) ~= "/h/hop" then
+		return nil, "Relay requests paused after repeated failures"
+	end
+	local limit = math.min(attempts or 1, 2)
+	local room = self.Room
+	local function relayDisabled()
+		return path and ((self.Config and self.Config.nobackend) or self.Room ~= room)
+	end
+	local response, reason
+	for attempt = 1, limit do
+		if relayDisabled() then
+			return nil, "Relay is disabled or its settings changed"
+		end
+		response, reason = self:RequestOnce(options, timeout)
+		if relayDisabled() then
+			return nil, "Relay is disabled or its settings changed"
+		end
+		if response and (response.StatusCode == 429 or response.StatusCode < 500) or not self:OwnsClient() then
+			break
+		end
+		if attempt < limit then
+			task.wait(retryPause(response))
+		end
+	end
+	if path then
+		self:NoteRelayResult(response)
+	end
+	return response, reason
+end
+function App:Read(path, fallback, raw)
+	if not (isfile and readfile) then
+		return fallback
+	end
+	local ok, value = pcall(function()
+		if not isfile(path) then
+			return fallback
+		end
+		local text = readfile(path)
+		return raw and text or Http:JSONDecode(text)
+	end)
+	return ok and value or fallback
+end
+function App:Write(path, value, raw)
+	if not writefile then
+		return false
+	end
+	local ok = pcall(function()
+		if isfolder and makefolder and not isfolder(self.Folder) then
+			makefolder(self.Folder)
+		end
+		writefile(path, raw and tostring(value) or Http:JSONEncode(value))
+	end)
+	if not ok then
+		self:Log("Could not save a local BubbleHop file")
+	end
+	return ok
+end
+function App:Character()
+	local character = Player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if humanoid and humanoid.Health > 0 and root then
+		return character, humanoid, root
+	end
+	return nil
+end
+
+-- ---- Loading screen and rejoin if stuck (BubbleHop's) ----
+
+-- Bee Swarm shows a blue loading screen (ReplicatedFirst.LoadingGui) until its own client calls Hide().
+-- After some joins, most often into a server a searcher found, that never happens and the account
+-- would wait forever. Returns the screen's message frame while it is showing.
+function App:LoadingScreenUp()
+	local gui = Player:FindFirstChildOfClass("PlayerGui")
+	local screen = gui and gui:FindFirstChild("LoadingScreenGui")
+	local message = screen and screen:IsA("ScreenGui") and screen.Enabled and screen:FindFirstChild("LoadingMessage", true)
+	return message and message:IsA("GuiObject") and message.Visible and message or nil
+end
+function App:HideLoadingScreen()
+	pcall(function()
+		require(game:GetService("ReplicatedFirst").LoadingGui).Hide()
+	end)
+	task.wait(1)
+	local message = self:LoadingScreenUp()
+	if message then
+		pcall(function()
+			message:FindFirstAncestorOfClass("ScreenGui").Enabled = false
+		end)
+	end
+end
+-- Stuck loading: rejoin this same server first (the target may still be there), then any server.
+-- Saved in Stats so a rejoin loop backs off instead of repeating every minute.
+function App:RejoinStuck(generation)
+	local now = os.time()
+	local tries = now - Logic.number(self.Stats.loadRejoinAt, 0, 0) < 600 and Logic.number(self.Stats.loadRejoins, 0, 0) or 0
+	self.Stats.loadRejoins, self.Stats.loadRejoinAt = tries + 1, now
+	self.Stats.s.stuckloads = Logic.number(self.Stats.s.stuckloads, 0, 0) + 1
+	self:Save()
+	if tries >= 3 then
+		self:SetStatus("Stuck loading after 3 rejoins. Waiting 5 minutes")
+		self:Log("Stuck on the loading screen after 3 rejoins; waiting 5 minutes before trying again")
+		local deadline = os.clock() + 300
+		while self:IsRunning(generation) and os.clock() < deadline do
+			task.wait(1)
+		end
+	end
+	if not self:IsRunning(generation) then
+		return
+	end
+	self:SetStatus("Stuck loading. Rejoining")
+	self:Log("Stuck on Bee Swarm's loading screen; rejoining " .. (tries == 0 and "this server" or "another server"))
+	if QueueTeleport and Environment.queue ~= false then
+		pcall(QueueTeleport, 'getgenv().queue = true loadstring(readfile("BubbleHop/readable_boot.lua"))()')
+	end
+	pcall(function()
+		if tries == 0 and game.JobId ~= "" then
+			Services.TeleportService:TeleportToPlaceInstance(PLACE_ID, game.JobId, Player)
+		else
+			Services.TeleportService:Teleport(PLACE_ID, Player)
+		end
+	end)
+	local deadline = os.clock() + 30
+	while self:IsRunning(generation) and os.clock() < deadline do
+		task.wait(1)
+	end
+end
+-- Startup could not reach Bee Swarm's game data because the join never finished loading. Unloading would leave the
+-- account in a broken server until the user clicked Hop, so with a run to resume, rejoin: this server first, then any,
+-- at most 3 times in 10 minutes (kept in its own file: the settings may not have loaded).
+function App:RejoinFailedStartup()
+	local path = self.Prefix .. ".startup-rejoins.json"
+	local saved = self:Read(path, {})
+	local now = os.time()
+	saved = type(saved) == "table" and saved or {}
+	local tries = now - Logic.number(saved.at, 0, 0) < 600 and Logic.number(saved.n, 0, 0) or 0
+	if tries >= 3 then
+		return false
+	end
+	self:Write(path, { n = tries + 1, at = now })
+	if QueueTeleport and Environment.queue ~= false then
+		pcall(QueueTeleport, 'getgenv().queue = true loadstring(readfile("BubbleHop/readable_boot.lua"))()')
+	end
+	pcall(function()
+		if tries == 0 and game.JobId ~= "" then
+			Services.TeleportService:TeleportToPlaceInstance(PLACE_ID, game.JobId, Player)
+		else
+			Services.TeleportService:Teleport(PLACE_ID, Player)
+		end
+	end)
+	return true
+end
+-- Waits for Bee Swarm's account data and the character.
+-- * Data and character ready but the loading screen still up after LOADING_HIDE_SECONDS: hide it, play.
+-- * No data or character after LOADING_REJOIN_SECONDS: rejoin (RejoinStuck).
+-- After a hop to a searcher's report the find is gone within minutes, so the screen is hidden after
+-- LOADING_HIDE_URGENT once everything the script needs has loaded (it only covers the view; the game keeps loading).
+local LOADING_HIDE_SECONDS, LOADING_REJOIN_SECONDS, LOADING_HIDE_URGENT = 20, 75, 5
+local function gameLoaded()
+	local ok, loaded = pcall(function()
+		return game:IsLoaded()
+	end)
+	return not ok or loaded == true
+end
+-- The game's own modules (ClientStatCache, EggTypes, planters) are required only once the game has loaded and
+-- spawned the character. Required earlier, as an auto-execute script on a slow phone does, a module can run before
+-- the game's own client has, and the game then never finishes loading (user report, mobile). After GAME_START_WAIT
+-- startup goes on anyway, and WaitGameData's rejoin handles a join that never loads.
+local GAME_START_WAIT = 120
+function App:WaitGameStarted(wait)
+	local started = os.clock()
+	while not (gameLoaded() and Player.Character) do
+		if os.clock() - started >= GAME_START_WAIT then
+			return false
+		end
+		(wait or task.wait)(0.5)
+	end
+	return true
+end
+function App:WaitGameData(generation)
+	local started = os.clock()
+	while self:IsRunning(generation) do
+		local stats = self:Cache()
+		local ready = type(stats.Honeycomb) == "table" and type(stats.Eggs) == "table" and stats.UserId == Player.UserId
+		local _, _, root = self:Character()
+		local screen = self:LoadingScreenUp()
+		local waited = os.clock() - started
+		-- Data and a character are not enough: after some joins the map itself never arrives.
+		local world = workspace:FindFirstChild("FlowerZones") and workspace:FindFirstChild("HivePlatforms")
+		if ready and root and world then
+			if not screen then
+				self.Stats.loadRejoins = 0
+				return true
+			end
+			if waited >= (type(self.Stats.take) == "table" and LOADING_HIDE_URGENT or LOADING_HIDE_SECONDS) then
+				self:Log("Bee Swarm's loading screen did not close; continuing without it")
+				self:HideLoadingScreen()
+				self.Stats.loadRejoins = 0
+				return true
+			end
+		-- The reload boot no longer waits for game:IsLoaded() (up to 60 s) before starting the script, so a slow
+		-- load is given that time on top here, as before.
+		elseif waited >= LOADING_REJOIN_SECONDS and (gameLoaded() or waited >= LOADING_REJOIN_SECONDS + 60) then
+			self:RejoinStuck(generation)
+			return false
+		end
+		self:SetStatus(
+			screen and "Waiting for Bee Swarm to finish loading"
+				or (ready and root and "Waiting for the map to load")
+				or "Waiting for Bee Swarm account data"
+		)
+		task.wait(0.25)
+	end
+	return false
+end
+
+-- ---- Server lookup (BubbleHop's) ----
+
+-- One page of Roblox's public server list as compact rows for the backend: {servers = {{id,
+-- playing, max}, ...}, next = cursor}. cursor "" is the first page; emptiest servers come first.
+function App:FetchServerPage(cursor, order, timeout)
+	local url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&excludeFullGames=true&limit=100"):format(
+		PLACE_ID,
+		order == "Desc" and "Desc" or "Asc"
+	)
+	if type(cursor) == "string" and cursor ~= "" then
+		url = url .. "&cursor=" .. Http:UrlEncode(cursor)
+	end
+	local response = self:Request({ Url = url, Method = "GET" }, timeout)
+	if not response or response.StatusCode ~= 200 then
+		return nil
+	end
+	local ok, body = pcall(Http.JSONDecode, Http, response.Body)
+	if not ok or type(body) ~= "table" or type(body.data) ~= "table" then
+		return nil
+	end
+	local rows = {}
+	for _, server in ipairs(body.data) do
+		if type(server.id) == "string" and type(server.playing) == "number" and type(server.maxPlayers) == "number" then
+			rows[#rows + 1] = { server.id, math.floor(server.playing), math.floor(server.maxPlayers) }
+		end
+	end
+	return { servers = rows, next = type(body.nextPageCursor) == "string" and body.nextPageCursor or nil }
+end
+-- Ask the backend for the next server. It keeps one shared directory and gives every account a
+-- different server: not taken by another account, not visited recently, not just scanned by the
+-- room's searchers, under "Max in server", emptier and older first. When its directory runs low it
+-- asks us to load one page of Roblox's list for it. Returns nil when the backend cannot help.
+function App:LeaseServer(generation, deadline)
+	-- Saved in Stats because the script reloads in every server.
+	if self.Config.nobackend or self.Config.relay:gsub("/+$", "") ~= Defaults.relay or os.time() < (tonumber(self.Stats.leaseRetry) or 0) then
+		return nil
+	end
+	local failed = self.FailedServer
+	self.FailedServer = nil
+	local function ask(page)
+		local remaining = deadline - os.clock()
+		if remaining <= 0 or not self:IsRunning(generation) then
+			return nil
+		end
+		local response = Backend:Request("/h/hop?name=" .. Http:UrlEncode(Player.Name), {
+			room = self.Config.room ~= "" and self.Config.room or nil,
+			job = self.Job,
+			-- A Main only reports the server it leaves as seen; it is not a searcher and must not be counted as one.
+			scanned = not self.Config.donthop or nil,
+			seen = self.Config.donthop or nil,
+			failed = failed,
+			maxp = self.Config.maxplayers,
+			list = page,
+		}, remaining)
+		if not response or response.StatusCode ~= 200 then
+			-- Let a slow or temporarily unavailable relay recover. An unsupported route stays out longer.
+			local code = response and response.StatusCode
+			local transient = not code or code == 429 or code >= 500
+			self.Stats.leaseRetry = os.time() + (transient and 15 or 300)
+			return nil
+		end
+		local ok, body = pcall(Http.JSONDecode, Http, response.Body)
+		return ok and type(body) == "table" and body or nil
+	end
+	local answer = ask(nil)
+	local remaining = deadline - os.clock()
+	if answer and answer.fetch ~= nil and remaining > 0 and self:IsRunning(generation) then
+		-- If the page cannot be loaded (rate limit, expired cursor), an empty page restarts the
+		-- backend's crawl instead of leaving every client stuck on the same bad cursor.
+		answer = ask(self:FetchServerPage(answer.fetch, nil, remaining) or { servers = {} })
+	end
+	local job = answer and answer.job
+	return type(job) == "string" and #job == 36 and job ~= self.Job and job or nil
+end
+function App:PickServer(generation)
+	local started = os.clock()
+	local deadline = started + 3
+	local now = os.time()
+	local function occupied(job)
+		for name, peer in pairs(self.Room.peers) do
+			if name ~= Player.Name and peer.job == job and now - peer.last < 90 then
+				return true
+			end
+		end
+		return false
+	end
+	local leased = not self.Config.nobackend and self:LeaseServer(generation, started + 1)
+	if leased and not occupied(leased) then
+		return leased
+	end
+	local cursor, candidates = nil, {}
+	for job, timestamp in pairs(self.SeenServers) do
+		if now - (tonumber(timestamp) or 0) > math.max(3600, self.Config.seenmins * 60) then
+			self.SeenServers[job] = nil
+		end
+	end
+	for _ = 1, 3 do
+		local remaining = deadline - os.clock()
+		if remaining <= 0 or not self:IsRunning(generation) then
+			return nil
+		end
+		local page = self:FetchServerPage(cursor, self.Config.preferlow and "Asc" or "Desc", remaining)
+		if not page then
+			break
+		end
+		for _, row in ipairs(page.servers) do
+			local server = { id = row[1], playing = row[2], maxPlayers = row[3] }
+			if
+				Logic.serverAllowed(
+					server,
+					self.Job,
+					self.Config.maxplayers,
+					self.SeenServers,
+					now,
+					self.Config.seenmins * 60
+				)
+			then
+				if not occupied(server.id) then
+					table.insert(candidates, server)
+				end
+			end
+		end
+		cursor = page.next
+		if #candidates > 0 or not cursor then
+			break
+		end
+	end
+	if #candidates == 0 then
+		return nil
+	end
+	if self.Config.preferlow then
+		table.sort(candidates, function(left, right)
+			return left.playing < right.playing
+		end)
+	end
+	return candidates[math.random(1, math.min(#candidates, 8))].id
+end
+
+-- ---- Teleporting (BubbleHop's) ----
+
+-- Tells the room this account is taking the find in `destination`, and drops that server's other reports.
+function App:AnnounceTake(destination)
+	-- Sent alongside the teleport rather than before it: the teleport takes seconds, so the message still goes out,
+	-- and a searcher holding the slot leaves while Roblox is already starting the join.
+	local hold = self.HopHold
+	task.spawn(function()
+		pcall(Backend.Publish, Backend, { t = "take", job = destination }, hold and 2 or 1)
+	end)
+	for key, event in pairs(self.Room.events) do
+		if event.job == destination then
+			self.Room.events[key] = nil
+		end
+	end
+end
+-- Waits for one teleport attempt: 10 s for Roblox to start it (or until the full-server deadline), then up to 60 s
+-- once a transfer is under way (2.14.8). Marks TeleportFailed when it never happens.
+function App:AwaitTeleport(generation, fullDeadline)
+	local deadline = math.min(os.clock() + 10, fullDeadline or math.huge)
+	local transferDeadline
+	while self:IsRunning(generation) and not self.TeleportFailed do
+		if self.TeleportInProgress and not transferDeadline then
+			transferDeadline = os.clock() + 60
+			self:SetStatus("Roblox is transferring to another server")
+		end
+		local remaining = (transferDeadline or deadline) - os.clock()
+		if remaining <= 0 then
+			self.TeleportFailed = true
+			self:Log(transferDeadline and "Server transfer timed out" or "Teleport did not start")
+			break
+		end
+		task.wait(math.min(0.2, remaining))
+	end
+end
+-- The teleport attempts of one hop. Returns the full-server deadline (set when a reported server was full) and
+-- whether the hop was abandoned because the backend was turned off meanwhile.
+function App:TeleportAttempts(generation, destination, reported)
+	-- A searcher in a full server keeps its slot until it sees our "take", then needs a few seconds to
+	-- teleport out. Always give a reported server that time: the relay can drop the "hold" flag, and
+	-- giving up after 8 seconds lost finds in full servers.
+	local held = reported
+	local maxAttempts = 6
+	local fullDeadline
+	for attempt = 1, maxAttempts do
+		if reported and self.Config.nobackend then
+			return fullDeadline, true
+		end
+		if not self:IsRunning(generation) or (fullDeadline and os.clock() >= fullDeadline) then
+			break
+		end
+		local server = destination
+		if not server then
+			self:SetStatus("Looking up a new server")
+			local picked, result = pcall(self.PickServer, self, generation)
+			if picked then
+				server = result
+			else
+				self:Log("Server lookup failed: " .. tostring(result):sub(1, 120))
+			end
+		end
+		if not self:IsRunning(generation) then
+			break
+		end
+		-- Matchmaking (no server picked) is remembered so the next server can tell if it sent us back.
+		self.Stats.matchmade = not server and os.time() or nil
+		self:Save()
+		self:SetStatus("Hopping (attempt " .. attempt .. ")")
+		pcall(Services.TeleportService.TeleportCancel, Services.TeleportService)
+		self.TeleportFailed, self.TeleportFull, self.TeleportInProgress = false, false, false
+		if server then
+			self.SeenServers[server] = os.time()
+			self:Write(self.Prefix .. ".seen.json", self.SeenServers)
+		end
+		local ok, message = pcall(function()
+			if server then
+				Services.TeleportService:TeleportToPlaceInstance(PLACE_ID, server, Player)
+			else
+				Services.TeleportService:Teleport(PLACE_ID, Player)
+			end
+		end)
+		if not ok then
+			self.TeleportFull = self.TeleportFull or Logic.serverFull(nil, message)
+			self:Log("Teleport rejected " .. tostring(message):sub(1, 120))
+		end
+		if ok then
+			self:AwaitTeleport(generation, fullDeadline)
+		end
+		if server and (not ok or self.TeleportFailed) then
+			self.FailedServer = server
+		end
+		if not self:IsRunning(generation) then
+			break
+		end
+		if reported and self.TeleportFull then
+			fullDeadline = fullDeadline or os.clock() + (held and 20 or 8)
+		elseif not reported and (not self.Config.donthop or self.Config.nobackend) and destination ~= self.Job then
+			destination = nil
+		end
+		if reported and not fullDeadline and attempt >= 2 then
+			break
+		end
+		if attempt < maxAttempts then
+			if fullDeadline then
+				local remaining = fullDeadline - os.clock()
+				if remaining <= 0 then
+					break
+				end
+				self:SetStatus("Server full. Waiting for a slot")
+				task.wait(math.min(attempt + 2, remaining))
+			else
+				task.wait(math.min(attempt, 3))
+			end
+		end
+	end
+	return fullDeadline, false
+end
+-- After the attempts ran out: a reported server is skipped and counted as a failed join; the status says why.
+function App:HopGaveUp(generation, destination, reported, room, fullDeadline)
+	if self:IsRunning(generation) then
+		if reported then
+			if self.Room == room then
+				room.skipped[destination] = os.time()
+			end
+			if type(self.Stats.take) == "table" and self.Stats.take.job == destination then
+				self.Stats.take = nil
+				self:NoteTake("joinfail")
+			end
+			pcall(Services.TeleportService.TeleportCancel, Services.TeleportService)
+			self:SetStatus(
+				fullDeadline and "Server full. Checking the next report"
+					or "Server unavailable. Checking the next report"
+			)
+		else
+			self:SetStatus("Teleport attempts exhausted. Retrying on the next scan")
+		end
+	end
+end
+-- Roblox matchmaking, used when no server could be looked up, can put us back in a server we just left (users saw
+-- "joins you to the same server"). Hop again at once, at most REPEAT_BOUNCES times in 10 minutes, unless there is
+-- something to hunt right here.
+local REPEAT_BOUNCES = 3
+function App:BounceRepeat(generation)
+	local now = os.time()
+	local count = now - Logic.number(self.Stats.repeatAt, 0, 0) < 600 and Logic.number(self.Stats.repeatHops, 0, 0) or 0
+	if count >= REPEAT_BOUNCES or self:FindTarget() then
+		return false
+	end
+	self.Stats.repeatHops, self.Stats.repeatAt = count + 1, now
+	self:Log("Roblox matchmaking sent us back to a server we were just in; hopping again")
+	self:SetStatus("Back in a server we just left. Hopping again")
+	return self:Hop(generation, nil, true, true)
+end
+-- ---- Room and backend (BubbleHop's) ----
+
+function Backend:Publish(message, timeout)
+	if App.Config.room == "" then
+		return false
+	end
+	local response = self:Request("/" .. Logic.topic(App.Config.room), message, timeout, timeout and 1 or 2)
+	return response ~= nil and response.StatusCode >= 200 and response.StatusCode < 300
+end
+function Backend:HandleEnvelope(envelope)
+	local room = App.Room
+	if
+		type(envelope) ~= "table"
+		or envelope.event ~= "message"
+		or type(envelope.id) ~= "string"
+		or #envelope.id == 0
+		or #envelope.id > 128
+		or type(envelope.message) ~= "string"
+		or #envelope.message > 8192
+		or room.ids[envelope.id]
+	then
+		return
+	end
+	local now = os.time()
+	local timestamp = Logic.number(envelope.time, nil, 0)
+	-- Relay time to device time (App.ClockOffset comes from the relay's Date header).
+	timestamp = timestamp and math.floor(timestamp - (tonumber(App.ClockOffset) or 0) + 0.5)
+	if not timestamp or timestamp < now - 600 or timestamp > now + 60 then
+		return
+	end
+	room.ids[envelope.id], room.cursor = now, envelope.id
+	local ok, message = pcall(Http.JSONDecode, Http, envelope.message)
+	if not ok or type(message) ~= "table" then
+		return
+	end
+	local named = type(message.name) == "string" and #message.name <= 32 and message.name:match("^[%w_]+$")
+	if message.t == "cmd" then
+		-- A dashboard command was queued for an account in this room: check in now instead of at the next pace.
+		if message.name == Player.Name then
+			App.Dashboard.nextPoll = 0
+		end
+	elseif message.t == "here" and named and now - timestamp < 90 then
+		room.peers[message.name] = { role = message.role, mode = message.mode, job = message.job, last = timestamp }
+	elseif type(message.job) == "string" and #message.job == 36 and message.job:match("^%x+%-%x+%-%x+%-%x+%-%x+$") then
+		if message.t == "seen" then
+			room.visited[message.job] = now
+		elseif message.t == "take" then
+			for key, event in pairs(room.events) do
+				if event.job == message.job then
+					room.events[key] = nil
+				end
+			end
+		elseif message.t == "gone" then
+			-- R4: the searcher holding that server's slot saw the target disappear, so do not hop to it.
+			local field = type(message.field) == "string" and message.field:sub(1, 80) or "?"
+			local key = message.job .. ":" .. tostring(message.kind) .. ":" .. field
+			if room.events[key] then
+				room.events[key] = nil
+				Backend:CountReport("warned")
+			end
+		elseif message.t == "vic" or message.t == "spr" or message.t == "wnd" or message.t == "mon" then
+			local age = math.max(0, now - timestamp)
+			if age < 270 then
+				room.events[message.job .. ":" .. message.t .. ":" .. (type(message.field) == "string" and message.field:sub(
+					1,
+					80
+				) or "?")] =
+					{
+						job = message.job,
+						kind = message.t,
+						lvl = Logic.number(message.lvl, 0, 0, 25),
+						gifted = message.gifted == true,
+						hold = message.hold == true,
+						field = type(message.field) == "string" and message.field:sub(1, 80) or "?",
+						rarity = type(message.rarity) == "string" and message.rarity:sub(1, 16) or nil,
+						players = tonumber(message.players) and Logic.number(message.players, 0, 0, 50) or nil,
+						last = now - age,
+						by = message.by,
+					}
+			end
+		end
+	end
+end
+-- Pause room traffic during target fights. Personal bosses keep polling so the next fight can yield to a find.
+local function pollDue(room)
+	local kind = App.ActiveTask
+	if kind == "vic" or kind == "wnd" or kind == "mon" then
+		room.paused = true
+		return false
+	end
+	if room.paused then
+		room.paused, room.nextPoll = nil, 0
+	end
+	return os.clock() >= room.nextPoll
+end
+-- Adds one to a report outcome the Main did not take itself (R4): "warned" (a searcher said it was gone) or
+-- "expired" (it aged out untaken, including reports this Main's settings skip). Sent with the takes counts.
+function Backend:CountReport(outcome)
+	local stats = App.Stats and App.Stats.s
+	if type(stats) ~= "table" then
+		return
+	end
+	local takes = type(stats.takes) == "table" and stats.takes or {}
+	takes[outcome] = Logic.number(takes[outcome], 0, 0) + 1
+	stats.takes = takes
+end
+-- Forgets room state that is too old, or beyond its cap.
+function Backend:ExpireRoom(room)
+	local now = os.time()
+	for job, event in pairs(room.events) do
+		if now - event.last > 270 then
+			room.events[job] = nil
+			self:CountReport("expired")
+		end
+	end
+	for _, entries in ipairs({
+		{ room.ids, 600, 2048 },
+		{ room.visited, 600, 512 },
+		{ room.peers, 90, 512 },
+		{ room.skipped, 240, 512 },
+	}) do
+		local count = 0
+		for key, value in pairs(entries[1]) do
+			local timestamp = type(value) == "table" and value.last or value
+			if now - timestamp > entries[2] or count >= entries[3] then
+				entries[1][key] = nil
+			else
+				count = count + 1
+			end
+		end
+	end
+end
+function Backend:PollRoom()
+	local room, config = App.Room, App.Config
+	if config.nobackend or config.room == "" or not pollDue(room) then
+		return
+	end
+	local requestedRoom, requestedRelay = config.room, config.relay
+	local topic = Logic.topic(requestedRoom)
+	if room.topic ~= topic then
+		room.topic, room.cursor, room.events, room.ids, room.peers, room.visited = topic, nil, {}, {}, {}, {}
+		room.skipped = {}
+	end
+	room.nextPoll = os.clock() + 3
+	local longPoll = os.clock() >= (room.shortPollUntil or 0)
+	local path = "/" .. topic .. "/json?poll=1&since=" .. Http:UrlEncode(room.cursor or "5m")
+	local response = self:Request(path .. (longPoll and "&wait=25" or ""), nil, longPoll and 28 or 6)
+	if
+		not App:OwnsClient()
+		or App.Room ~= room
+		or App.Config.room ~= requestedRoom
+		or App.Config.relay ~= requestedRelay
+	then
+		return
+	end
+	if not response or response.StatusCode ~= 200 then
+		if longPoll and (not response or response.StatusCode == 400 or response.StatusCode == 422) then
+			room.shortPollUntil = os.clock() + 60
+			room.nextPoll = os.clock() + 1
+			return
+		end
+		room.failures = room.failures + 1
+		room.nextPoll = os.clock() + math.min(60, 3 * 2 ^ math.min(room.failures, 5))
+		return
+	end
+	room.failures = 0
+	for key, value in pairs(type(response.Headers) == "table" and response.Headers or {}) do
+		if type(key) == "string" and key:lower() == "x-bubblehop-long-poll" and value == "1" then
+			room.nextPoll = os.clock() + 0.25
+			break
+		end
+	end
+	local lines = 0
+	for line in response.Body:gmatch("[^\r\n]+") do
+		lines = lines + 1
+		if lines > 256 then
+			break
+		end
+		local ok, envelope = pcall(Http.JSONDecode, Http, line)
+		if ok then
+			self:HandleEnvelope(envelope)
+		end
+	end
+	self:ExpireRoom(room)
+end
+function Backend:Heartbeat()
+	if App.Config.nobackend or App.Config.room == "" then
+		return
+	end
+	local sprouts = {}
+	for _, rarity in ipairs(Logic.SproutRarities) do
+		if Logic.modeEnabled(App.Config, "spr") and Logic.sproutAllowed(App.Config, rarity) then
+			sprouts[#sprouts + 1] = rarity
+		end
+	end
+	-- Searchers keep only the rarities listed here, so an unrecognised sprout is listed when it is allowed.
+	if Logic.modeEnabled(App.Config, "spr") and Logic.sproutAllowed(App.Config, "Unknown") then
+		sprouts[#sprouts + 1] = "Unknown"
+	end
+	self:Publish({
+		t = "here",
+		nonce = Http:GenerateGUID(false),
+		name = Player.Name,
+		role = self:Role() == "main" and "Main" or "Solo",
+		mode = App.Config.mode,
+		s = { sprouts = sprouts },
+		job = App.Job,
+	})
+end
+-- True when a searcher in the room is working: the relay counted one in its last dashboard reply, or one has
+-- checked in ("here") recently.
+function Backend:SearchersActive()
+	local now = os.time()
+	local counted = App.Room.searchers
+	if counted and counted.count > 0 and counted.room == App.Config.room and now - counted.at < 150 then
+		return true
+	end
+	for name, peer in pairs(App.Room.peers) do
+		if name ~= Player.Name and peer.role == "Alt" and now - (tonumber(peer.last) or 0) < 120 then
+			return true
+		end
+	end
+	-- A report from another account in the last 2 minutes also proves searchers are working, even if
+	-- their "here" check-ins were missed.
+	for _, event in pairs(App.Room.events) do
+		if event.by ~= Player.Name and now - (tonumber(event.last) or 0) < 120 then
+			return true
+		end
+	end
+	return false
+end
+function Backend:NextEvent()
+	if App.Config.nobackend then
+		return nil
+	end
+	local room, now = App.Room, os.time()
+	local candidates, priority, newest = {}, 0, -math.huge
+	local zones = workspace:FindFirstChild("FlowerZones")
+	for _, event in pairs(room.events) do
+		local skippedAt = room.skipped and room.skipped[event.job]
+		local field = zones and zones:FindFirstChild(event.field)
+		local matching = Logic.modeEnabled(App.Config, event.kind)
+			and event.job ~= App.Job
+			and now - event.last < 240
+			and (not skippedAt or now - skippedAt >= 240)
+			-- Hopping to a find in a field we are not allowed into yet would only waste the trip.
+			and (not field or App:FieldAllowed(field, event.kind == "spr" and App.Config.fieldsoff or nil))
+		if event.kind == "mon" then
+			matching = matching and App:BeeCount() >= 25
+		elseif event.kind == "vic" then
+			matching = matching and Logic.vicAllowed(App.Config, event.lvl, event.gifted)
+		elseif event.kind == "wnd" then
+			matching = matching and Logic.windyAllowed(App.Config, event.lvl)
+		elseif event.kind == "spr" then
+			matching = matching and Logic.sproutAllowed(App.Config, event.rarity)
+		end
+		if matching then
+			local rank = Logic.ReportKindPriority[event.kind]
+			if event.kind == "vic" and event.gifted then
+				rank = rank + Logic.GiftedVicBonus
+			end
+			if rank > priority then
+				table.clear(candidates)
+				priority, newest = rank, event.last
+			end
+			if rank == priority then
+				candidates[#candidates + 1] = event
+				newest = math.max(newest, event.last)
+			end
+		end
+	end
+	-- Anchor the age window once per priority group. A pairwise age gap can
+	-- let an older report win or lose depending on the iteration order.
+	local best
+	for _, event in ipairs(candidates) do
+		if newest - event.last <= Logic.REPORT_FRESH_GAP and Logic.eventBefore(event, best, App.Stats and App.Stats.vicodds) then
+			best = event
+		end
+	end
+	return best
+end
+
+-- ---- Hop (BubbleHop's). PrepareHop is FrostHop's own pre-hop work (planters, bosses, loot), so it is shimmed.
+function App:PrepareHop() return true end
+function App:HopBlocked() return false end
+App.BootReady = true
+function App:FieldAllowed() return true end
+function App:BeeCount() return 25 end
+
+function App:Hop(generation, destination, manual, hiveUnavailable)
+	if not self:IsRunning(generation) or self.Hopping or (self.Config.donthop and not self.Config.nobackend and not manual and not destination) then
+		return false
+	end
+	if self:HopBlocked() then
+		return false
+	end
+	if Environment.queue ~= false and not self.BootReady then
+		self:SetStatus("Reload loader is unavailable. Check executor file permissions")
+		return false
+	end
+	self.Hopping = true
+	local resumeWorker = self.FarmWorker and self.FarmWorker ~= coroutine.running() and self.TaskThread ~= coroutine.running()
+	if resumeWorker then
+		-- A worker cancelled while converting never reaches StopConversion, and a stuck Converting flag would stop
+		-- the collector for the rest of the server if the hop then fails.
+		if self.Converting then
+			self:StopConversion()
+		end
+		pcall(task.cancel, self.FarmWorker)
+		self.FarmWorker = nil
+		self.Generation = self.Generation + 1
+		generation = self.Generation
+	end
+	self:CancelMovement()
+	self:DestroyPlatform()
+	self:DestroyBossRamp()
+	-- Hops to a searcher's find are urgent: the find is gone within minutes.
+	local urgent = destination ~= nil and destination ~= self.Job and not manual
+	local ready, prepared, reason = pcall(self.PrepareHop, self, generation, urgent, hiveUnavailable, not destination and (not manual or self.TaskKind == "idle"))
+	if not ready then
+		self:Log("Before-hop work failed: " .. tostring(prepared))
+		prepared, reason = false, "Before-hop work failed. See console"
+	end
+	if not prepared then
+		self:FinishHop(generation, resumeWorker)
+		if self:IsRunning(generation) then
+			self:SetStatus(reason or "Finishing work before hopping")
+		end
+		return false
+	end
+	local room = self.Room
+	local reported = destination and destination ~= self.Job and not manual
+	if reported and self.Config.nobackend then
+		self:FinishHop(generation, resumeWorker)
+		return false
+	end
+	if destination and destination ~= self.Job and not self.Config.nobackend then
+		self:AnnounceTake(destination)
+	end
+	if self.Take then
+		-- Leaving before the reported target was fought: it was not found here.
+		self:NoteTake("gone")
+	end
+	self:Save()
+	if QueueTeleport and Environment.queue ~= false then
+		pcall(QueueTeleport, 'getgenv().queue = true loadstring(readfile("BubbleHop/readable_boot.lua"))()')
+	elseif Environment.queue ~= false then
+		self:Log("Executor has no teleport queue. Put BubbleHop/readable_boot.lua in autoexec for reloads")
+	end
+	local fullDeadline, aborted = self:TeleportAttempts(generation, destination, reported)
+	if aborted then
+		self:FinishHop(generation, resumeWorker)
+		return false
+	end
+	self:HopGaveUp(generation, destination, reported, room, fullDeadline)
+	self:FinishHop(generation, resumeWorker)
+	return false
+end
+function App:FinishHop(generation, resumeWorker)
+	if self.Generation ~= generation then
+		return
+	end
+	self.Hopping = false
+	if resumeWorker and self.Running and not self.FarmWorker then
+		self.Running = false
+		self:Start()
+	end
+end
+
+-- ---- Level and sprout filters (BubbleHop's) ----
+
+-- Level filters. An unknown level (0) passes; min and max may be given in either order.
+function Logic.levelAllowed(level, minimum, maximum)
+	level = tonumber(level) or 0
+	local low, high = math.min(minimum or 1, maximum or 25), math.max(minimum or 1, maximum or 25)
+	return level <= 0 or (level >= low and level <= high)
+end
+function Logic.vicAllowed(config, level, gifted)
+	if config.giftedonly == true and gifted ~= true then
+		return false
+	end
+	return Logic.levelAllowed(level, config.vicmin, config.vicmax)
+end
+function Logic.windyAllowed(config, level)
+	return Logic.levelAllowed(level, config.windymin, config.windymax)
+end
+function Logic.sproutAllowed(config, rarity)
+	local key = Logic.SproutOptions[rarity]
+	return key ~= nil and config[key] ~= false
+end
+
+-- ---- Shim: App methods that belong to BubbleHop's farm scheduler. FrostHop does its own equivalents, so
+-- these report "nothing pending" and keep the hop path self-contained.
+function App:StopConversion() end
+function App:DestroyPlatform() end
+function App:DestroyBossRamp() end
+function App:CancelMovement() end
+function App:Start() if FHK.restartRun then FHK.restartRun() end end
+function App:Role() return cfg.roleMain and "main" or "solo" end
+function App:Character()
+	local char = lp.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 and root then return char, hum, root end
+	return nil
+end
+function App:Read(path, fallback, raw) return fallback end
+function App:Write(path, value, raw) return false end
+function App:LoadingScreenUp() return nil end
+function App:HideLoadingScreen() end
+
+end -- BubbleHop engine block
+
+-- Hop: BubbleHop's App:Hop does the work (destination from BubbleHop's room events, else its server lease/pick,
+-- else Roblox matchmaking; teleport attempts; bounce). FrostHop keeps only the busy check before a hop.
+local BH = FHK.BH
 local function hop(skipPre, allowNow)
 if hopping then return end
 if not allowNow and not cfg.roleAlt and FHK.scanNow then
@@ -3490,175 +4506,30 @@ end
 end
 hopping = true
 FHK.hopShow = true
-FHK.backendBad = FHK.backendBad or {}
+BH:SyncConfig()
+local generation = BH.Generation
 task.spawn(function()
--- A save error blocks hops (noteSaveErr): wait it out before teleporting.
-while hopping and not shuttingDown and FHK.saveBlockUntil > os.clock() do
-pcall(TeleportService.TeleportCancel, TeleportService)
-tpBusy = false
-setStatus(string.format("Data still saving (error #%d), waiting %ds before the next hop", FHK.saveStreak, math.ceil(FHK.saveBlockUntil - os.clock())))
-task.wait(0.5)
+local destination = nil
+if BH.Config.room ~= "" and not BH.Config.nobackend then
+local okE, event = pcall(BH.Backend.NextEvent, BH.Backend)
+if okE and event then destination = event.job end
 end
-if not hopping or shuttingDown then
+local ok, err = pcall(BH.Hop, BH, generation, destination, destination == nil)
+if not ok then setStatus("Hop error: " .. tostring(err):sub(1, 80)) end
 hopping = false
 FHK.hopShow = false
-return
-end
-
-if not skipPre and not (nextServer and nextServer.fromAlt) and not RLY.hasFind() and RLY.F and RLY.F.beforeHop then
-pcall(RLY.F.beforeHop, function() return hopping and not shuttingDown and not RLY.hasFind() end)
-end
-if not hopping then return end
-
--- 1. a find in the room; 2. a server picked just before (fresh only); 3. the server pick now.
--- Backend (BubbleHop relay) and alt finds are polled before any server is chosen, as BubbleHop does. Without this
--- poll no backend report reaches the take logic, so no backend server was ever joined.
-local function lookFinds()
-if os.clock() - (FHK.lastPollAt or 0) >= 1 then pcall(FHK.bubblePoll) end
-RLY.refreshFinds()
-return RLY.takeJob()
-end
-local dest = lookFinds()
-if not dest then
-for _ = 1, 4 do
-if not hopping then break end
-task.wait(0.2)
-dest = lookFinds()
-if dest then break end
-end
-end
-if not dest and nextServer and nextServer.id and os.clock() - (nextServerAt or 0) <= 90 then dest = nextServer end
-nextServer = nil
-if dest and dest.id == game.JobId then dest = nil end
-if not dest then
-setStatus("Finding a server...")
-local okP, picked = pcall(pickServer)
-if okP and picked and picked.id then dest = picked end
-end
--- A find that showed up while the server was picked beats a plain server.
-if hopping and not (dest and (dest.fromAlt or dest.backend)) then
-local late = lookFinds()
-if late then dest = late end
-end
-if not dest then
--- Nothing usable: a target that spawned during the check keeps us here, otherwise matchmaking decides.
-local r = FHK.scanNow and FHK.scanNow() or {}
-if r.vic or r.windy or r.spr or r.mondo or r.boss then
-hopping = false
-FHK.hopShow = false
-setStatus("Target spawned during the hop check, staying")
-FHK.restartRun()
-return
-end
-dest = { random = true, playing = "any" }
-end
-
-local reported = (dest.fromAlt or dest.backend) and true or false
-if reported then FHK.joinKind, FHK.joinKindAt = dest.kind, os.clock() end
-if reported then
-setStatus("Joining find - " .. tostring(RLY.KIND[dest.kind] or "find"))
-cfg.followJob, cfg.followAt = dest.id, os.time()
-if cfg.roleMain then RLY.joiningJob, RLY.joiningAt, RLY.kick = dest.id, os.time(), true end
-if FHK.postTake then FHK.postTake(dest.id) end
-saveCfg()
-end
-
-cfg.lastHopWhy = string.sub(tostring(statusText or ""), 1, 120)
-cfg.session.hops = cfg.session.hops + 1
-cfg.stats.hops = cfg.stats.hops + 1
-saveCfg()
-saveRewards()
-if FHK.evt then FHK.evt("hop") end
-
-local function tpTo(sv)
-FHK.lastTpJob = sv.id
-local ok, err
-if sv.random then
-cfg.matchmadeAt = os.time()
-saveCfg()
-ok, err = pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
-else
-cfg.matchmadeAt = nil
-FHK.markHop()
-ok, err = pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, sv.id, lp)
-end
-if not ok then
-if sv.id then FHK.failedJob = sv.id end
-tpFailed = true
-end
-return ok, err
-end
-local fullDeadline, landed = nil, false
-for attempt = 1, 6 do
-if not hopping or shuttingDown then break end
-if fullDeadline and os.clock() >= fullDeadline then break end
-local target = dest
-if attempt > 1 and not reported then
-setStatus("Looking up a new server")
-local okP, picked = pcall(pickServer)
-target = (okP and picked and picked.id) and picked or { random = true, playing = "any" }
-end
-if target.id then FHK.markSeen(target.id) end
-setStatus("Hopping (attempt " .. attempt .. ")")
-pcall(TeleportService.TeleportCancel, TeleportService)
-FHK.lastTeleportMsg = nil
-tpBusy, tpFailed = false, false
-local sent = tpTo(target)
-if sent then
-local started, transferDeadline = os.clock(), nil
-while hopping and not shuttingDown and not tpFailed do
-if tpBusy and not transferDeadline then
-transferDeadline = os.clock() + 60
-setStatus("Roblox is transferring to another server")
-end
-if os.clock() >= (transferDeadline or started + 10) then
-tpFailed = true
-break
-end
-task.wait(0.2)
-end
-else
-tpFailed = true
-end
-if not hopping or shuttingDown then break end
-if not tpFailed then
-landed = true
-break
-end
-
-if target.id then FHK.failedJob = target.id end
-local msg = string.lower(FHK.lastTeleportMsg or "")
-if msg:find("full", 1, true) then
-fullDeadline = fullDeadline or os.clock() + (reported and 20 or 8)
-end
-if reported and not fullDeadline and attempt >= 2 then break end
-if attempt < 6 then
-if fullDeadline then
-local remaining = fullDeadline - os.clock()
-if remaining <= 0 then break end
-setStatus("Server full. Waiting for a slot")
-task.wait(math.min(attempt + 2, remaining))
-else
-task.wait(math.min(attempt, 3))
-end
-end
-end
-
-if not landed and hopping and not shuttingDown then
-if reported then
-FHK.backendBad[dest.id] = os.time()
-setStatus(fullDeadline and "Server full. Checking the next report" or "Server unavailable. Checking the next report")
-else
-setStatus("Teleport attempts exhausted. Retrying on the next scan")
-end
-end
-hopping = false
-FHK.hopShow = false
-tpBusy, tpFailed = false, false
-if not landed then FHK.restartRun() end
 end)
 end
-
+-- BubbleHop's room loops: presence and reports (polling 1 s or long-poll, heartbeat every 60 s).
+task.spawn(function()
+while not shuttingDown do
+BH:SyncConfig()
+local ok, err = pcall(BH.Backend.PollRoom, BH.Backend)
+if not ok then print("[FrostHop] room poll: " .. tostring(err)) end
+task.wait(0.25)
+end
+end)
+task.spawn(function() BH.Backend:HeartbeatLoop() end)
 local runId = 0
 local function stopRun()
 runId = runId + 1
@@ -3675,40 +4546,14 @@ hopping = false
 FHK.hopShow = false
 runId = runId + 1
 FHK.noteSaveErr(why)
-local msg = string.sub(tostring(why or "error"), 1, 40)
-setStatus("Connection problem (" .. msg .. "), rejoining")
+setStatus("Connection problem (" .. string.sub(tostring(why or "error"), 1, 40) .. "), rejoining")
 saveCfg()
 saveRewards()
+-- BubbleHop's own rejoin (App:RejoinStuck): 3 stuck rejoins in 10 minutes, then a 5 minute wait.
 task.spawn(function()
-local n = 0
-while recovering and not shuttingDown and cfg.enabled do
-if FHK.saveBlockUntil > os.clock() then
-while recovering and not shuttingDown and cfg.enabled and os.clock() < FHK.saveBlockUntil do
-setStatus(string.format("Data still saving (error #%d), waiting %ds before hopping", FHK.saveStreak, math.ceil(FHK.saveBlockUntil - os.clock())))
-task.wait(0.5)
-end
-end
-n = n + 1
-pcall(TeleportService.TeleportCancel, TeleportService)
-local srv
-if cfg.roleMain then
-local okF, f = pcall(RLY.takeJob)
-if okF and f then srv = f end
-end
-if not srv and n % 3 ~= 0 then
-local ok, res = pcall(pickServer)
-if ok then srv = res end
-end
-if srv then
-FHK.markSeen(srv.id)
-setStatus("Rejoining (try " .. n .. ")")
-FHK.markHop() pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, srv.id, lp)
-else
-setStatus("Rejoining any server (try " .. n .. ")")
-pcall(TeleportService.Teleport, TeleportService, game.PlaceId, lp)
-end
-task.wait(n < 4 and 8 or 15)
-end
+BH:SyncConfig()
+pcall(BH.RejoinStuck, BH, BH.Generation)
+recovering = false
 end)
 end
 local function errorText()
@@ -3811,7 +4656,6 @@ local function alive() return my == runId and cfg.enabled end
 RLY.F.hiveBusy = (cfg.autoClaimHive and not cfg.roleAlt) and true or false
 task.spawn(function()
 setStatus("Loading server...")
-prefetch()
 workspace:WaitForChild("Monsters", 10)
 do
 local t0 = os.clock()
@@ -3920,7 +4764,6 @@ local now = os.clock()
 if FHK.lagAt and now - FHK.lagAt < 1 then for k in pairs(goneAt) do goneAt[k] = nil end end
 if now - (FHK.nextRefreshAt or 0) >= 30 and (r.vic or r.windy or r.spr or r.mondo or r.boss) then
 FHK.nextRefreshAt = now
-task.spawn(prefetch)
 end
 if RLY.F then
 if r.vic then RLY.F.foundVic = true end
@@ -7572,7 +8415,6 @@ while not done and os.clock() - t0 < 45 do
 task.wait(0.1)
 if os.clock() >= nextLook then
 nextLook = os.clock() + 5
-if FHK.searchWhileWaiting then pcall(FHK.searchWhileWaiting) end
 end
 end
 cancelled = true
@@ -10492,6 +11334,7 @@ local pSet = addTab("Settings", "Settings", "Movement, panel, server limits and 
 
 local cServer = card(pSet, "Server")
 addStepper(cServer, "Max players", "maxPlayers", 1, 6, 1)
+addToggle(cServer, "Use backend (BubbleHop relay)", "useBackend")
 addSlider(cServer, "Max ping (0 = off)", "maxPing", 0, 150, nil, nil, "ms")
 local cAuto = card(pSet, "Auto load")
 addToggle(cAuto, "Auto load script after teleport", "autoLoad", function()
