@@ -303,13 +303,14 @@ cfg.mobDodgeRange = tonumber(cfg.mobDodgeRange) or 15
 cfg.tweenSpeed = tonumber(cfg.tweenSpeed) or 40
 cfg.lootTweenSpeed = tonumber(cfg.lootTweenSpeed) or 200
 cfg.walkRadius = tonumber(cfg.walkRadius) or 35
-cfg.walkSpeed = math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
+cfg.walkSpeed = math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 140)
 cfg.tokenGap = 0.022
 if not cfg.allOnV1 then
 for k in pairs(cfg) do
 if string.find(k, "^rare%u") then cfg[k] = true end
 end
 cfg.rareOn, cfg.damageTokens, cfg.farmTokens, cfg.babyLove = true, true, true, true
+cfg.farmOn, cfg.farmTokens, cfg.autoClaimHive = true, true, true
 cfg.allOnV1 = true
 end
 if tostring(cfg.babyLoveId or "") == "" then cfg.babyLoveId = "1472256444" end
@@ -516,6 +517,8 @@ errSince, t0 = nil, os.clock()
 local nowT = os.time()
 local tries = nowT - (tonumber(cfg.loadRejoinAt) or 0) < 600 and (tonumber(cfg.loadRejoins) or 0) or 0
 cfg.loadRejoins, cfg.loadRejoinAt = tries + 1, nowT
+cfg.health = cfg.health or {}
+cfg.health.stuckloads = (tonumber(cfg.health.stuckloads) or 0) + 1
 pcall(saveCfg)
 if tries >= 3 then
 local dl = os.clock() + 300
@@ -2173,6 +2176,8 @@ return nil
 end
 if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
 local code = okR and type(res) == "table" and res.StatusCode or nil
+FHK.relayNote(code)
+FHK.noteDate(res)
 local transient = (not code) or code == 429 or code >= 500
 FHK.leaseFailUntil = os.time() + (transient and 15 or 300)
 return nil
@@ -3186,14 +3191,63 @@ return ("nh_%08x%08x"):format(first, second)
 end
 FHK.bubblePeers, FHK.bubbleIds, FHK.bubbleCursor = {}, {}, "5m"
 FHK.taken = {}
-FHK.bubbleReq = function(method, path, body)
+-- BubbleHop's relay rules: a failure is no answer or a 5xx/429. Five in a row pause relay requests for 60 s, except the
+-- server lease (/h/hop), which is never paused. Topic publishes get a second attempt after no answer or a 5xx (never a 429).
+FHK.relayFails, FHK.relayQuietUntil = 0, 0
+FHK.relayNote = function(code)
+if code and code ~= 429 and code < 500 then FHK.relayFails, FHK.relayQuietUntil = 0, 0 return end
+FHK.relayFails = FHK.relayFails + 1
+if FHK.relayFails >= 5 then FHK.relayQuietUntil = os.clock() + 60 end
+end
+local HTTP_MONTHS = { Jan = 1, Feb = 2, Mar = 3, Apr = 4, May = 5, Jun = 6, Jul = 7, Aug = 8, Sep = 9, Oct = 10, Nov = 11, Dec = 12 }
+FHK.httpDate = function(value)
+if type(value) ~= "string" then return nil end
+local day, month, year, hour, minute, second = value:match("(%d+) (%a+) (%d+) (%d+):(%d+):(%d+) GMT")
+month = HTTP_MONTHS[month or ""]
+if not month then return nil end
+local y, m, d = tonumber(year), month, tonumber(day)
+y = m <= 2 and y - 1 or y
+local era = (y >= 0 and y or y - 399) // 400
+local yoe = y - era * 400
+local doy = (153 * (m + (m > 2 and -3 or 9)) + 2) // 5 + d - 1
+local doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+local days = era * 146097 + doe - 719468
+return days * 86400 + tonumber(hour) * 3600 + tonumber(minute) * 60 + tonumber(second)
+end
+FHK.clockOffsetOf = function(current, sample)
+if type(sample) ~= "number" or math.abs(sample) > 86400 then return current end
+if type(current) ~= "number" or math.abs(sample - current) > 30 then return sample end
+return current * 0.8 + sample * 0.2
+end
+FHK.noteDate = function(res)
+if type(res) ~= "table" or type(res.Headers) ~= "table" then return end
+for key, value in pairs(res.Headers) do
+if type(key) == "string" and key:lower() == "date" then
+local server = FHK.httpDate(value)
+if server then FHK.clockOffset = FHK.clockOffsetOf(FHK.clockOffset, server - os.time()) end
+break
+end
+end
+end
+FHK.bubbleReq = function(method, path, body, attempts)
 if not FHK.httpRequest then return nil end
-local ok, res = pcall(FHK.httpRequest, {
+if path:sub(1, 6) ~= "/h/hop" and os.clock() < FHK.relayQuietUntil then return nil end
+local limit = math.min(attempts or ((method == "POST" and path:sub(1, 3) ~= "/h/") and 2 or 1), 2)
+local res
+for attempt = 1, limit do
+local ok, r = pcall(FHK.httpRequest, {
 Url = FHK.BUBBLE_RELAY .. path, Method = method,
 Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
 Body = body,
 })
-return ok and type(res) == "table" and res or nil
+res = ok and type(r) == "table" and r or nil
+local code = res and tonumber(res.StatusCode) or nil
+if path:sub(1, 6) ~= "/h/hop" then FHK.relayNote(code) end
+FHK.noteDate(res)
+if code and (code == 429 or code < 500) then break end
+if attempt < limit then task.wait(0.5 + math.random()) end
+end
+return res
 end
 -- BubbleHop's own "take" message: tells the room this account is going to that server.
 FHK.postTake = function(job)
@@ -3250,6 +3304,7 @@ RLY.finds[fid] = { id = fid, kind = ({ spr = "sprout", vic = "vic", wnd = "windy
 place = game.PlaceId, from = type(m.name) == "string" and m.name or "Other account", to = "", t = sn - math.max(0, age), backend = true }
 end
 end
+if okM and type(m) == "table" and m.t == "cmd" and m.name == lp.Name then FHK.dashNext = 0 end
 if okM and type(m) == "table" and m.t == "here" and type(m.name) == "string" and m.name ~= lp.Name then
 local known = FHK.bubblePeers[m.name]
 FHK.bubblePeers[m.name] = { role = m.role, job = m.job, last = os.time() }
@@ -3400,6 +3455,7 @@ dest = { random = true, playing = "any" }
 end
 
 local reported = (dest.fromAlt or dest.backend) and true or false
+if reported then FHK.joinKind, FHK.joinKindAt = dest.kind, os.clock() end
 if reported then
 setStatus("Joining find - " .. tostring(RLY.KIND[dest.kind] or "find"))
 cfg.followJob, cfg.followAt = dest.id, os.time()
@@ -3984,7 +4040,7 @@ end)
 end
 local cur = hum.WalkSpeed
 if F.lastWS == nil or math.abs(cur - F.lastWS) > 0.01 then F.baseWS = cur end
-local want = F.walkOverride or math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 90)
+local want = F.walkOverride or math.clamp(tonumber(cfg.walkSpeed) or 50, 16, 140)
 
 F.lastWS = want
 if math.abs(cur - want) > 0.01 then hum.WalkSpeed = want end
@@ -4179,7 +4235,11 @@ end
 local d = flat(hrp.Position, pos)
 if fast == "scale" then speed = F.scaleSpeed(d) end
 if d <= stop and math.abs(hrp.Position.Y - pos.Y) < 14 then return "ok" end
-if os.clock() > limit and (os.clock() > limit + 10 or not (FHK.lagAt and os.clock() - FHK.lagAt < 3)) then return "stuck" end
+if os.clock() > limit and (os.clock() > limit + 10 or not (FHK.lagAt and os.clock() - FHK.lagAt < 3)) then
+cfg.health = cfg.health or {}
+cfg.health.route = (tonumber(cfg.health.route) or 0) + 1
+return "stuck"
+end
 
 
 local refZone = targetZone or zoneAt(hrp.Position)
@@ -4871,7 +4931,12 @@ end
 end
 return out
 end
-local function countToken() cfg.session.tokens = (cfg.session.tokens or 0) + 1 end
+local function countToken()
+cfg.session.tokens = (cfg.session.tokens or 0) + 1
+local lk = F.lock and F.lock.label
+if lk == "Windy Bee" then cfg.session.wtokens = (cfg.session.wtokens or 0) + 1
+elseif lk == "Mondo Chick" then cfg.session.mtokens = (cfg.session.mtokens or 0) + 1 end
+end
 function F.rewardUp(center)
 if not center then return false end
 for _, tk in ipairs(tokensNear(center, 90, false, 60, true)) do
@@ -4884,6 +4949,7 @@ function F.touchToken(p, abort, maxd, walk, quick)
 local t0 = os.clock()
 local y0 = p.Position.Y
 local fired = 0
+local moveSent = false
 F.moving = (F.moving or 0) + 1
 local ok = pcall(function()
 while p.Parent and os.clock() - t0 < 0.7 do
@@ -4893,9 +4959,11 @@ local _, hrp = parts()
 if not hrp then break end
 local tp = p.Position
 if (hrp.Position - tp).Magnitude > (maxd or 40) then break end
+local close = true
 if walk then
 local _, _, hum = parts()
-if hum then hum:MoveTo(tp) end
+if hum and not moveSent then moveSent = true hum:MoveTo(tp) end
+close = (hrp.Position - tp).Magnitude <= 2
 else
 
 setNoclip(true)
@@ -4905,8 +4973,10 @@ if fy and tp.Y - fy <= 14 then ty = fy + F.standHeight() end
 hrp.CFrame = CFrame.new(tp.X, ty, tp.Z) * (hrp.CFrame - hrp.CFrame.Position)
 hrp.AssemblyLinearVelocity = Vector3.zero
 end
+if close then
 if firetouchinterest then pcall(function() firetouchinterest(hrp, p, 0) firetouchinterest(hrp, p, 1) end) end
 fired = fired + 1
+end
 
 if quick and fired >= 2 then break end
 RunService.Heartbeat:Wait()
@@ -4997,12 +5067,14 @@ local rel = Vector3.new(t.pos.X - a.X, 0, t.pos.Z - a.Z)
 local along = rel:Dot(dir)
 local side = (rel - dir * along).Magnitude
 if along > 2 and along < len - 2 and side <= F.ROUTE_WIDTH then
-out[#out + 1] = { part = t.part, along = along }
+out[#out + 1] = { part = t.part, along = along, rank = F.rankOf(t), dist = (t.pos - a).Magnitude }
 end
 end
 end
 table.sort(out, function(x, y) return x.along < y.along end)
 while #out > F.ROUTE_MAX do table.remove(out) end
+-- priority first (rank 1-20 before the rest), then nearest to me
+table.sort(out, function(x, y) if x.rank ~= y.rank then return x.rank < y.rank end return x.dist < y.dist end)
 return out
 end
 -- tween to the far token in one continuous run, flying through every token on the way
@@ -5117,7 +5189,7 @@ if not protected and F.abilityLocked() then return false end
 
 -- a rare the player has switched off from fast tween is walked to, never flown or tweened to
 local vicWalk = tok.vicWalk == true
-local walkIt = tok.walkOnly == true or vicWalk
+local walkIt = tok.walkOnly == true or vicWalk or tok.kind == "ability"
 local tweenSpd = (F.rankOf(tok) <= 20) and F.RARE_SPEED or "scale"
 local fastArg = (not walkIt) and tweenSpd or false
 local function ab() return (not p.Parent) or F.isCollecting(p) or (not protected and F.abilityLocked()) or (abort and abort()) end
@@ -5163,7 +5235,6 @@ if r2 == "aborted" then return false end
 walkIt = false
 end
 if walkIt then
-task.wait(0.1)
 if not p.Parent then countToken() return true end
 local got = F.touchToken(p, ab, 6, true)
 halt()
@@ -5231,8 +5302,8 @@ if tk.kind == "ability" then rank = 0 end
 local ri = F.rareItemOf(tk.part)
 if ri then rank = F.REWARD_RANK[ri[1]] or 99
 elseif tk.rare then rank = 99 end
-local fs = F.firstSeen[tk.part] or os.clock()
-return rank * 1e8 + fs
+local _, hrp = parts()
+return rank * 1e8 + (hrp and (tk.pos - hrp.Position).Magnitude or 0)
 end
 F.TOKEN_LIFE = 3
 F.AGE_W = 100
@@ -5461,9 +5532,8 @@ local now = os.clock()
 for _, tk in ipairs(tokensNear(center, radius, skipHT, maxDy or 30, dropsOnly, lootMode)) do
 if lootMode then
 local rank = F.rankOf(tk)
-local fs = F.firstSeen[tk.part] or 0
 if rank <= 20 then
-local sc = rank * 1e8 + fs
+local sc = rank * 1e8 + (tk.pos - hrp.Position).Magnitude
 if sc < bd then best, bd = tk, sc end
 else
 others[#others + 1] = tk
@@ -6926,6 +6996,11 @@ if os.clock() - started > 2 then
 cfg.session.kills = (cfg.session.kills or 0) + 1
 cfg.stats.kills = (cfg.stats.kills or 0) + 1
 if FHK.evt then FHK.evt("kill", t.label, t.kind) end
+local bkey = ({ ["King Beetle"] = "kb", ["Tunnel Bear"] = "tb", ["Coconut Crab"] = "crab" })[t.label]
+if bkey then
+cfg.session.bosses = cfg.session.bosses or {}
+cfg.session.bosses[bkey] = (cfg.session.bosses[bkey] or 0) + 1
+end
 if t.kind == "vic" then cfg.stats.vicKills = (cfg.stats.vicKills or 0) + 1 end
 if t.kind == "windy" then
 cfg.session.windyKills = (cfg.session.windyKills or 0) + 1
@@ -8786,8 +8861,7 @@ if FHK.canFile then pcall(writefile, FHK.FOLDER .. "/ui_state.txt", v and "1" or
 saveCfg()
 if not animate then
 main.Visible = not v
-square.Visible = v and cfg.pillStyle ~= "Rewards"
-FHK.rwFrame.Visible = v and cfg.pillStyle == "Rewards"
+square.Visible = v
 return
 end
 if v then
@@ -8844,13 +8918,11 @@ end)
 task.delay(0.3, function()
 if not cfg.collapsed then return end
 sqScale.Scale = 0.85
-square.Visible = cfg.pillStyle ~= "Rewards"
-FHK.rwFrame.Visible = cfg.pillStyle == "Rewards"
+square.Visible = true
 U.tween(sqScale, { Scale = 1 }, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
 end)
 else
 square.Visible = false
-FHK.rwFrame.Visible = false
 local target = targetScale()
 uiScale.Scale = target * 0.92
 veil.BackgroundTransparency = 0
@@ -9551,134 +9623,6 @@ live[#live + 1] = function() local s = d[2]() if v.Text ~= s then v.Text = s end
 end
 end
 local function stingersEarned() return earnedFor(11) end
-do
--- Rewards pill: wider, the rewards list scrolls inside its card, and it fades in with the window.
-local rw = new("Frame", { Name = "RewardsPill", Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(440, 470), BackgroundColor3 = C.bg, BorderSizePixel = 0, Visible = false, ZIndex = 2, Active = true, ClipsDescendants = true }, gui)
-U.round(rw, 22)
-U.stroke(rw, C.acc, 1, 0.55)
-U.pad(rw, 16, 16, 16, 16)
-U.listLayout(rw, 12)
-local rwScale = new("UIScale", { Scale = 1 }, rw)
-FHK.rwFrame = rw
-FHK.rwPanelCards = {}
-U.lbl(rw, { Size = UDim2.new(1, 0, 0, 34), Text = "Rewards tracker", Font = Enum.Font.GothamBold, TextSize = 24, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 1 })
-local grid = new("Frame", { Size = UDim2.new(1, 0, 0, 74), BackgroundTransparency = 1, LayoutOrder = 2 }, rw)
-new("UIGridLayout", { CellSize = UDim2.new(0.25, -6, 1, 0), CellPadding = UDim2.fromOffset(8, 0) }, grid)
-local function statBox(label, order)
-local b = new("Frame", { BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = order }, grid)
-FHK.rwPanelCards[#FHK.rwPanelCards + 1] = b
-U.round(b, 14)
-U.stroke(b, C.line, 1, 0.35)
-local v = U.lbl(b, { Position = UDim2.fromOffset(10, 8), Size = UDim2.new(1, -20, 0, 26), Text = "0", Font = Enum.Font.GothamBold, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
-U.lbl(b, { Position = UDim2.fromOffset(10, 38), Size = UDim2.new(1, -20, 0, 16), Text = label, TextSize = 12, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
-return v
-end
-local vVics = statBox("vics", 1)
-local vSpr = statBox("sprouts", 2)
-local vSting = statBox("stingers", 3)
-local vTime = statBox("time", 4)
--- the rewards card has a fixed height; its list scrolls inside it
-local rwCard = new("Frame", { Size = UDim2.new(1, 0, 0, 280), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = 3 }, rw)
-FHK.rwPanelCards[#FHK.rwPanelCards + 1] = rwCard
-U.round(rwCard, 14)
-U.stroke(rwCard, C.line, 1, 0.35)
-U.lbl(rwCard, { Position = UDim2.fromOffset(16, 10), Size = UDim2.new(1, -32, 0, 26), Text = "Rewards earned (session)", Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left })
-local scroll = new("ScrollingFrame", { Position = UDim2.fromOffset(12, 42), Size = UDim2.new(1, -24, 1, -50), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, rwCard)
-new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, scroll)
-local rwRows = {}
-for i = 1, 60 do
-local r = new("Frame", { Size = UDim2.new(1, -6, 0, 32), BackgroundTransparency = 1, LayoutOrder = i, Visible = false }, scroll)
-local lbl = U.lbl(r, { Size = UDim2.new(0.62, 0, 1, 0), Text = "", TextSize = 18, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
-local val = U.lbl(r, { Position = UDim2.new(0.62, 0, 0, 0), Size = UDim2.new(0.38, 0, 1, 0), Text = "", Font = Enum.Font.GothamBold, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right })
-rwRows[i] = { row = r, label = lbl, val = val }
-end
-local function rwRefresh()
-local rows = {}
-for i, rd in ipairs(FHK.REWARD_ROWS) do
-local v = 0
-for k, n in pairs(rewards.earned) do if fixedSets[i][norm(k)] then v = v + n end end
-if v > 0 then rows[#rows + 1] = { rd[1], fmt(v) } end
-end
-for k, n in pairs(rewards.earned) do
-if n > 0 and not fixedAll[norm(k)] then rows[#rows + 1] = { (string.gsub(tostring(k), "(%l)(%u)", "%1 %2")), fmt(n) } end
-end
-for i, slot in ipairs(rwRows) do
-local rd = rows[i]
-slot.row.Visible = rd ~= nil
-if rd then slot.label.Text, slot.val.Text = rd[1], rd[2] end
-end
-vVics.Text = fmt(cfg.session.vics or 0)
-vSpr.Text = fmt(cfg.session.sprouts or 0)
-vSting.Text = fmt(earnedFor(11))
-vTime.Text = FHK.fmtSession(FHK.sessionSecs())
-end
--- fades every background, text and outline in the panel from invisible to its own colour
-local function fadeIn(root)
-local info = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-root.BackgroundTransparency = 1
-U.tween(root, { BackgroundTransparency = 0 }, info)
-for _, d in ipairs(root:GetDescendants()) do
-if d:IsA("GuiObject") and d.BackgroundTransparency < 1 then
-local target = d.BackgroundTransparency
-d.BackgroundTransparency = 1
-U.tween(d, { BackgroundTransparency = target }, info)
-end
-if d:IsA("TextLabel") or d:IsA("TextButton") then
-local tt = d.TextTransparency
-d.TextTransparency = 1
-U.tween(d, { TextTransparency = tt }, info)
-end
-if d:IsA("UIStroke") then
-local tr = d.Transparency
-d.Transparency = 1
-U.tween(d, { Transparency = tr }, info)
-end
-end
-end
-FHK.syncRewardsLook = function()
-rw.BackgroundColor3 = main.BackgroundColor3
-rw.BackgroundTransparency = main.BackgroundTransparency
-for _, c in ipairs(rw:GetChildren()) do if c.Name == "ThemeClone" then c:Destroy() end end
-for _, c in ipairs(main:GetChildren()) do
-if c.Name == "DotBg" then
-local cl = c:Clone()
-cl.Name = "ThemeClone"
-cl.Parent = rw
-for _, d in ipairs(cl:GetDescendants()) do
-if d.Name == "DotHolder" and FHK.dotDrift then pcall(FHK.dotDrift, d) end
-end
-elseif c:IsA("UIGradient") then
-local cl = c:Clone()
-cl.Name = "ThemeClone"
-cl.Parent = rw
-end
-end
-for _, card in ipairs(FHK.rwPanelCards) do card.BackgroundTransparency = FHK.cardAlpha or 0 end
-end
-local wasOn = false
-task.spawn(function()
-while not shuttingDown do
-task.wait(0.5)
-if rw.Visible then
-pcall(rwRefresh)
-if not wasOn then
-wasOn = true
-rwScale.Scale = 0.9
-U.tween(rwScale, { Scale = 1 }, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
-pcall(FHK.syncRewardsLook)
-pcall(fadeIn, rw)
-end
-else
-wasOn = false
-end
-end
-end)
-makeDraggable(rw, rw, 440, 470, function() return 1 end, function() setCollapsed(false, true) end, function()
-cfg.sq.x = rw.Position.X.Offset
-cfg.sq.y = rw.Position.Y.Offset
-saveCfg()
-end)
-end
 section("OVERVIEW")
 local pMain = addTab("Main", "Main", "Overview, session stats and rewards")
 section("FARMING")
@@ -9786,9 +9730,6 @@ task.delay(2, function() b.Text = "Paste settings" end)
 end)
 addStepper(cMain, "Don't rejoin for (min)", "seenMins", 0, 120, 1)
 local cFarm = card(pMain, "Farming")
-addToggle(cFarm, "Auto farm (walk / tween)", "farmOn")
-addToggle(cFarm, "Collect my tokens", "farmTokens")
-addToggle(cFarm, "Auto claim hive", "autoClaimHive")
 addStat(cFarm, "Hive", function() local F = RLY.F return (F and F.hiveNote) or "-" end)
 addStat(cFarm, "Activity", function()
 local F = RLY.F
@@ -10768,7 +10709,7 @@ end
 do
 local cMove = card(pSet, "Movement")
 addToggle(cMove, "Custom walk speed", "walkSpeedOn")
-addSlider(cMove, "Walk speed", "walkSpeed", 16, 90, nil, nil, " st/s")
+addSlider(cMove, "Walk speed", "walkSpeed", 16, 140, nil, nil, " st/s")
 addToggle(cMove, "Dodge mobs (walk out + jump)", "mobDodge")
 local tokNote = addNote(cMove, "Press the button to see which tokens are around you and how they are classified.", 44)
 local ttb = addButton(cMove, "Test token detection", function()
@@ -11734,7 +11675,6 @@ safeFx(FHK.applyWindowAnim)
 safeFx(FHK.restyleSliders)
 safeFx(FHK.applyTabLook, FHK.UI_NAME)
 safeFx(FHK.applyTextFx, FHK.UI_NAME == "Prismatichop")
-safeFx(FHK.syncRewardsLook)
 end
 if (cfg.themeIdx or 1) > #FHK.THEMES or (cfg.themeIdx or 1) < 1 then cfg.themeIdx = 1 end
 FHK.ddRegistry = FHK.ddRegistry or {}
@@ -12076,11 +12016,6 @@ end)
 if (cfg.uiStyleIdx or 1) > 1 then FHK.applyStyle(cfg.uiStyleIdx) end
 local cPanel = card(pSet, "Panel")
 do addToggle(cPanel, "Pop-ups for kills", "popups") end
-dropdown(cPanel, function() return "Pill style: " .. tostring(cfg.pillStyle) end, { "Classic", "Rewards" }, function(m)
-cfg.pillStyle = m
-pcall(saveCfg)
-setCollapsed(cfg.collapsed, false)
-end)
 addTextBox(cPanel, "Hide key", "hideKey", "RightShift")
 do
 RLY.F.popup = function(text)
@@ -12133,6 +12068,7 @@ addNote(cPerf, "Hide options apply right away. Destroy options run once per serv
 task.defer(function() if FHK.pfApply then pcall(FHK.pfApply) end end)
 end
 footer(pSet)
+if (cfg.themeIdx or 1) > 1 then pcall(FHK.applyTheme, cfg.themeIdx) end
 
 end)()
 local function shutdown()
@@ -12912,6 +12848,13 @@ elseif a == "config" and type(v) == "table" then
 for key, val in pairs(v) do pcall(FHK.dashCmd, { a = "set", k = key, v = val }) end
 end
 end
+FHK.activeMode = function()
+local lk = F.lock and F.lock.label
+if lk == "Vicious Bee" then return "vichop" elseif lk == "Windy Bee" then return "windy" elseif lk == "Mondo Chick" then return "mondo" end
+local map = { vic = "vichop", spr = "sprouts", wnd = "windy", windy = "windy", mon = "mondo", boss = "mondo", vichop = "vichop", sprouts = "sprouts", mondo = "mondo" }
+if FHK.joinKind and os.clock() - (FHK.joinKindAt or 0) < 300 then return map[FHK.joinKind] end
+return nil
+end
 FHK.dashReport = function()
 if not (FHK.httpRequest and FHK.canFile) then return end
 local code = FHK.dashCode and FHK.dashCode()
@@ -12930,7 +12873,7 @@ on = cfg.enabled and true or false,
 sid = tostring(ses.id or game.JobId),
 sent = DateTime.now().UnixTimestampMillis,
 uptime = math.floor(os.clock()),
-mode = cfg.hopVic and "vichop" or (cfg.hopSprouts and "sprouts") or (cfg.hopWindy and "windy") or "",
+mode = FHK.activeMode() or (cfg.hopVic and "vichop" or (cfg.hopSprouts and "sprouts") or (cfg.hopWindy and "windy") or ""),
 waitingForReports = (FHK.statusText and string.find(tostring(FHK.statusText), "waiting", 1, true) ~= nil) or false,
 status = (FHK.dashStatus and FHK.dashStatus()) or (cfg.enabled and "Running" or "Stopped"),
 players = #Players:GetPlayers(),
@@ -12941,21 +12884,21 @@ job = game.JobId,
 room = RLY.bubbleKey() or "",
 personalRoom = FHK.personalRoom and FHK.personalRoom() or "",
 hasHook = (cfg.whUrl and cfg.whUrl ~= "") and true or false,
-health = { route = 0, toy = 0, caps = 0, clockoff = 0, cancels = 0, stuckloads = 0, keys = 0 },
+health = { route = tonumber((cfg.health or {}).route) or 0, toy = 0, caps = 0, clockoff = math.floor(math.abs(tonumber(FHK.clockOffset) or 0) + 0.5), cancels = 0, stuckloads = tonumber((cfg.health or {}).stuckloads) or 0, keys = 0 },
 s = {
 id = tostring(ses.id or game.JobId),
 kills = ses.vics or 0, gifted = ses.gifted or 0, stingers = (FHK.stingerCount and FHK.stingerCount()) or 0,
 sprouts = ses.sprouts or 0, tokens = ses.tokens or 0,
-windy = ses.windy or 0, windyFound = ses.windy or 0, wtokens = 0,
-mondo = ses.mondo or 0, mtokens = 0, planters = ses.planters or 0,
+windy = ses.windy or 0, windyFound = ses.windy or 0, wtokens = ses.wtokens or 0,
+mondo = ses.mondo or 0, mtokens = ses.mtokens or 0, planters = ses.planters or 0,
 start = ses.start or now, hops = ses.hops or 0,
-loot = FHK.dashLoot(), mt = FHK.dashModeTimes(), srar = FHK.dashSrar(), boss = {},
+loot = FHK.dashLoot(), mt = FHK.dashModeTimes(), srar = FHK.dashSrar(), boss = ses.bosses or {},
 },
 cfg = {
 role = cfg.roleMain and "main" or (cfg.roleAlt and "alt" or "solo"),
 donthop = cfg.roleMain and true or false,
 maxplayers = cfg.maxPlayers,
-preferlow = true,
+preferlow = cfg.preferLow ~= false,
 hopvic = cfg.hopVic and true or false,
 hopsprouts = cfg.hopSprouts and true or false,
 hopwindy = cfg.hopWindy and true or false,
@@ -12967,6 +12910,7 @@ farmmoon = cfg.spMoon ~= false, farmsupreme = cfg.spSupreme ~= false,
 },
 }) end)
 if not okB then return end
+if os.clock() < FHK.relayQuietUntil then return end
 local okR, res = pcall(FHK.httpRequest, {
 Url = FHK.BUBBLE_RELAY .. "/h/s?code=" .. code .. "&name=" .. HttpService:UrlEncode(lp.Name),
 Method = "POST",
@@ -12974,9 +12918,17 @@ Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE
 Body = state,
 })
 FHK.dashPosted = os.time()
-if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then return end
+FHK.relayNote(okR and type(res) == "table" and tonumber(res.StatusCode) or nil)
+FHK.noteDate(res)
+if not okR or type(res) ~= "table" or res.StatusCode ~= 200 then
+FHK.dashFails = (FHK.dashFails or 0) + 1
+FHK.dashNext = os.clock() + math.min(120, 5 * 2 ^ math.min(5, FHK.dashFails))
+return
+end
 local okJ, body = pcall(HttpService.JSONDecode, HttpService, tostring(res.Body))
 if not okJ or type(body) ~= "table" then return end
+FHK.dashFails = 0
+FHK.dashNext = os.clock() + math.clamp(tonumber(body.n) or 15, 3, 60)
 local roomNow = RLY.bubbleKey() or ""
 FHK.searchers = (type(body.searchers) == "number" and roomNow ~= "") and { count = body.searchers, at = os.time(), room = roomNow } or nil
 if type(body.evack) == "table" then
@@ -12996,10 +12948,14 @@ FHK.saveReceipts()
 end
 end
 end
+FHK.dashNext = 0
 task.spawn(function()
 while not shuttingDown do
-task.wait(15)
-if not shuttingDown then pcall(FHK.dashReport) end
+task.wait(0.5)
+if not shuttingDown and os.clock() >= FHK.dashNext then
+FHK.dashNext = os.clock() + 15
+pcall(FHK.dashReport)
+end
 end
 end)
 if FHK.repeatArrival and cfg.enabled then
