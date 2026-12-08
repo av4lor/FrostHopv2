@@ -2795,6 +2795,7 @@ local App = {
 local Backend = {}
 App.Backend = Backend
 FHK.BH = App
+App.Alive = true -- App:OwnsClient() reads this; without it App:IsRunning is always false and App:Hop returns silently
 if type(cfg.bhStats) ~= "table" then cfg.bhStats = {} end
 App.Stats = cfg.bhStats
 if type(App.Stats.s) ~= "table" then App.Stats.s = { takes = {} } end
