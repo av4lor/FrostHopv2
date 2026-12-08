@@ -410,61 +410,9 @@ local GS = game:GetService("GuiService")
 local BSS_PLACE = 1537690962
 local t0, errSince = os.clock(), nil
 local earlyTried = {}
-local function earlyFollow()
-if not (cfg.roleMain and FHK.canFile and listfiles) then return end
--- already in the server we were sent to: stay and farm it, do not get pulled to another find while loading
-if cfg.followJob ~= "" and cfg.followJob == game.JobId and os.time() - (tonumber(cfg.followAt) or 0) < 300 then return end
-local okL, files = pcall(listfiles, FHK.FOLDER)
-if not okL or type(files) ~= "table" then return end
-local joined = {}
-local jp = FHK.FOLDER .. "/joined_" .. lp.UserId .. ".json"
-if isfile(jp) then
-local okJ, jd = pcall(function() return HttpService:JSONDecode(readfile(jp)) end)
-if okJ and type(jd) == "table" then joined = jd end
-end
-local roomKey = string.lower((string.gsub(tostring(cfg.roomKey or ""), "[^%w]", "")))
-local seenNow = {}
-do local okS, sd = pcall(function() local sp = FHK.readPath(FHK.SEEN_FILE, FHK.OLD_SEEN_FILE) return sp and HttpService:JSONDecode(readfile(sp)) end)
-if okS and type(sd) == "table" then seenNow = sd end end
-local noRejoinSec = math.max(tonumber(cfg.seenMins) or 5, 5) * 60
-local now, best = os.time(), nil
-local KRANK = { sprout = 4, vic = 3, windy = 2, boss = 1 }
-local function betterFind(c, b)
-if not b then return true end
-local rc, rb = KRANK[c.kind] or 0, KRANK[b.kind] or 0
-if rc ~= rb then return rc > rb end
-return (c.ts or 0) < (b.ts or 0)
-end
-for _, fp in ipairs(files) do
-local p = string.gsub(tostring(fp), "\\", "/")
-local nm = string.match(p, "(lf_[%w_]+)%.json$")
-if nm and (#roomKey < 6 or string.find(nm, "lf_" .. roomKey .. "_", 1, true)) then
-local okR, d = pcall(function() return HttpService:JSONDecode(readfile(fp)) end)
-if okR and type(d) == "table" then
-for _, f in pairs(d) do
-if type(f) == "table" and type(f.job) == "string" and type(f.ts) == "number" and tonumber(f.place) == BSS_PLACE
-and now - f.ts <= (FHK.FIND_TTL or 180) and f.job ~= game.JobId and not (type(joined[f.job]) == "number" and now - joined[f.job] < noRejoinSec)
-and not (type(seenNow[f.job]) == "number" and now - seenNow[f.job] < noRejoinSec and seenNow[f.job] >= f.ts)
-and (not earlyTried[f.job] or os.clock() - earlyTried[f.job] >= 6) then
-if betterFind(f, best) then best = f end
-end
-end
-end
-end
-end
-local rj = FHK.takeBest and FHK.takeBest()
-if rj and rj.id and rj.id ~= game.JobId and not (earlyTried[rj.id] and os.clock() - earlyTried[rj.id] < 6) then
-local c = { job = rj.id, ts = rj.ts, kind = rj.kind }
-if betterFind(c, best) then best = c end
-end
-if best and not (cfg.followJob == best.job and os.time() - (tonumber(cfg.followAt) or 0) < 8) then
-earlyTried[best.job] = os.clock()
-cfg.followJob, cfg.followAt = best.job, os.time()
-pcall(TeleportService.TeleportCancel, TeleportService)
-task.wait(0.15)
-FHK.markHop() pcall(TeleportService.TeleportToPlaceInstance, TeleportService, BSS_PLACE, best.job, lp)
-end
-end
+-- The old early joiner (it read the alt find files and teleported on its own) is removed. BubbleHop's App:Hop
+-- takes the room's finds, so there is one joiner.
+local function earlyFollow() end
 local function loadingError()
 local ok, m = pcall(function() return GS:GetErrorMessage() end)
 if ok and type(m) == "string" and m ~= "" then return m end
@@ -2276,13 +2224,13 @@ if RLY.room() == nil or RLY.base() == nil then return false end
 if cfg.roleAlt then return RLY.mainOk() end
 return true
 end
-function RLY.mainSeen() return os.time() - RLY.mainTs <= ONLINE_FOR end
+function RLY.mainSeen() return os.time() - RLY.mainTs <= RLY.onlineFor() end
 
 function RLY.linkedLive()
 local sn = RLY.srvNow and RLY.srvNow()
 if not sn then return false end
 for _, m in pairs(RLY.members or {}) do
-if ((cfg.roleAlt and m.role == "main") or (cfg.roleMain and m.role == "alt")) and sn - m.t <= ONLINE_FOR then return true end
+if ((cfg.roleAlt and m.role == "main") or (cfg.roleMain and m.role == "alt")) and sn - m.t <= RLY.onlineFor() then return true end
 end
 return false
 end
@@ -2308,15 +2256,6 @@ kind = kind, gifted = gifted == true, job = game.JobId, place = game.PlaceId, ts
 RLY.sentFind = RLY.myFind.id
 RLY.urgent = true
 RLY.kick = true
--- BubbleHop's own report message (t = vic / spr / wnd), sent to the room. Bosses have no BubbleHop type.
-local code = ({ sprout = "spr", vic = "vic", windy = "wnd" })[kind]
-if code and BH and BH.Backend then
-pcall(BH.SyncConfig, BH)
-local lvl = tonumber(string.match(d, "Lvl (%d+)")) or 0
-local field = string.sub((string.gsub(d, "^Lvl %d+ ?", "")), 1, 80)
-pcall(BH.Backend.Publish, BH.Backend, { t = code, job = game.JobId, name = lp.Name, by = lp.Name,
-field = field, lvl = lvl, gifted = (gifted == true) or nil, nonce = HttpService:GenerateGUID(false) })
-end
 end
 function RLY.clearFind()
 if RLY.myFind and RLY.myFind.job == game.JobId then
@@ -2325,7 +2264,7 @@ RLY.kick = true
 end
 end
 function RLY.mainHere()
-return RLY.mainJob == game.JobId and os.time() - RLY.mainTs <= ONLINE_FOR
+return RLY.mainJob == game.JobId and os.time() - RLY.mainTs <= RLY.onlineFor()
 end
 RLY.JOINED_FILE = FHK.FOLDER .. "/joined_" .. lp.UserId .. ".json"
 RLY.joined = {}
@@ -2480,368 +2419,44 @@ task.wait(5)
 end
 end)
 end
-local POLL_MAIN, POLL_ALT = 1, 1
-local S = { last = nil, members = {}, finds = {}, srvRef = 0, srvAt = 0, lastHb = -1e9, lastPoll = -1e9, pace = 1, okRuns = 0 }
-RLY.members = S.members
-RLY.finds = S.finds
-local RFILE = FHK.FOLDER .. "/relay_" .. lp.UserId .. ".json"
-local RST = { hb = 0, poll = 0, day = 0, n = 0, sig = "", mainTs = 0, job = "", mem = {} }
-do
-if FHK.canFile and isfile(RFILE) then
-local okR, d = pcall(function() return HttpService:JSONDecode(readfile(RFILE)) end)
-if okR and type(d) == "table" then
-for k in pairs(RST) do if type(d[k]) == type(RST[k]) then RST[k] = d[k] end end
-end
-end
-local ago = os.time() - RST.hb
-if ago >= 0 and ago < 86400 then S.lastHb = os.clock() - ago end
-local pago = os.time() - RST.poll
-if pago >= 0 and pago < 3600 and not cfg.roleMain then S.lastPoll = os.clock() - pago end
-
-RLY.net.lastOk = math.max(RST.hb or 0, RST.poll or 0)
-if cfg.roleAlt and RST.mainTs > 0 then RLY.mainTs, RLY.mainJob = RST.mainTs, RST.job ~= "" and RST.job or nil end
-end
-do
-local nowT = os.time()
-for low, m in pairs(RST.mem) do
-if type(low) == "string" and type(m) == "table" and type(m.t) == "number" and nowT - m.t < 7200
-and (m.role == "main" or m.role == "alt") and type(m.name) == "string" then
-S.members[low] = { name = m.name, role = m.role, to = "", job = tostring(m.job or ""), state = tostring(m.state or ""),
-t = m.t, act = tostring(m.act or ""), hops = 0 }
-end
-end
-if next(S.members) then
-local maxT = 0
-for _, m in pairs(S.members) do if m.t > maxT then maxT = m.t end end
-S.srvMax = maxT
-S.srvRef, S.srvAt = maxT, (RST.hb and RST.hb > 0) and RST.hb or nowT
-end
-end
-local function saveR()
-if not FHK.canFile then return end
-local mem, n = {}, 0
-for low, m in pairs(S.members) do
-n = n + 1
-if n > 12 then break end
-mem[low] = { name = m.name, role = m.role, job = m.job, state = m.state, t = m.t, act = string.sub(m.act or "", 1, 40) }
-end
-RST.mem = mem
-pcall(writefile, RFILE, HttpService:JSONEncode(RST))
-end
-function RLY.tune()
-ONLINE_FOR = 150
-RLY.cap, RLY.every = 1e9, 30
-return RLY.every, RLY.cap
-end
-RLY.srvNow = function() if S.srvRef == 0 then return nil end return S.srvRef + (os.time() - S.srvAt) end
-RLY.onlineFor = function() return ONLINE_FOR end
-local function srvNow()
-if S.srvRef == 0 then return nil end
-return S.srvRef + (os.time() - S.srvAt)
-end
-local function seeTime(t)
-if t <= 0 then return end
-if not S.srvMax or t >= S.srvMax then S.srvMax = t S.srvRef, S.srvAt = t, os.time() end
-end
-RLY.seedClock = function(t) seeTime(t) end
+RLY.members, RLY.states = {}, {}
+-- Room-based relay state: the old relay_/lc_/lf_/lr_ file transport is removed. Roster, states and the main job come
+-- from BubbleHop room messages; finds come from BubbleHop's own room events (Backend:NextEvent).
+RLY.onlineFor = function() return 150 end
+RLY.srvNow = function() return os.time() + (tonumber(FHK.clockOffset) or 0) end
+RLY.seedClock = function() end
+RLY.tune = function() return 30, 1e9 end
 FHK.SLOT.info = function()
-local sn = srvNow()
 local me = string.lower(lp.Name)
-local names = { me }
-if sn then
-for low, m in pairs(S.members) do
-if low ~= me and sn - m.t <= ONLINE_FOR then names[#names + 1] = low end
-end
+local names, now = { me }, os.time()
+for low, m in pairs(RLY.members) do
+if low ~= me and now - m.t <= 150 then names[#names + 1] = low end
 end
 table.sort(names)
 local rank = 0
 for i, n in ipairs(names) do if n == me then rank = i - 1 break end end
 return #names, rank
 end
-local function stateName()
-if cfg.roleMain then return cfg.enabled and "running" or "idle" end
-return cfg.enabled and (RLY.myFind and "found" or "searching") or "idle"
-end
-local function payload()
-local d = { v = 1, n = lp.Name, u = lp.UserId, r = cfg.roleMain and "main" or "alt", j = game.JobId, p = game.PlaceId, s = stateName(),
-a = string.sub(tostring(statusText or ""), 1, 60), h = cfg.session.hops or 0 }
-if cfg.roleMain and RLY.joiningJob and os.time() - (RLY.joiningAt or 0) < 90 then d.to = RLY.joiningJob end
-if cfg.roleAlt then
-local f = RLY.myFind
-if f then d.f = { id = f.id, kind = f.kind, job = f.job, place = f.place, detail = f.detail, gifted = f.gifted } end
-end
-if RLY.useBubbleTopic then
--- On BubbleHop's own room topic, shaped like BubbleHop's "here" message so the relay accepts it.
-d.t, d.name, d.role, d.mode, d.job, d.nonce = "here", lp.Name, d.r, "frosthop", game.JobId, HttpService:GenerateGUID(false)
-end
-return d
-end
-local function ingest(ev)
-if type(ev) ~= "table" or type(ev.id) ~= "string" then return end
-S.last = ev.id
-if ev.event ~= "message" or type(ev.message) ~= "string" then return end
-local t = tonumber(ev.time) or 0
-seeTime(t)
-local ok, m = pcall(function() return HttpService:JSONDecode(ev.message) end)
--- The relay keeps only BubbleHop's own fields on the room topic, so a FrostHop "here" arrives without v, n and r.
--- BubbleHop itself sends role "Main" or "Solo"; FrostHop sends lowercase "main" or "alt", which tells them apart.
-if ok and type(m) == "table" and m.t == "here" and m.v ~= 1 and type(m.name) == "string" and (m.role == "main" or m.role == "alt") then
-m = { v = 1, n = m.name, r = m.role, j = type(m.job) == "string" and m.job or "", s = "", a = "", h = 0 }
-end
-if not (ok and type(m) == "table" and m.v == 1 and type(m.n) == "string" and RLY.nameOk(m.n)) then return end
-local low = string.lower(m.n)
-if low == string.lower(lp.Name) or (m.r ~= "main" and m.r ~= "alt") then return end
-local prev = S.members[low]
-if not prev or t >= prev.t then
-S.members[low] = {
-name = m.n, role = m.r, to = type(m.to) == "string" and m.to or "",
-job = type(m.j) == "string" and m.j or "", state = tostring(m.s or ""), t = t,
-act = type(m.a) == "string" and m.a or "", hops = tonumber(m.h) or 0,
-}
-end
-local f = m.f
-if m.r == "alt" and type(f) == "table" and type(f.id) == "string" and #f.id <= 64 and type(f.job) == "string"
-and #f.job <= 64 and not S.finds[f.id] then
-S.finds[f.id] = { id = f.id, kind = tostring(f.kind or "sprout"), job = f.job, place = tonumber(f.place) or 0,
-from = m.n, to = type(m.to) == "string" and m.to or "", t = t, gifted = f.gifted == true }
-end
-end
-local function apply()
-local now, sn = os.time(), srvNow()
-if not sn then return end
-local myLow = string.lower(lp.Name)
-for id, f in pairs(S.finds) do
-if sn - f.t > FIND_TTL + 60 then S.finds[id] = nil end
-end
+-- Alt states for the Main card, and the main job an alt follows (from room presence).
+function RLY.updateStates()
+local now = os.time()
 if cfg.roleAlt then
 local best
-for _, m in pairs(S.members) do
+for _, m in pairs(RLY.members) do
 if m.role == "main" and m.job ~= "" and (not best or m.t > best.t) then best = m end
 end
-if best then
-RLY.mainJob = best.job
-RLY.mainTs = now - math.max(0, sn - best.t)
-if RLY.mainTs > RST.mainTs + 5 or RST.job ~= best.job then RST.mainTs, RST.job = RLY.mainTs, best.job saveR() end
-end
+if best then RLY.mainJob, RLY.mainTs = best.job, best.t end
 elseif cfg.roleMain then
 local states = {}
 for _, a in ipairs(RLY.alts()) do
+local m = RLY.members[a.key]
 local st = { online = false, text = "Offline" }
-local m = S.members[a.key]
-if m and m.role == "alt" then
-if sn - m.t <= ONLINE_FOR then
-st.online = true
-st.text = m.state == "idle" and "Online, idle" or "Online"
-end
-end
+if m and m.role == "alt" and now - m.t <= 150 then st.online, st.text = true, "Online" end
 states[a.key] = st
-end
-for id, f in pairs(S.finds) do
-local age = sn - f.t
-local a = string.lower(f.from)
-if RLY.KIND[f.kind] and states[a] and age <= FIND_TTL then
-states[a].text = "Found " .. RLY.KIND[f.kind]
-if not RLY.pending[id] and f.place == game.PlaceId and f.job ~= game.JobId and not RLY.joinedHas(f.job) then
-RLY.pending[id] = { id = id, job = f.job, ts = now - math.max(0, age), from = f.from, kind = f.kind, backend = f.backend, gifted = f.gifted }
-end
-end
 end
 RLY.states = states
 end
 end
-local function result(code, isPub)
-if code == 0 then RLY.net.text = "Relay unreachable" return "fail" end
-if code == 429 then RLY.net.reach = os.time() RLY.net.text = "Relay busy" return "limited" end
--- A 404 when READING can mean nothing was posted yet. A 404 (or any 4xx) when POSTING is a real refusal.
-if code == 404 and not isPub and not RLY.useBubbleTopic then RLY.net.text = "Connected, waiting for the other account" return "ok" end
-if code < 200 or code >= 300 then RLY.net.text = "Relay error " .. tostring(code) return "fail" end
-return "ok"
-end
--- websocket removed: the BubbleHop relay is polled
-local hbBusy = false
-local function readNow(base, topic)
-local url = base .. "/" .. topic .. "/json?poll=1&since=" .. (S.last or (tostring(ONLINE_FOR) .. "s"))
-local code, body = httpGet(url)
-RLY.dbg.poll = tostring(code)
-if code >= 400 and code < 500 and code ~= 429 and S.last then S.last = nil end
-local r = result(code)
-if r ~= "ok" then return r end
-local got = 0
-if type(body) == "string" then
-for line in string.gmatch(body, "[^\r\n]+") do
-local okD, ev = pcall(function() return HttpService:JSONDecode(line) end)
-if okD then got = got + 1 ingest(ev) end
-end
-end
-RLY.dbg.got = got
-apply()
-RST.poll = os.time()
-saveR()
-return "ok"
-end
-local function publishNow(base, topic)
-local f = RLY.myFind
-local okJ, json = pcall(function() return HttpService:JSONEncode(payload()) end)
-if not okJ then return "fail" end
-local day = math.floor(os.time() / 86400)
-if RST.day ~= day then RST.day, RST.n = day, 0 end
-local _, cap = RLY.tune()
-if RST.n >= (f and cap * 1.3 or cap) then
-RLY.net.text = "Daily relay budget used"
-S.lastHb = os.clock()
-if f then RLY.sentFind = nil end
-return "ok"
-end
-local pcode = httpPublish(base, topic, json)
-RLY.dbg.pub = tostring(pcode) .. " " .. os.date("%H:%M:%S")
-local r = result(pcode, true)
-if r == "fail" and type(pcode) == "number" and pcode >= 400 and pcode < 500 and not RLY.useBubbleTopic then
-RLY.useBubbleTopic = true
-RLY.kick = true
-end
-if r == "ok" then
-RST.hb, RST.n = os.time(), RST.n + 1
-saveR()
-if f then RLY.sentFind = f.id end
-end
--- On the room topic a find is also sent as BubbleHop's own find message (the main reads those), because the
--- relay drops FrostHop's extra fields.
-if r == "ok" and f and RLY.useBubbleTopic and (RLY.nativeId ~= f.id or os.time() - (RLY.nativeAt or 0) > 120) then
-local code = ({ sprout = "spr", vic = "vic", windy = "wnd", boss = "mon" })[f.kind]
-if code and type(f.job) == "string" then
-local okN, js = pcall(function() return HttpService:JSONEncode({ t = code, job = f.job, name = lp.Name, field = string.sub(tostring(f.detail or "?"), 1, 80), nonce = HttpService:GenerateGUID(false) }) end)
-if okN then httpPublish(base, topic, js) RLY.nativeId, RLY.nativeAt = f.id, os.time() end
-end
-end
-return r
-end
--- (old FrostHop relay sync removed: BubbleHop room polling replaces it)
-function RLY.lcPath(low) return FHK.FOLDER .. "/lc_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
-function RLY.findsPath(low) return FHK.FOLDER .. "/lf_" .. (RLY.room() or "x") .. "_" .. low .. ".json" end
-function RLY.rosterPath() return FHK.FOLDER .. "/lr_" .. (RLY.room() or "x") .. ".json" end
-RLY.dbg.lc = 0
-function RLY.lcWrite()
-if not FHK.canFile or not RLY.ready() then return end
-local me = string.lower(lp.Name)
-local now = os.time()
-local okJ, json = pcall(function() return HttpService:JSONEncode({ ts = now, d = payload() }) end)
-if not okJ then return end
-shWrite(RLY.lcPath(me), json)
-
-local r = shJson(RLY.rosterPath())
-if type(r) ~= "table" then r = {} end
-for k, v in pairs(r) do
-if type(v) ~= "table" or type(v.ts) ~= "number" or now - v.ts > 120 then r[k] = nil end
-end
-r[me] = { ts = now, d = payload() }
-shWrite(RLY.rosterPath(), r)
-
-if cfg.roleAlt and RLY.myFind then
-local fp = RLY.findsPath(me)
-local fl = shJson(fp)
-if type(fl) ~= "table" then fl = {} end
-for k, v in pairs(fl) do
-if type(v) ~= "table" or type(v.ts) ~= "number" or now - v.ts > 120 then fl[k] = nil end
-end
-local f = RLY.myFind
-if not fl[f.id] then
-fl[f.id] = { id = f.id, kind = f.kind, job = f.job, place = f.place, ts = now }
-shWrite(fp, fl)
-end
-end
-end
-
-function RLY.lcEntries()
-local nowc = os.clock()
-if RLY.lcCache and nowc - (RLY.lcCacheAt or 0) < 0.6 then return RLY.lcCache end
-local res = RLY.lcEntriesRaw()
-RLY.lcCache, RLY.lcCacheAt = res, nowc
-return res
-end
-function RLY.lcEntriesRaw()
-local out = {}
-if not (FHK.canFile and RLY.room()) then return out end
-local me = string.lower(lp.Name)
-local room = RLY.room()
-local function take(low, d)
-if low == me or type(d) ~= "table" or type(d.ts) ~= "number" or type(d.d) ~= "table" then return end
-if not out[low] or d.ts > out[low].ts then out[low] = d end
-end
-if listfiles then
-local ok, files = pcall(listfiles, FHK.FOLDER)
-if ok and type(files) == "table" then
-for _, fp in ipairs(files) do
-local n = string.match(string.gsub(tostring(fp), "\\", "/"), "lc_" .. room .. "_([%w_]+)%.json$")
-if n and n ~= me then take(n, shJson(RLY.lcPath(n))) end
-end
-end
-end
-local r = shJson(RLY.rosterPath())
-if type(r) == "table" then
-for low, d in pairs(r) do take(string.lower(tostring(low)), d) end
-end
-return out
-end
-function RLY.lcMainFresh()
-if not (FHK.canFile and cfg.roleAlt) then return false end
-for _, e in pairs(RLY.lcEntries()) do
-if os.time() - e.ts <= 15 and e.d.r == "main" then return true end
-end
-return false
-end
-function RLY.lcRead()
-if not FHK.canFile or not RLY.ready() then return end
-local now = os.time()
-local n = 0
-for _, e in pairs(RLY.lcEntries()) do
-if now - e.ts <= 60 then
-n = n + 1
-if not srvNow() then S.srvRef, S.srvAt = now, now end
-local okM, msg = pcall(function() return HttpService:JSONEncode(e.d) end)
-if okM then
-local keep = S.last
-pcall(ingest, { id = "local", event = "message", message = msg, time = srvNow() - (now - e.ts) })
-S.last = keep
-end
-end
-end
-RLY.dbg.lc = n
-if cfg.roleMain then
-for low, e in pairs(RLY.lcEntries()) do
-local fl = shJson(RLY.findsPath(low))
-if type(fl) == "table" and srvNow() then
-for id, f in pairs(fl) do
-if type(id) == "string" and type(f) == "table" and type(f.job) == "string" and type(f.ts) == "number"
-and now - f.ts <= RLY.FIND_TTL and not S.finds[id] and RLY.KIND[f.kind] then
-S.finds[id] = { id = id, kind = f.kind, job = f.job, place = tonumber(f.place) or 0,
-from = tostring(e.d.n or low), to = "", t = srvNow() - (now - f.ts) }
-end
-end
-end
-end
-end
-pcall(apply)
-end
-task.spawn(function()
-local lastWrite, lastFind = -1e9, nil
-while not shuttingDown do
-if cfg.roleMain or cfg.roleAlt then
-local f = RLY.myFind
-local fid = f and f.id or nil
-if fid ~= lastFind or os.clock() - lastWrite >= 4 then
-lastFind, lastWrite = fid, os.clock()
-pcall(RLY.lcWrite)
-if fid and RLY.sentFind ~= fid and pcall(RLY.lcMainFresh) and RLY.lcMainFresh() then
-task.delay(0.2, function()
-if RLY.myFind and RLY.myFind.id == fid then RLY.sentFind = fid end
-end)
-end
-end
-pcall(RLY.lcRead)
-end
-task.wait(cfg.roleMain and 0.5 or 1)
-end
-end)
 end
 -- BubbleHop room (step 2, beta): same room key as the current room, sent through BubbleHop's relay.
 -- Peers are read from the BubbleHop room; FrostHop's own joins go over its nhf_ topic.
@@ -2958,10 +2573,25 @@ return cfg.hopMondo and true or false
 end
 return false
 end
+-- Live finds from BubbleHop's own room store (App.Room.events), in the shape the webhook and dashboard read.
+-- This replaces the old RLY.finds table, which nothing fills any more.
+FHK.roomFinds = function()
+local out = {}
+local BH = FHK.BH
+local room = BH and BH.Room
+if not room or type(room.events) ~= "table" then return out end
+local MAP = { spr = "sprout", vic = "vic", wnd = "windy", mon = "boss" }
+for key, e in pairs(room.events) do
+out[key] = { id = key, job = e.job, kind = MAP[e.kind] or e.kind, from = e.by, t = e.last, gifted = e.gifted }
+end
+return out
+end
 FHK.bubblePollOnce = function(room)
 local topic = FHK.BUBBLE_TOPIC(room)
 if FHK.pollTopic ~= topic then FHK.pollTopic, FHK.bubbleCursor, FHK.bubbleIds = topic, "5m", {} end
 if os.clock() < FHK.relayQuietUntil then return 5 end
+local BH = FHK.BH
+if BH and BH.SyncConfig then pcall(BH.SyncConfig, BH) end
 local long = os.clock() >= FHK.shortPollUntil
 local res = FHK.bubbleReq("GET", "/" .. topic .. "/json?poll=1&since=" .. HttpService:UrlEncode(FHK.bubbleCursor) .. (long and "&wait=25" or ""), nil, 1)
 if not res or res.StatusCode ~= 200 or type(res.Body) ~= "string" then
@@ -2974,56 +2604,32 @@ local delay = 3
 for key, value in pairs(type(res.Headers) == "table" and res.Headers or {}) do
 if type(key) == "string" and key:lower() == "x-bubblehop-long-poll" and value == "1" then delay = 0.25 break end
 end
-local lines, added = 0, false
+local haveRoom = BH and BH.Backend and BH.Room ~= nil
+local lines = 0
 for line in res.Body:gmatch("[^\r\n]+") do
 lines = lines + 1
 if lines > 256 then break end
 local ok, env = pcall(HttpService.JSONDecode, HttpService, line)
-if ok and type(env) == "table" and env.event == "message" and type(env.id) == "string" and #env.id > 0 and #env.id <= 128 and not FHK.bubbleIds[env.id] then
-FHK.bubbleIds[env.id] = os.time()
+if ok and type(env) == "table" and env.event == "message" and type(env.id) == "string" and #env.id > 0 and #env.id <= 128 then
 FHK.bubbleCursor = env.id
+if haveRoom then pcall(BH.Backend.HandleEnvelope, BH.Backend, env) end
 local okM, m = pcall(HttpService.JSONDecode, HttpService, tostring(env.message))
 if okM and type(m) == "table" then
-local mine = m.name == lp.Name or m.by == lp.Name
-local jobOk = type(m.job) == "string" and #m.job == 36
-if m.t == "take" and jobOk and not mine then
-FHK.taken[m.job] = os.time()
-for id, f in pairs(RLY.finds) do if type(f) == "table" and f.job == m.job then RLY.finds[id] = nil end end
-for id, f in pairs(RLY.pending) do if f.job == m.job then RLY.pending[id] = nil end end
-elseif m.t == "seen" and jobOk and not mine then
-FHK.bubbleSeen[m.job] = os.time()
-elseif m.t == "gone" and jobOk then
--- the searcher holding that server saw the target disappear: do not hop to it
-for id, f in pairs(RLY.finds) do if type(f) == "table" and f.job == m.job and f.backend then RLY.finds[id] = nil end end
-for id, f in pairs(RLY.pending) do if f.job == m.job and f.backend then RLY.pending[id] = nil end end
-elseif (m.t == "spr" or m.t == "vic" or m.t == "wnd" or m.t == "mon") and jobOk and type(env.time) == "number" and not mine then
--- BubbleHop finds are read only: FrostHop joins them, and BubbleHop never sees FrostHop traffic
-if RLY.seedClock then RLY.seedClock(env.time) end
-local sn = (RLY.srvNow and RLY.srvNow()) or os.time()
-local age = sn - env.time
-if age >= -60 and age <= math.min(RLY.FIND_TTL, 270) then
+-- Searcher signals for the dashboard and the searchers check: another account's report, and its presence.
+if (m.t == "spr" or m.t == "vic" or m.t == "wnd" or m.t == "mon") and type(m.name) == "string" and m.name ~= lp.Name then
 FHK.lastReportAt, FHK.lastReportKind = os.time(), m.t
-local fid = "bh-" .. env.id
-if FHK.reportWanted(m) and not RLY.finds[fid] and not (FHK.taken[m.job] and os.time() - FHK.taken[m.job] < 300) then
-RLY.finds[fid] = { id = fid, kind = ({ spr = "sprout", vic = "vic", wnd = "windy", mon = "boss" })[m.t], job = m.job,
-place = game.PlaceId, from = type(m.by) == "string" and m.by or (type(m.name) == "string" and m.name or "Other account"), to = "", t = sn - math.max(0, age),
-backend = true, gifted = m.gifted == true, hold = m.hold == true }
-added = true
 end
-end
-elseif m.t == "cmd" and m.name == lp.Name then
-FHK.dashNext = 0
-elseif m.t == "here" and type(m.name) == "string" and m.name ~= lp.Name then
-local known = FHK.bubblePeers[m.name]
+if m.t == "here" and type(m.name) == "string" and m.name ~= lp.Name then
 FHK.bubblePeers[m.name] = { role = m.role, job = m.job, last = os.time() }
-if cfg.roleAlt and m.role == "main" and (not known or known.role ~= "main") then
-setStatus("Room: main seen (" .. tostring(m.name) .. ")")
+RLY.members[string.lower(m.name)] = { name = m.name, role = string.lower(tostring(m.role or "")),
+job = type(m.job) == "string" and m.job or "", state = "", t = os.time() }
+elseif m.t == "take" and type(m.job) == "string" then
+FHK.taken[m.job] = os.time()
 end
 end
 end
 end
-end
-if added then pcall(RLY.refreshFinds) end
+pcall(RLY.updateStates)
 return delay
 end
 -- One poller owns the room: it long-polls (25 s) so a report arrives the moment a searcher posts it, instead of the old
@@ -3139,6 +2745,7 @@ end)
 -- transfer runs. A full server is retried after a slot wait (20 s for a reported server, 8 s otherwise). A
 -- reported server that still fails is skipped and counted as a failed join. Save-error waits and the busy check
 -- stay as FrostHop has them.
+local Logic = {}
 Logic.SproutRarities = { "Basic", "Rare", "Epic", "Legendary", "Supreme", "Gummy", "Moon", "Festive" }
 
 -- ===================================================================================================
@@ -3167,7 +2774,6 @@ local FALLBACK_CALL = 'if isfile and isfile("' .. FHK.AUTOLOAD_OFF .. '") then r
 local function queueOn()
 	return cfg.autoLoad ~= false and Environment.queue ~= false
 end
-local Logic = {}
 local App = {
 	Version = FHK.VERSION,
 	Job = game.JobId,
@@ -4360,11 +3966,67 @@ function Backend:NextEvent()
 end
 
 -- ---- Hop (BubbleHop's). PrepareHop is FrostHop's own pre-hop work (planters, bosses, loot), so it is shimmed.
-function App:PrepareHop() return true end
-function App:HopBlocked() return false end
+function App:PrepareHop(generation, urgent)
+-- BubbleHop waits for the current task, sprout loot, event loot and planters before a solo hop. FrostHop's
+-- farming and loot state supplies those checks here, and its planter routine runs for a solo hop.
+if urgent then return self:IsRunning(generation) end
+if not self.Config.nobackend and F.beforeHop and cfg.autoPlanters and not cfg.roleAlt then
+local okP, errP = pcall(F.beforeHop, function() return self:IsRunning(generation) end)
+if not okP then self:Log("Planter check failed: " .. tostring(errP)) end
+end
+local deadline = os.clock() + 120
+while self:IsRunning(generation) and os.clock() < deadline do
+local r = FHK.scanNow and FHK.scanNow() or {}
+local busy = r.vic or r.windy or r.spr or r.mondo or r.boss or (RLY.F and RLY.F.lootBusyNow and RLY.F.lootBusyNow())
+if not busy then return self:IsRunning(generation) end
+self:SetStatus("Finishing loot before hopping")
+task.wait(0.5)
+end
+return self:IsRunning(generation) and false
+end
+function App:HopBlocked()
+local r = FHK.scanNow and FHK.scanNow() or {}
+if r.vic or r.windy or r.spr or r.mondo or r.boss or (RLY.F and RLY.F.lootBusyNow and RLY.F.lootBusyNow()) then
+self:SetStatus("Finishing current tasks before hopping")
+return true
+end
+return false
+end
 App.BootReady = true
-function App:FieldAllowed() return true end
-function App:BeeCount() return 25 end
+function App:BeeCount()
+	local count = 0
+	for _, row in pairs(self:Cache().Honeycomb or {}) do
+		if type(row) == "table" then
+			for _, cell in pairs(row) do
+				if type(cell) == "table" and cell.Type and cell.Type ~= "Empty" then
+					count += 1
+				end
+			end
+		end
+	end
+	return count
+end
+
+function App:FieldAllowed(field, excludedFields)
+	if not field or (excludedFields and excludedFields[field.Name]) then
+		return false
+	end
+	local required = {
+		["Bamboo Field"] = 5,
+		["Spider Field"] = 5,
+		["Strawberry Field"] = 5,
+		["Pineapple Patch"] = 10,
+		["Stump Field"] = 10,
+		["Pine Tree Forest"] = 15,
+		["Rose Field"] = 15,
+		["Cactus Field"] = 15,
+		["Pumpkin Patch"] = 15,
+		["Mountain Top Field"] = 25,
+		["Coconut Field"] = 35,
+		["Pepper Patch"] = 35,
+	}
+	return self:BeeCount() >= (required[field.Name] or 0)
+end
 
 function App:Hop(generation, destination, manual, hiveUnavailable)
 	if not self:IsRunning(generation) or self.Hopping or (self.Config.donthop and not self.Config.nobackend and not manual and not destination) then
@@ -4483,8 +4145,6 @@ function App:Character()
 	if hum and hum.Health > 0 and root then return char, hum, root end
 	return nil
 end
-function App:Read(path, fallback, raw) return fallback end
-function App:Write(path, value, raw) return false end
 function App:LoadingScreenUp() return nil end
 function App:HideLoadingScreen() end
 
@@ -13501,7 +13161,7 @@ WH.inited = true
 for k, v in pairs(e) do WH.lastE[k] = v end
 WH.lastTok = (cfg.session and tonumber(cfg.session.tokens)) or 0
 WH.nextReport = (math.floor(now / 900) + 1) * 900
-for id in pairs(RLY.finds or {}) do WH.seenFind[id] = true end
+for id in pairs(FHK.roomFinds()) do WH.seenFind[id] = true end
 end
 
 -- rewards: only the increase since the last look counts, so nothing is counted twice
@@ -13565,7 +13225,7 @@ else
 WH.altPend[key] = nil
 end
 end
-for id, f in pairs(RLY.finds or {}) do
+for id, f in pairs(FHK.roomFinds()) do
 if not WH.seenFind[id] then
 WH.seenFind[id] = true
 if type(f) == "table" and f.job then WH.findAt[f.job] = os.clock() end
@@ -13877,7 +13537,7 @@ sid = tostring(ses.id or game.JobId),
 sent = DateTime.now().UnixTimestampMillis,
 uptime = math.floor(os.clock()),
 mode = FHK.activeMode() or (cfg.hopVic and "vichop" or (cfg.hopSprouts and "sprouts") or (cfg.hopWindy and "windy") or ""),
-waitingForReports = (FHK.statusText and string.find(string.lower(tostring(FHK.statusText)), "waiting for searcher", 1, true) ~= nil) or false,
+waitingForReports = (statusText and string.find(string.lower(tostring(statusText)), "waiting for searcher", 1, true) ~= nil) or false,
 status = (FHK.dashStatus and FHK.dashStatus()) or (cfg.enabled and "Running" or "Stopped"),
 players = #Players:GetPlayers(),
 started = ses.start or now,
