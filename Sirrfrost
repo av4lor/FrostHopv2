@@ -2143,7 +2143,7 @@ deadline = deadline or (os.clock() + 6)
 local failed = FHK.failedJob
 FHK.failedJob = nil
 -- same rule as BubbleHop: everything except a Main counts as a searcher (a solo account is one too)
-local searcher = not cfg.roleMain
+local searcher = not (cfg.roleMain and cfg.dontHop)
 local roomKey = nil
 pcall(function() roomKey = FHK.getRoom and FHK.getRoom() end)
 if type(roomKey) ~= "string" or roomKey == "" then roomKey = nil end
@@ -2507,8 +2507,8 @@ RLY.skipWhy.takenByOther = (RLY.skipWhy.takenByOther or 0) + 1
 elseif f.backend and FHK.backendBad and FHK.backendBad[f.job] and now - FHK.backendBad[f.job] < 15 then
 -- this backend find just failed to teleport, so a different one is tried
 RLY.skipWhy.backendFailed = (RLY.skipWhy.backendFailed or 0) + 1
-elseif f.backend and now - (f.ts or 0) >= 90 then
--- backend finds are joined only within 90 s of being found
+elseif f.backend and now - (f.ts or 0) >= 240 then
+-- backend finds are joined within 240 s of being found (BubbleHop's window)
 RLY.skipWhy.backendOver30s = (RLY.skipWhy.backendOver30s or 0) + 1
 else
 cands[#cands + 1] = f
@@ -3265,47 +3265,89 @@ return room
 end
 -- FrostHop presence rides its own topic (RLY.sync). Never post to BubbleHop's topic.
 FHK.bubblePresence = function() end
-FHK.bubblePoll = function()
-local room = FHK.bubbleRoom()
-if not room then return end
-if FHK.polling and os.clock() - (FHK.lastPollAt or 0) < 5 then return end
-FHK.polling, FHK.lastPollAt = true, os.clock()
-local okP, errP = pcall(FHK.bubblePollOnce, room)
-FHK.polling = false
-local nowP = os.time()
-for id, t in pairs(FHK.bubbleIds) do if nowP - t > 900 then FHK.bubbleIds[id] = nil end end
-for job, t in pairs(FHK.taken) do if nowP - t > 900 then FHK.taken[job] = nil end end
+FHK.bubbleSeen = {}
+FHK.lastReportAt, FHK.lastReportKind, FHK.pollFails, FHK.shortPollUntil, FHK.pollTopic = 0, nil, 0, 0, nil
+-- Does this main want a room report? Same checks as BubbleHop's NextEvent: the mode is on, the sprout rarity is allowed,
+-- the Vicious/Windy level is inside the range. Without this a main hopped to every report, wanted or not.
+FHK.reportWanted = function(m)
+if m.t == "spr" then
+if not cfg.hopSprouts then return false end
+local rarity = type(m.rarity) == "string" and m.rarity or "Unknown"
+for _, k in pairs(FHK.KINDS) do
+if k[1] == rarity then return cfg[k[2]] ~= false end
+end
+return true
+elseif m.t == "vic" then
+if not cfg.hopVic then return false end
+if cfg.onlyGifted then return m.gifted == true end
+if m.gifted == true then return true end
+local lvl = tonumber(m.lvl) or 0
+return lvl == 0 or (lvl >= cfg.minLvl and lvl <= cfg.maxLvl)
+elseif m.t == "wnd" then
+if not cfg.hopWindy then return false end
+local lvl = tonumber(m.lvl) or 0
+return lvl == 0 or (lvl >= cfg.windyMin and lvl <= cfg.windyMax)
+elseif m.t == "mon" then
+return cfg.hopMondo and true or false
+end
+return false
 end
 FHK.bubblePollOnce = function(room)
-local res = FHK.bubbleReq("GET", "/" .. FHK.BUBBLE_TOPIC(room) .. "/json?poll=1&since=" .. HttpService:UrlEncode(FHK.bubbleCursor), nil)
-if not res or res.StatusCode ~= 200 or type(res.Body) ~= "string" then return end
-local lines = 0
+local topic = FHK.BUBBLE_TOPIC(room)
+if FHK.pollTopic ~= topic then FHK.pollTopic, FHK.bubbleCursor, FHK.bubbleIds = topic, "5m", {} end
+if os.clock() < FHK.relayQuietUntil then return 5 end
+local long = os.clock() >= FHK.shortPollUntil
+local res = FHK.bubbleReq("GET", "/" .. topic .. "/json?poll=1&since=" .. HttpService:UrlEncode(FHK.bubbleCursor) .. (long and "&wait=25" or ""), nil, 1)
+if not res or res.StatusCode ~= 200 or type(res.Body) ~= "string" then
+if long and (not res or res.StatusCode == 400 or res.StatusCode == 422) then FHK.shortPollUntil = os.clock() + 60 return 1 end
+FHK.pollFails = FHK.pollFails + 1
+return math.min(60, 3 * 2 ^ math.min(FHK.pollFails, 5))
+end
+FHK.pollFails = 0
+local delay = 3
+for key, value in pairs(type(res.Headers) == "table" and res.Headers or {}) do
+if type(key) == "string" and key:lower() == "x-bubblehop-long-poll" and value == "1" then delay = 0.25 break end
+end
+local lines, added = 0, false
 for line in res.Body:gmatch("[^\r\n]+") do
 lines = lines + 1
 if lines > 256 then break end
 local ok, env = pcall(HttpService.JSONDecode, HttpService, line)
-if ok and type(env) == "table" and type(env.id) == "string" and #env.id > 0 and #env.id <= 128 and not FHK.bubbleIds[env.id] then
+if ok and type(env) == "table" and env.event == "message" and type(env.id) == "string" and #env.id > 0 and #env.id <= 128 and not FHK.bubbleIds[env.id] then
 FHK.bubbleIds[env.id] = os.time()
 FHK.bubbleCursor = env.id
 local okM, m = pcall(HttpService.JSONDecode, HttpService, tostring(env.message))
-if okM and type(m) == "table" and m.t == "take" and type(m.job) == "string" and #m.job == 36 and m.name ~= lp.Name then
+if okM and type(m) == "table" then
+local mine = m.name == lp.Name or m.by == lp.Name
+local jobOk = type(m.job) == "string" and #m.job == 36
+if m.t == "take" and jobOk and not mine then
 FHK.taken[m.job] = os.time()
 for id, f in pairs(RLY.finds) do if type(f) == "table" and f.job == m.job then RLY.finds[id] = nil end end
 for id, f in pairs(RLY.pending) do if f.job == m.job then RLY.pending[id] = nil end end
-end
-if okM and type(m) == "table" and (m.t == "spr" or m.t == "vic" or m.t == "wnd" or m.t == "mon") and type(m.job) == "string" and #m.job == 36 and type(env.time) == "number" and m.name ~= lp.Name then
+elseif m.t == "seen" and jobOk and not mine then
+FHK.bubbleSeen[m.job] = os.time()
+elseif m.t == "gone" and jobOk then
+-- the searcher holding that server saw the target disappear: do not hop to it
+for id, f in pairs(RLY.finds) do if type(f) == "table" and f.job == m.job and f.backend then RLY.finds[id] = nil end end
+for id, f in pairs(RLY.pending) do if f.job == m.job and f.backend then RLY.pending[id] = nil end end
+elseif (m.t == "spr" or m.t == "vic" or m.t == "wnd" or m.t == "mon") and jobOk and type(env.time) == "number" and not mine then
 -- BubbleHop finds are read only: FrostHop joins them, and BubbleHop never sees FrostHop traffic
 if RLY.seedClock then RLY.seedClock(env.time) end
 local sn = (RLY.srvNow and RLY.srvNow()) or os.time()
 local age = sn - env.time
+if age >= -60 and age <= math.min(RLY.FIND_TTL, 270) then
+FHK.lastReportAt, FHK.lastReportKind = os.time(), m.t
 local fid = "bh-" .. env.id
-if age >= -60 and age <= RLY.FIND_TTL and not RLY.finds[fid] and not (FHK.taken[m.job] and os.time() - FHK.taken[m.job] < 300) then
+if FHK.reportWanted(m) and not RLY.finds[fid] and not (FHK.taken[m.job] and os.time() - FHK.taken[m.job] < 300) then
 RLY.finds[fid] = { id = fid, kind = ({ spr = "sprout", vic = "vic", wnd = "windy", mon = "boss" })[m.t], job = m.job,
-place = game.PlaceId, from = type(m.name) == "string" and m.name or "Other account", to = "", t = sn - math.max(0, age), backend = true }
+place = game.PlaceId, from = type(m.by) == "string" and m.by or (type(m.name) == "string" and m.name or "Other account"), to = "", t = sn - math.max(0, age),
+backend = true, gifted = m.gifted == true, hold = m.hold == true }
+added = true
 end
 end
-if okM and type(m) == "table" and m.t == "cmd" and m.name == lp.Name then FHK.dashNext = 0 end
-if okM and type(m) == "table" and m.t == "here" and type(m.name) == "string" and m.name ~= lp.Name then
+elseif m.t == "cmd" and m.name == lp.Name then
+FHK.dashNext = 0
+elseif m.t == "here" and type(m.name) == "string" and m.name ~= lp.Name then
 local known = FHK.bubblePeers[m.name]
 FHK.bubblePeers[m.name] = { role = m.role, job = m.job, last = os.time() }
 if cfg.roleAlt and m.role == "main" and (not known or known.role ~= "main") then
@@ -3315,12 +3357,28 @@ end
 end
 end
 end
+if added then pcall(RLY.refreshFinds) end
+return delay
+end
+-- One poller owns the room: it long-polls (25 s) so a report arrives the moment a searcher posts it, instead of the old
+-- 5 s short poll. Other code that still calls FHK.bubblePoll just gets whatever the poller already has.
+FHK.bubblePoll = function() end
 task.spawn(function()
-local tick = 0
 while not shuttingDown do
-pcall(FHK.bubblePoll)
-tick = tick + 1
-task.wait(1)
+local delay = 3
+local room = FHK.bubbleRoom()
+if room then
+FHK.polling = true
+local okP, d = pcall(FHK.bubblePollOnce, room)
+FHK.polling = false
+FHK.lastPollAt = os.clock()
+if okP and type(d) == "number" then delay = d end
+local nowP = os.time()
+for id, t in pairs(FHK.bubbleIds) do if nowP - t > 900 then FHK.bubbleIds[id] = nil end end
+for job, t in pairs(FHK.taken) do if nowP - t > 900 then FHK.taken[job] = nil end end
+for job, t in pairs(FHK.bubbleSeen) do if nowP - t > 600 then FHK.bubbleSeen[job] = nil end end
+end
+task.wait(delay)
 end
 end)
 -- Alt finds in BubbleHop's own message format on the room topic, so BubbleHop mains take them too.
@@ -3355,17 +3413,58 @@ msg.nonce = HttpService:GenerateGUID(false)
 local okJ, js = pcall(HttpService.JSONEncode, HttpService, msg)
 if okJ then task.spawn(function() pcall(FHK.bubbleReq, "POST", "/" .. FHK.BUBBLE_TOPIC(room), js) end) end
 end
--- Presence in BubbleHop's shape (role "Main" or "Alt", as BubbleHop counts searchers), once a minute.
-task.spawn(function()
-while not shuttingDown do
+-- Presence, same shape as BubbleHop's Backend:Heartbeat. Searchers read "s.sprouts" to know which sprout rarities this
+-- account wants, so it lists the allowed ones (it used to send an empty list). Role: Main = waits for searchers,
+-- Alt = searches only, Solo = hops and scans by itself.
+FHK.noHopOn = function()
+return (cfg.roleMain and cfg.dontHop and FHK.httpRequest ~= nil and RLY.bubbleKey() ~= nil) and true or false
+end
+FHK.sproutRarities = function()
+local out = {}
+if not cfg.hopSprouts then return out end
+for _, k in pairs(FHK.KINDS) do
+if cfg[k[2]] ~= false then out[#out + 1] = k[1] end
+end
+table.sort(out)
+if #out > 0 then out[#out + 1] = "Unknown" end
+return out
+end
+FHK.presenceRole = function()
+if cfg.roleAlt then return "Alt" end
+if cfg.roleMain and cfg.dontHop then return "Main" end
+return "Solo"
+end
+FHK.presenceMode = function()
+local m = FHK.activeMode and FHK.activeMode()
+if m == "vichop" or m == "sprouts" or m == "windy" then return m end
+if cfg.hopSprouts then return "sprouts" end
+if cfg.hopVic then return "vichop" end
+if cfg.hopWindy then return "windy" end
+return "sprouts"
+end
+FHK.sendPresence = function()
 local room = RLY.bubbleKey()
-if room and room ~= "" and FHK.httpRequest then
+if not (room and room ~= "" and FHK.httpRequest) then return end
 local okJ, js = pcall(HttpService.JSONEncode, HttpService, {
 t = "here", nonce = HttpService:GenerateGUID(false), name = lp.Name,
-role = cfg.roleMain and "Main" or "Alt", mode = "frosthop", job = game.JobId, s = { sprouts = {} },
+role = FHK.presenceRole(), mode = FHK.presenceMode(), job = game.JobId, s = { sprouts = FHK.sproutRarities() },
 })
 if okJ then pcall(FHK.bubbleReq, "POST", "/" .. FHK.BUBBLE_TOPIC(room), js) end
 end
+-- True when a searcher in the room is working: the relay counted one in its last dashboard reply, an Alt checked in
+-- recently, or another account posted a report in the last 2 minutes (BubbleHop's Backend:SearchersActive).
+FHK.searchersActive = function()
+local now = os.time()
+local c = FHK.searchers
+if c and c.count > 0 and c.room == RLY.bubbleKey() and now - c.at < 150 then return true end
+for name, p in pairs(FHK.bubblePeers) do
+if name ~= lp.Name and p.role == "Alt" and now - (tonumber(p.last) or 0) < 120 then return true end
+end
+return now - (FHK.lastReportAt or 0) < 120
+end
+task.spawn(function()
+while not shuttingDown do
+pcall(FHK.sendPresence)
 task.wait(60)
 end
 end)
@@ -3668,6 +3767,43 @@ if cfg.hopBosses then r.boss = BOSS.findBoss() end
 return r
 end
 FHK.scanNow = function() return scan() end
+-- Main (Searchers), BubbleHop's WaitOrHopAlone: with "No hop" on, a main that finds nothing here waits for a searcher
+-- report instead of hopping. It hops by itself only when no searcher has been reporting. Returns the scan when a
+-- target shows up here, or nil after it hopped.
+local function waitForReports(alive, arriveAt)
+while alive() do
+RLY.refreshFinds()
+if RLY.hasFind() then
+setStatus("Searcher report, going there")
+hop()
+return nil
+end
+local r = scan()
+if r.vic or r.windy or r.spr or r.mondo or r.boss then return r end
+if FHK.searchersActive() or os.clock() - arriveAt < 15 then
+setStatus("Waiting for searcher reports")
+elseif os.clock() - arriveAt >= 2 then
+setStatus("No searchers are reporting. Looking in another server myself")
+hop()
+return nil
+end
+task.wait(0.5)
+end
+return nil
+end
+-- After a stay: a No-hop main goes back to waiting for reports (unless one is already there), others hop.
+local function leaveServer(msg)
+if FHK.noHopOn() then
+RLY.refreshFinds()
+if not RLY.hasFind() then
+setStatus("Done, waiting for searcher reports")
+FHK.restartRun()
+return
+end
+end
+setStatus(msg)
+hop()
+end
 local function startRun()
 runId = runId + 1
 local my = runId
@@ -3734,6 +3870,10 @@ r = scan()
 if not followed and os.clock() - arriveAt >= 0.5 and game:IsLoaded() then break end
 end
 if not alive() then return end
+if not (r.vic or r.windy or r.spr or r.mondo or r.boss) and FHK.noHopOn() then
+r = waitForReports(alive, arriveAt)
+if not r then return end
+end
 if not (r.vic or r.windy or r.spr or r.mondo or r.boss) then
 setStatus("Nothing here, hopping")
 if cfg.roleMain then RLY.quickCheck() end
@@ -3899,7 +4039,7 @@ if r.spr then parts[#parts + 1] = "Sprout (" .. tostring(r.spr) .. ")" end
 if r.mondo then parts[#parts + 1] = "Mondo Chick @ " .. tostring(r.mondo.field) end
 if r.boss then parts[#parts + 1] = r.boss.name .. (r.boss.alive and " (alive)" or " (can spawn)") end
 if cfg.roleAlt then setStatus("Found: " .. table.concat(parts, " + ")) else setStatus("Staying: " .. table.concat(parts, " + ")) end
-elseif cfg.dontHop then
+elseif cfg.dontHop and not FHK.noHopOn() then
 setStatus("Targets gone (hop disabled)")
 else
 if saw.vic and stingBase ~= nil and not (saw.windy or saw.spr or saw.mondo or saw.boss) then
@@ -3907,13 +4047,11 @@ if not vicStingAt and goneAt.vic and now - goneAt.vic >= 3 and FHK.stingerCount(
 if vicStingAt and RLY.F and RLY.F.lootBusyNow and RLY.F.lootBusyNow() then
 setStatus("Collecting loot before hop")
 elseif vicStingAt then
-setStatus("Stingers collected, hopping")
-hop()
+leaveServer("Stingers collected, hopping")
 return
 end
 if not vicStingAt and goneAt.vic and now - goneAt.vic > 25 then
-setStatus("No stingers after kill, hopping")
-hop()
+leaveServer("No stingers after kill, hopping")
 return
 end
 end
@@ -3945,8 +4083,7 @@ for _, key in ipairs({ "vic", "windy", "spr", "mondo", "boss" }) do
 if goneAt[key] and now - goneAt[key] < 3 then remain = math.max(remain, 3 - (now - goneAt[key])) end
 end
 if remain <= 0 then
-setStatus("Done, hopping")
-hop()
+leaveServer("Done, hopping")
 return
 end
 if windyBelowMax and not saw.spr then
@@ -9715,7 +9852,28 @@ addToggle(cDis, "15 minute report", "whEvReport")
 end
 local cMain = card(pMain)
 addToggle(cMain, "Convert honey at hive when bag is full", "convertHoney")
-addToggle(cMain, "Don't hop", "dontHop")
+addToggle(cMain, "No hop (uses searchers)", "dontHop")
+addStat(cMain, "Hop mode", function()
+if cfg.roleAlt then return "Alt: searches and reports" end
+if cfg.roleMain and cfg.dontHop then
+if not RLY.bubbleKey() then return "No room key, hops by itself" end
+return FHK.searchersActive() and "Waits for searcher reports" or "No searchers, hops by itself"
+end
+return "Hops by itself"
+end)
+addStat(cMain, "Searchers", function()
+local n, now = 0, os.time()
+for name, p in pairs(FHK.bubblePeers) do
+if p.role == "Alt" and now - (tonumber(p.last) or 0) < 120 then n = n + 1 end
+end
+local c = FHK.searchers
+local relay = (c and c.room == RLY.bubbleKey() and now - c.at < 150) and tostring(c.count) or "-"
+return n .. " in room, relay " .. relay
+end)
+addStat(cMain, "Last room report", function()
+if (FHK.lastReportAt or 0) == 0 then return "none yet" end
+return tostring(({ spr = "sprout", vic = "vicious", wnd = "windy", mon = "mondo" })[FHK.lastReportKind] or "report") .. ", " .. (os.time() - FHK.lastReportAt) .. "s ago"
+end)
 addNote(cMain, "Last hop reason: " .. tostring(cfg.lastHopWhy or "none"), 40)
 -- BubbleHop room is always the transport now (no beta toggle)
 addButton(cMain, "Copy settings", function(b)
@@ -12825,7 +12983,7 @@ elseif a == "mode" and type(v) == "string" then
 cfg.hopVic, cfg.hopSprouts, cfg.hopWindy = v == "vichop", v == "sprouts", v == "windy"
 saveCfg()
 elseif a == "set" and k == "role" and (v == "main" or v == "solo" or v == "alt") then
-cfg.roleMain, cfg.roleAlt = v == "main", v == "alt"
+cfg.roleMain, cfg.roleAlt, cfg.dontHop = v == "main", v == "alt", v == "main"
 saveCfg()
 elseif a == "set" and FHK.farmKeys[k] and type(v) == "boolean" then
 cfg[FHK.farmKeys[k]] = v
@@ -12837,8 +12995,8 @@ elseif a == "set" and k == "preferlow" and type(v) == "boolean" then
 cfg.preferLow = v
 saveCfg()
 elseif a == "set" and k == "donthop" and type(v) == "boolean" then
-cfg.roleMain = v
-if v then cfg.roleAlt = false end
+cfg.dontHop = v
+if v then cfg.roleMain, cfg.roleAlt = true, false end
 saveCfg()
 elseif a == "set" and k == "popups" and type(v) == "boolean" then
 cfg.popups = v
@@ -12876,7 +13034,7 @@ sid = tostring(ses.id or game.JobId),
 sent = DateTime.now().UnixTimestampMillis,
 uptime = math.floor(os.clock()),
 mode = FHK.activeMode() or (cfg.hopVic and "vichop" or (cfg.hopSprouts and "sprouts") or (cfg.hopWindy and "windy") or ""),
-waitingForReports = (FHK.statusText and string.find(tostring(FHK.statusText), "waiting", 1, true) ~= nil) or false,
+waitingForReports = (FHK.statusText and string.find(string.lower(tostring(FHK.statusText)), "waiting for searcher", 1, true) ~= nil) or false,
 status = (FHK.dashStatus and FHK.dashStatus()) or (cfg.enabled and "Running" or "Stopped"),
 players = #Players:GetPlayers(),
 started = ses.start or now,
@@ -12897,8 +13055,8 @@ start = ses.start or now, hops = ses.hops or 0,
 loot = FHK.dashLoot(), mt = FHK.dashModeTimes(), srar = FHK.dashSrar(), boss = ses.bosses or {},
 },
 cfg = {
-role = cfg.roleMain and "main" or (cfg.roleAlt and "alt" or "solo"),
-donthop = cfg.roleMain and true or false,
+role = (cfg.roleMain and cfg.dontHop) and "main" or (cfg.roleAlt and "alt" or "solo"),
+donthop = (cfg.roleMain and cfg.dontHop) and true or false,
 maxplayers = cfg.maxPlayers,
 preferlow = cfg.preferLow ~= false,
 hopvic = cfg.hopVic and true or false,
