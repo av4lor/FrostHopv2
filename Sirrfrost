@@ -4881,6 +4881,7 @@ local _, myHrp = parts()
 local myZone = myHrp and zoneAt(myHrp.Position)
 local folder = workspace:FindFirstChild("Collectibles")
 if not folder then return out end
+local dangerHz = F.walkHazards()
 for _, c in ipairs(folder:GetChildren()) do
 local p = tokenPart(c)
 if p and p.Parent then
@@ -4923,6 +4924,7 @@ end
 if okTok and noAb and (k == "ability" or k == "damage") then okTok = false end
 if okTok and k == "ability" and (F.postKill or os.clock() < (F.rewardHoldUntil or 0)) then okTok = false end
 if okTok and (dropsOnly or F.abilityLocked()) then okTok = (k == "rare") or (k == "other") or (k == "babylove" and F.babyOK == true and not hopping and not F.vicAlive()) end
+if okTok and (F.inDanger(pos) or not F.walkSafe(pos, nil, dangerHz)) then okTok = false end
 if okTok then
 out[#out + 1] = { part = p, pos = pos, kind = k, rare = (k == "rare") and F.rareWanted(p) or nil, other = (k == "other") or nil, walkOnly = (ri and cfg[ri[2]] == false) or nil }
 end
@@ -6817,7 +6819,7 @@ function F.precCrab(m)
 	if not mp then return false end
 	local c = F.precPick(mp, { exclude = m, maxFromAnchor = 30 })
 	if not c then return false end
-	F.precGo(c, function() return not c.Parent or monsterDead(m) or not on() end)
+	F.precGo(c, function() return not c.Parent or monsterDead(m) or not on() end, cfg.crabMethod == "Walk" and "walkonly" or "tween")
 	return true
 end
 
@@ -6906,7 +6908,7 @@ did = true
 end
 if crabAny then F.crabOil() end
 if isVic and cfg.vicMethod == "Walk" then F.walkStep(m) end
-if isCrab and r and crabSt and F.crabStep(m, crabSt) then did = true end
+if isCrab and r and crabSt and cfg.crabMethod == "Walk" and F.crabStep(m, crabSt) then did = true end
 local hp
 if r and os.clock() - lastHpAt > 0.25 then
 lastHpAt = os.clock()
@@ -7729,7 +7731,7 @@ if not cb then cb = { at = os.clock(), babyTries = 0 } F.cb = cb end
 local top = field and Vector3.new(epos.X, epos.Y + field.Size.Y / 2 + 3, epos.Z) or epos
 if (field and zoneAt(hrp.Position) ~= field) or (not field and flat(hrp.Position, epos) > 20) then
 setAct("Coconut Crab", "going to Coconut Field")
-goTo(top, 6, appeared)
+goTo(top, 6, appeared, nil, "tween")
 return true
 end
 cb.gat = cb.gat or os.clock()
@@ -7749,7 +7751,7 @@ if not cfg.killKing then return false end
 local b
 for _, x in ipairs(BOSS.LIST) do if x.key == "king" then b = x end end
 if not b or BOSS.alive(b) then F.kingStart = nil F.attempt.king = os.clock() return false end
-if F.kingQuiet and os.clock() < F.kingQuiet then return false end
+if F.kingQuiet and os.clock() < F.kingQuiet then setAct("King Beetle", "paused " .. math.ceil(F.kingQuiet - os.clock()) .. "s after a timeout") return false end
 local _, state = BOSS.timer(b)
 if state == "cooldown" then F.kingStart = nil return false end
 local _, hrp = parts()
@@ -7767,7 +7769,7 @@ epos = F.fieldPos("clover")
 if epos then F.kingNote = "no Lair Entrance or spawner found, going to the Clover Field instead" end
 end
 end
-if not epos then F.kingNote = "no King Beetle's Lair Entrance, spawner or Clover Field in this server" return false end
+if not epos then F.kingNote = "no King Beetle's Lair Entrance, spawner or Clover Field in this server" setAct("King Beetle", F.kingNote) return false end
 F.mode = "Bosses"
 F.kingStart = F.kingStart or os.clock()
 if os.clock() - F.kingStart > 20 then
@@ -7779,7 +7781,7 @@ BOSS.arm(b)
 local function appeared() BOSS.arm(b) return BOSS.alive(b) ~= nil end
 if flat(hrp.Position, epos) > 6 then
 setAct("King Beetle", "going to the Lair Entrance")
-goTo(epos, 4, appeared, nil, "tween")
+goTo(Vector3.new(epos.X, (F.floorY(epos) or epos.Y) + F.standHeight(), epos.Z), 4, appeared, nil, "tween")
 else
 setAct("King Beetle", "waiting for it to appear")
 task.wait(0.3)
@@ -8283,7 +8285,7 @@ end
 if not best then return false end
 F.precTouched[best] = os.clock()
 setAct("Farming precise target", nil)
-pcall(goTo, best.Position, 2, function() return not best.Parent or not on() or F.lock ~= nil end, nil, "walk")
+pcall(goTo, best.Position, 2, function() return not best.Parent or not on() or F.lock ~= nil end, nil, "tween")
 return true
 end
 local function step()
