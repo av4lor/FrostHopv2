@@ -3685,6 +3685,15 @@ function App:BounceRepeat(generation)
 end
 -- ---- Room and backend (BubbleHop's) ----
 
+function Backend:Request(path, payload, timeout, attempts)
+local url = string.gsub(FHK.BUBBLE_RELAY or "", "/+$", "")
+return App:Request({
+Url = url .. path,
+Method = payload and "POST" or "GET",
+Headers = { ["Content-Type"] = "text/plain", ["X-BubbleHop-Client"] = FHK.BUBBLE_CLIENT },
+Body = payload and HttpService:JSONEncode(payload) or nil,
+}, timeout or 6, attempts)
+end
 function Backend:Publish(message, timeout)
 	if App.Config.room == "" then
 		return false
@@ -4181,15 +4190,7 @@ FHK.hopShow = false
 end)
 end
 -- BubbleHop's room loops: presence and reports (polling 1 s or long-poll, heartbeat every 60 s).
-task.spawn(function()
-while not shuttingDown do
-BH:SyncConfig()
-local ok, err = pcall(BH.Backend.PollRoom, BH.Backend)
-if not ok then print("[FrostHop] room poll: " .. tostring(err)) end
-task.wait(0.25)
-end
-end)
-task.spawn(function() BH.Backend:HeartbeatLoop() end)
+-- The room is polled once, by FHK.bubblePollOnce above; presence goes out from FHK.sendPresence.
 local runId = 0
 local function stopRun()
 runId = runId + 1
