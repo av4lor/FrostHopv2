@@ -4015,7 +4015,7 @@ if hrp and hum and hum.Health > 0 then return c, hrp, hum end
 return nil
 end
 
-local function on() return not shuttingDown and cfg.enabled and cfg.farmOn and not cfg.roleAlt end
+local function on() return not shuttingDown and cfg.enabled and not cfg.roleAlt end
 local function flat(a, b) return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude end
 local function setAct(a, d) F.act, F.detail = a, d or "" end
 local function blockedNow(k)
@@ -6172,10 +6172,10 @@ return true
 end
 -- called once per farm loop pass: only when the toggle is on, you are farming, and nothing else needs you
 function FHK.tickConvert()
-if not (cfg.convertHoney and not cfg.roleAlt and cfg.enabled and cfg.farmOn) then return end
+if not (cfg.convertHoney and not cfg.roleAlt and cfg.enabled) then return end
 if F.pause or F.dodging or F.lock or (F.lootBusyNow and F.lootBusyNow()) then return end
 if not (FHK.conv.pending or FHK.bagFull()) then return end
-pcall(FHK.convertNow, function() return shuttingDown or not cfg.enabled or not cfg.farmOn or cfg.roleAlt end)
+pcall(FHK.convertNow, function() return shuttingDown or not cfg.enabled or cfg.roleAlt end)
 end
 
 -- ===== alt settings from the main (same PC, through a file per alt) =====
@@ -7412,7 +7412,7 @@ end
 return false
 end
 function F.beforeHop(aliveFn)
-if cfg.roleAlt or not (cfg.farmOn and cfg.enabled and cfg.autoPlanters) then return end
+if cfg.roleAlt or not (cfg.enabled and cfg.autoPlanters) then return end
 F.pause = true
 setStatus("Checking planters...")
 local w = os.clock()
@@ -8354,7 +8354,7 @@ else
 if F.platform then removePlatform() end
 if F.lastWS then restoreWalk() end
 F.tok, F.lock = nil, nil
-setAct(cfg.roleAlt and "Alt: search only" or (cfg.farmOn and "Idle" or "Off"), "")
+setAct(cfg.roleAlt and "Alt: search only" or "Idle", "")
 end
 end
 removePlatform()
@@ -9016,7 +9016,7 @@ cfg.sq.y = square.Position.Y.Offset
 saveCfg()
 end)
 btnClose.MouseButton1Click:Connect(function()
-cfg.enabled, cfg.farmOn = false, false
+cfg.enabled = false
 pcall(saveCfg)
 shuttingDown = true
 pcall(function() local Fx = RLY.F if Fx and Fx.ncConn then Fx.ncConn:Disconnect() Fx.ncConn = nil end end)
