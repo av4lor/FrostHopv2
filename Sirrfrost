@@ -1,11 +1,1605 @@
-local pg = game:GetService("Players").LocalPlayer.PlayerGui
-local ui = pg:FindFirstChild("CRYVEX_UI")
-print("UI exists:", ui ~= nil)
-if ui then
-    local root = ui:FindFirstChild("Root")
-    print("Root exists:", root ~= nil)
-    print("Root children:", #root:GetChildren())
-    for _, c in ipairs(root:GetChildren()) do
-        print(" -", c.Name, c.ClassName)
-    end
+-- CRYVEX UI, milestone 2: theme system and the Settings page.
+-- Milestone 1 behaviour is kept: while the main window is open, Status and Monitor are attached to it; when it is
+-- minimised they detach and can be dragged on their own. No farming logic yet.
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Themes (colours copied from the HTML's TH table). Fields: accent, accent2, accent3, bg0, c1..c4, bd, pn, ln.
+-- pn and ln are rgba strings in the HTML; they are parsed below into a colour and a transparency.
+local THEMES = {
+	{ name = "Honey", a = "#ffc23d", a2 = "#ff8a1f", a3 = "#9b5cff", bg0 = "#0a0710", c1 = "#1a1330", c2 = "#241b3a", c3 = "#2a2140", c4 = "#2a2150", bd = "#3a2a55", pn = "rgba(22,16,34,.82)", ln = "rgba(255,190,70,.16)" },
+	{ name = "Frost", a = "#4de3ff", a2 = "#2b7bff", a3 = "#7c8cff", bg0 = "#060b14", c1 = "#0f1a2e", c2 = "#16253f", c3 = "#1d3050", c4 = "#1b2f55", bd = "#2a4470", pn = "rgba(10,18,34,.82)", ln = "rgba(77,227,255,.18)" },
+	{ name = "Orchid", a = "#ff5db1", a2 = "#c026d3", a3 = "#8b5cf6", bg0 = "#0e0614", c1 = "#1f1030", c2 = "#2b1741", c3 = "#34204f", c4 = "#3a1f5a", bd = "#55307a", pn = "rgba(26,12,38,.82)", ln = "rgba(255,93,177,.18)" },
+	{ name = "Matrix", a = "#6dffb0", a2 = "#10b981", a3 = "#22d3ee", bg0 = "#040a07", c1 = "#0b1a12", c2 = "#11261a", c3 = "#17331f", c4 = "#12301f", bd = "#1f4a30", pn = "rgba(8,20,14,.82)", ln = "rgba(109,255,176,.16)" },
+	{ name = "Ember", a = "#ff6a4d", a2 = "#e11d48", a3 = "#f59e0b", bg0 = "#100606", c1 = "#230f10", c2 = "#2e1516", c3 = "#3a1b1c", c4 = "#4a1d1f", bd = "#6a2a2c", pn = "rgba(30,12,12,.82)", ln = "rgba(255,106,77,.18)" },
+	{ name = "Void", a = "#e5e5e5", a2 = "#9ca3af", a3 = "#6b7280", bg0 = "#070707", c1 = "#141414", c2 = "#1c1c1c", c3 = "#262626", c4 = "#222222", bd = "#3a3a3a", pn = "rgba(16,16,16,.85)", ln = "rgba(255,255,255,.12)" },
+	{ name = "Sunset", a = "#ffb347", a2 = "#ff5e62", a3 = "#c471ed", bg0 = "#120815", c1 = "#241028", c2 = "#2f1634", c3 = "#3b1d40", c4 = "#4a2150", bd = "#65306b", pn = "rgba(30,14,32,.82)", ln = "rgba(255,179,71,.18)" },
+	{ name = "Ocean", a = "#5eead4", a2 = "#0ea5e9", a3 = "#818cf8", bg0 = "#04101a", c1 = "#0a1f30", c2 = "#102a40", c3 = "#163650", c4 = "#15395a", bd = "#24506f", pn = "rgba(8,24,36,.82)", ln = "rgba(94,234,212,.16)" },
+}
+
+local BACKGROUNDS = { "Hex swarm", "Aurora", "Grid", "Stars", "None" }
+
+-- Parses "#rrggbb" or "rgba(r,g,b,a)" into a Color3 and a background transparency.
+local function parseColour(value)
+	if value:sub(1, 1) == "#" then
+		return Color3.fromHex(value), 0
+	end
+	local r, g, b, a = value:match("rgba%((%d+),(%d+),(%d+),([%d%.]+)%)")
+	return Color3.fromRGB(tonumber(r), tonumber(g), tonumber(b)), 1 - (tonumber(a) or 1)
 end
+
+-- Settings that the UI reads. Changing a value through the Settings page updates the UI at once.
+local settings = {
+	theme = 1,
+	background = 1,
+	menuScale = 100,
+	animatedBackground = true,
+	showStatus = true,
+	showMonitor = true,
+	verboseLogging = false,
+	antiAfk = false,
+}
+
+-- Every object that takes a theme colour is registered here with a role, so a theme change can recolour it.
+local registry = {}
+local function themed(object, role, property)
+	registry[#registry + 1] = { object = object, role = role, property = property or "BackgroundColor3" }
+	return object
+end
+
+local function currentTheme()
+	return THEMES[settings.theme]
+end
+
+-- Controls with their own colours (switches, tab highlight) refresh through these when the theme changes.
+local refreshers = {}
+
+local function applyTheme()
+	local t = currentTheme()
+	local accent = Color3.fromHex(t.a)
+	local accent2 = Color3.fromHex(t.a2)
+	local accent3 = Color3.fromHex(t.a3)
+	local bg0, bgTransparency = parseColour(t.bg0)
+	local panel, panelTransparency = parseColour(t.pn)
+	local line, lineTransparency = parseColour(t.ln)
+	local roles = {
+		accent = { accent, 0 },
+		accent2 = { accent2, 0 },
+		accent3 = { accent3, 0 },
+		bg = { bg0, 0 },
+		panel = { panel, panelTransparency },
+		surface = { Color3.fromHex(t.c3), 0 },
+		raised = { Color3.fromHex(t.bd), 0 },
+		line = { line, lineTransparency },
+		text = { Color3.fromRGB(247, 239, 224), 0 },
+		muted = { Color3.fromRGB(154, 143, 174), 0 },
+	}
+	for _, entry in ipairs(registry) do
+		local set = roles[entry.role]
+		if set then
+			if entry.property == "BackgroundColor3" then
+				entry.object.BackgroundColor3 = set[1]
+				if entry.object:IsA("GuiObject") and set[2] ~= nil and entry.role ~= "accent" then
+					entry.object.BackgroundTransparency = set[2]
+				end
+			elseif entry.property == "TextColor3" then
+				entry.object.TextColor3 = set[1]
+			elseif entry.property == "Color" then
+				entry.object.Color = set[1]
+			end
+		end
+	end
+	for _, refresh in ipairs(refreshers) do
+		refresh()
+	end
+end
+
+-- UI helpers ----------------------------------------------------------------------------
+local screen = Instance.new("ScreenGui")
+screen.Name = "CRYVEX"
+screen.ResetOnSpawn = false
+screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screen.Parent = playerGui
+
+local function make(class, props, parent)
+	local object = Instance.new(class)
+	for key, value in pairs(props) do
+		object[key] = value
+	end
+	object.Parent = parent
+	return object
+end
+
+local function corner(parent, radius)
+	make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
+end
+
+local function stroke(parent, role)
+	local s = make("UIStroke", { Thickness = 1, Transparency = 0.6 }, parent)
+	themed(s, role, "Color")
+	return s
+end
+
+local function label(parent, text, position, size, role, textSize)
+	local l = make("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = position,
+		Size = size,
+		Font = Enum.Font.GothamBold,
+		TextSize = textSize or 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = text,
+	}, parent)
+	themed(l, role or "text", "TextColor3")
+	return l
+end
+
+local function panelFrame(name, size, position)
+	local frame = make("Frame", {
+		Name = name,
+		Size = UDim2.fromOffset(size.X, size.Y),
+		Position = position,
+		BorderSizePixel = 0,
+		Active = true,
+	}, screen)
+	themed(frame, "panel")
+	corner(frame, 14)
+	stroke(frame, "accent")
+	return frame
+end
+
+-- Main window and its body --------------------------------------------------------------
+local MAIN_SIZE = Vector2.new(360, 420)
+local STATUS_SIZE = Vector2.new(200, 118)
+local MONITOR_SIZE = Vector2.new(200, 118)
+local GAP = 10
+
+local main = panelFrame("Main", MAIN_SIZE, UDim2.fromOffset(40, 80))
+local mainScale = make("UIScale", { Scale = 1 }, main)
+
+local bar = make("Frame", { Name = "Bar", Size = UDim2.new(1, 0, 0, 36), BorderSizePixel = 0 }, main)
+themed(bar, "raised")
+corner(bar, 14)
+local logoHolder = make("Frame", { Name = "Logo", Size = UDim2.fromOffset(26, 26), Position = UDim2.fromOffset(10, 5), BackgroundTransparency = 1 }, bar)
+local logoName = label(bar, "STINGER", UDim2.fromOffset(44, 0), UDim2.new(1, -90, 1, 0), "accent", 15)
+local minimiseButton = make("TextButton", {
+	Name = "Minimise",
+	Size = UDim2.fromOffset(28, 24),
+	Position = UDim2.new(1, -36, 0.5, -12),
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	TextSize = 16,
+	Text = "–",
+}, bar)
+themed(minimiseButton, "bg")
+themed(minimiseButton, "text", "TextColor3")
+corner(minimiseButton, 8)
+
+-- Tabs: Farming (placeholder) and Settings.
+local tabs = make("Frame", { Name = "Tabs", Size = UDim2.new(1, -20, 0, 28), Position = UDim2.fromOffset(10, 44), BackgroundTransparency = 1 }, main)
+local pages = make("Frame", { Name = "Pages", Size = UDim2.new(1, -20, 1, -84), Position = UDim2.fromOffset(10, 80), BackgroundTransparency = 1 }, main)
+local farmingPage = make("Frame", { Name = "Farming", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = true }, pages)
+local settingsPage = make("ScrollingFrame", {
+	Name = "Settings",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	CanvasSize = UDim2.fromOffset(0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	Visible = false,
+}, pages)
+make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, settingsPage)
+local statCards = {}
+local function statCard(name, index)
+	local card = make("Frame", { Size = UDim2.new(0.5, -4, 0, 62), Position = UDim2.new((index - 1) % 2 * 0.5, (index - 1) % 2 == 1 and 4 or 0, 0, 8 + math.floor((index - 1) / 2) * 70), BorderSizePixel = 0 }, farmingPage)
+	themed(card, "surface")
+	corner(card, 10)
+	label(card, name, UDim2.fromOffset(10, 6), UDim2.new(1, -20, 0, 16), "muted", 11)
+	local value = label(card, "--", UDim2.fromOffset(10, 26), UDim2.new(1, -20, 0, 26), "text", 18)
+	statCards[name] = value
+end
+statCard("Honey / hour", 1)
+statCard("Session honey", 2)
+statCard("Total honey", 3)
+statCard("Uptime", 4)
+local stopAll = make("TextButton", { Name = "StopAll", Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 154), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 14, Text = "Stop all" }, farmingPage)
+themed(stopAll, "accent")
+themed(stopAll, "bg", "TextColor3")
+corner(stopAll, 10)
+local farmField = label(farmingPage, "Field: Pepper Patch", UDim2.fromOffset(4, 200), UDim2.new(1, -8, 0, 18), "muted", 12)
+
+local consolePage = make("Frame", { Name = "Console", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, pages)
+local tabButtons = {}
+local function selectTab(name)
+	farmingPage.Visible = name == "Farming"
+	settingsPage.Visible = name == "Settings"
+	consolePage.Visible = name == "Console"
+	for tabName, button in pairs(tabButtons) do
+		button.BackgroundTransparency = tabName == name and 0 or 1
+	end
+end
+local function addTab(name, position)
+	local button = make("TextButton", {
+		Name = name,
+		Size = UDim2.new(1 / 3, -4, 1, 0),
+		Position = position,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		Text = name,
+	}, tabs)
+	themed(button, "accent")
+	themed(button, "text", "TextColor3")
+	corner(button, 8)
+	button.MouseButton1Click:Connect(function()
+		selectTab(name)
+	end)
+	tabButtons[name] = button
+end
+addTab("Farming", UDim2.fromScale(0, 0))
+addTab("Settings", UDim2.new(1 / 3, 2, 0, 0))
+addTab("Console", UDim2.new(2 / 3, 4, 0, 0))
+selectTab("Farming")
+
+-- Settings rows ---------------------------------------------------------------------------
+local order = 0
+local function row(height)
+	order += 1
+	return make("Frame", { Size = UDim2.new(1, -4, 0, height or 34), BorderSizePixel = 0, LayoutOrder = order }, settingsPage)
+end
+local function section(text)
+	order += 1
+	label(settingsPage, text, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 20), "accent", 14).LayoutOrder = order
+end
+local function toggle(text, key, onChange)
+	local r = row()
+	themed(r, "surface")
+	corner(r, 10)
+	label(r, text, UDim2.fromOffset(12, 0), UDim2.new(1, -80, 1, 0), "text")
+	local switch = make("TextButton", { Size = UDim2.fromOffset(44, 22), Position = UDim2.new(1, -56, 0.5, -11), BorderSizePixel = 0, Text = "" }, r)
+	corner(switch, 11)
+	local knob = make("Frame", { Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(3, 3), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1) }, switch)
+	corner(knob, 8)
+	local function refresh(animate)
+		local on = settings[key] == true
+		local info = TweenInfo.new(animate and 0.14 or 0)
+		TweenService:Create(switch, info, { BackgroundColor3 = on and Color3.fromHex(currentTheme().a) or Color3.fromRGB(60, 56, 72) }):Play()
+		TweenService:Create(knob, info, { Position = on and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3) }):Play()
+	end
+	switch.MouseButton1Click:Connect(function()
+		settings[key] = not settings[key]
+		refresh(true)
+		if onChange then
+			onChange(settings[key])
+		end
+	end)
+	refresh(false)
+	table.insert(refreshers, function() refresh(false) end)
+	return r
+end
+local function choice(text, options, key, onChange)
+	local r = row()
+	themed(r, "surface")
+	corner(r, 10)
+	label(r, text, UDim2.fromOffset(12, 0), UDim2.new(0.5, 0, 1, 0), "text")
+	local button = make("TextButton", { Size = UDim2.fromOffset(150, 24), Position = UDim2.new(1, -162, 0.5, -12), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12 }, r)
+	themed(button, "bg")
+	themed(button, "accent", "TextColor3")
+	corner(button, 8)
+	local function refresh()
+		button.Text = options[settings[key]] or ""
+	end
+	button.MouseButton1Click:Connect(function()
+		settings[key] = settings[key] % #options + 1
+		refresh()
+		if onChange then
+			onChange(settings[key])
+		end
+	end)
+	refresh()
+	return r
+end
+-- Logos rasterised from the HTML's SVG paths: 16 rows of 16 cells, each cell a hex colour ("......" = empty).
+local LOGO_GRIDS = {
+	{ name = "Hornet", rows = {"................................................................................................", "................................................................................................", "..........................................ffc23dffc23d..........................................", "....................................ffc23dffc23dffc23dffc23d....................................", "....................................ffc23dffc23dffc23dffc23d....................................", "..............................2d221647361b47361b47361b47361b231914..............................", "..............................ffc13dffc23dffc23dffc23dffc23dffc13d..............................", "..............................a37b2b47361b47361b47361b47361b47351b..............................", "....................................ffc23dffc23dffc23dffc23dffc13d..............................", "....................................9d772b47361b47361b755924....................................", "....................................ffc13dffc23dffc23dffc23d....................................", "..........................................ffc23dffc23dffc13d....................................", "..........................................ffc23dffc23d..........................................", "..........................................ffc13dffc33d..........................................", "................................................................................................", "................................................................................................"} },
+	{ name = "Fang", rows = {"................................................................................................", "................................................................................................", "..................ffc23dffc13d....................................ffc13dffc23d..................", "............ffc13dffc23dffc23dffc23c........................ffc23cffc23dffc23dffc13d............", "............ffc13dffc23dffc23dffc23dffc23c............ffc23dffc23dffc23dffc23dffc13d............", "............ffc13dffc23dffc23dffc23dffc23dffc23effc23dffc23dffc23dffc23dffc23dffc13d............", "..................ffc23dffc23dffc23dffc23dffc23cffc23cffc23dffc23dffc23dffc23d..................", "..................ffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23d..................", "..................ffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23d..................", "..................ffc13dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc13d..................", "........................ffc23cffc23dffc23dffc23dffc23cffc23dffc23dffc23c........................", "..............................ffc23dffc23dffc23dffc23dffc23dffc23d..............................", "..............................ffc23dffc23dffc23dffc13dffc23dffc23d..............................", "....................................ffc13dffc23e......ffc23c....................................", "................................................................................................", "................................................................................................"} },
+	{ name = "Eclipse", rows = {"................................................................................................", "....................................ffc13dffc13dffc13dffc13d....................................", "........................ffc13d....................................ffc13d........................", "............ffc13d....................................09070f..................ffc13d............", "............ffc13d..................c29432382a190a07100a07100a0710090710......ffc13d............", "......ffc13d..................ffc23d47361b0a07100a07100a07100a07100a07100a0610......ffc13d......", "......ffc13d............ffc23dd19f350a07100a07100a07100a07100a07100a07100a0710......ffc13d......", "......ffc13d............ffc23dc293320a07100a07100a07100a07100a07100a07100a07100b090f............", "......ffc13d............ffc23df0b63a1913130a07100a07100a07100a07100a07100a0710..................", "......ffc13d............ffc23dffc23d8565270a07100a07100a07100a07100a071009070f......ffc13d......", "......ffc13d..................ffc23dffc23db3882f291f160a0710291f16..................ffc13d......", "............ffc13d..................ffc23cffc23dffc23deab239..................ffc13d............", "............ffc13d............................................................ffc13d............", "........................ffc13d....................................ffc13d........................", "................................................................................................", "................................................................................................"} },
+	{ name = "Crystal", rows = {"................................................................................................", "................................................4f3d1d..........................................", "..........................................8c6b28f0b63affc13d....................................", "....................................ffc23d856527ffc23dffc23dffc23c..............................", "..............................ffc23db3882fd19f35ffc23dffc23dffc23dffc23c........................", "..................ffc23cffc23dffc23d856527ffc23dffc23dffc23dffc23dffc23dffc23d..................", "..................7c5e2585652785652748361c85652785652757421e755924856527856527..................", "..................ffc13dffc23dffc23d856527ffc23dffc23d856527ffc23dffc23dffc23c..................", "........................ffc23dffc23d94712af0b63affc23d856527ffc23dffc23c........................", "..............................ffc23dc29332c29332ffc23d856527ffc23dffc13d........................", "..............................ffc23effc23d856527c29332c29332ffc23d..............................", "....................................ffc23c856527856527ffc23d....................................", "....................................ffc13d856527856527ffc23c....................................", "..........................................a1792c7c5e25..........................................", "................................................251c15..........................................", "................................................................................................"} },
+	{ name = "Flame", rows = {"................................................................................................", "................................................................................................", "..........................................ffc23dffc23d..........................................", "..........................................ffc23dffc23dffc23c....................................", "..............................ffc23c......ffc23dffc23dffc23dffc13d..............................", "..............................ffc23dffc23cffc23dffc23dffc23dffc23d..............................", "........................ffc33dffc23dffc23dffc23dffc23dffc23dffc23dffc23d........................", "........................ffc23dffc23dffc23df0b63ae1ab38ffc23dffc23dffc23d........................", "..................ffc13dffc23dffc23dffc23d664e2157421effc23dffc23dffc23dffc13d..................", "........................ffc23dffc23da8802d0a07100a07107c5e25ffc23dffc23dffc43e..................", "....................................0a07100a07100a07100a0710....................................", "....................................0a06100a06100a06100a0610....................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................"} },
+	{ name = "Bolt", rows = {"................................................................................................", "....................................ffc13dffc13dffc23cffc23c....................................", "..................ffc23d........................ffc23d..................ffc23d..................", "............ffc23d........................ffc13dffc23d........................ffc23d............", "......ffc13d..............................ffc23dffc23d..............................ffc13d......", "......ffc13d........................ffc23dffc23dffc23d..............................ffc13d......", "..............................ffc23cffc23dffc23dffc23cffc23dffc23dffc23d........................", "..............................ffc23dffc23dffc23dffc23dffc23dffc23dffc23d..................ffc13d", "........................ffc23cffc23dffc23dffc23dffc23dffc23dffc23c........................ffc13d", "..........................................ffc23dffc23dffc23d....................................", "......ffc13d..............................ffc23dffc23dffc23c........................ffc13d......", "......ffc13d........................ffc13dffc23dffc23d..............................ffc13d......", "............ffc23d..................ffc13dffc23c..............................ffc23d............", "..................ffc13d............ffc23d..............................ffc23d..................", "....................................ffc23c......................................................", "................................................................................................"} },
+	{ name = "Atom", rows = {"................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "....................................ffc13dffc13dffc13dffc13d....................................", "............ffc23d........................ffc13dffc13d..........................................", "......ffc13d........................ffc13dffc23dffc23dffc13d....................................", "......ffc13d........................ffc13dffc23dffc23dffc13d....................................", "..........................................ffc13dffc13c..........................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................"} },
+	{ name = "Rune", rows = {"................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "............................................................ffc13d..................ffc13d......", "......ffc13d........................ffc23c............ffc23dffc23d..................ffc13d......", "......ffc13d........................ffc23dffc23d......ffc23c........................ffc13d......", "......ffc13d..............................ffc23dffc23d..............................ffc13d......", "......ffc13d..............................ffc23cffc23d..............................ffc13d......", "......ffc13d........................ffc13dffc23dffc13dffc23d........................ffc13d......", "......ffc13d........................ffc23c............ffc23dffc23c..................ffc13d......", "....................................ffc13d..................ffc23d..................ffc13d......", "..................ffc23d................................................ffc13d..................", "........................ffc13dffc13d..............................ffc13d........................", "....................................ffc13d............ffc33d....................................", "................................................................................................"} },
+	{ name = "Wings", rows = {"................................................................................................", "................................................................................................", "................................................................................................", "............ffc13d............................................................ffc13dffc13d......", "......ffc23dffc23dffc23dffc23d....................................ffc23dffc23dffc23dffc23d......", "............ffc23cffc23dffc23dffc23dffc13d............ffc13dffc23dffc23dffc23dffc23c............", "..................ffc23cffc23dffc23dffc23dffc13d......ffc23dffc23dffc23dffc23c..................", "........................ffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23d........................", "....................................ffc03cffc23cffc23cffc03c....................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................"} },
+	{ name = "Compass", rows = {"................................................................................................", "....................................ffc13dffc13dffc13dffc13d....................................", "........................ffc13d....................................ffc13d........................", "............ffc13d..............................ffc23e........................ffc13d............", "............ffc13d........................ffc33dffc23c........................ffc13d............", "......ffc13d..............................ffc23cffc23d..............................ffc13d......", "......ffc13d..............................ffc23dffc23dffc13d........................ffc13d......", "......ffc13d........................ffc13d382a19382a19ffc23d....................................", "......ffc13d........................ffc23e382a19382a19ffc23d....................................", "......ffc13d..............................ffc23dffc23dffc23e........................ffc13d......", "......ffc13d..............................ffc23dffc23d..............................ffc13d......", "............ffc13d........................ffc23dffc23d........................ffc13d............", "............ffc13d........................ffc13dffc33d........................ffc13d............", "........................ffc13d..................ffc13d............ffc13d........................", "................................................................................................", "................................................................................................"} },
+	{ name = "Gear", rows = {"................................................................................................", "................................................................................................", "..............................ffc13cffc23cffc23dffc23dffc23cffc13c..............................", "........................ffc23cffc23dffc23dffc23dffc23dffc23dffc23dffc23c........................", "..................ffc23cffc23dffc23dffc23cffc23dffc23dffc23cffc23dffc23dffc23c..................", "............ffc23dffc23dffc23dffc23d........................ffc23dffc23dffc23dffc23d............", "............ffc23dffc23dffc13d............ffc13dffc13d............ffc13dffc23dffc23d............", "............ffc23dffc23dffc23d......ffc13dffc23dffc23dffc13d......ffc23effc33dffc23d............", "............ffc23dffc23dffc23d......ffc13dffc23dffc23dffc13d......ffc23effc23dffc23dffc13d......", "............ffc23dffc23dffc13d............ffc13dffc13c............ffc13dffc23dffc23d............", "............ffc23dffc23dffc23dffc23d........................ffc23dffc23dffc23dffc23d............", "..................ffc23cffc23dffc23dffc23cffc13cffc13cffc23cffc23dffc23dffc23c..................", "........................ffc23cffc23dffc23dffc23dffc23dffc23dffc23dffc23c........................", "..............................ffc13cffc23cffc23dffc23dffc23cffc13c..............................", "................................................................................................", "................................................................................................"} },
+	{ name = "Crosshair", rows = {"................................................................................................", "................................................ffc13d..........................................", "................................................ffc13d..........................................", "..........................................ffc13dffc13d..........................................", "........................ffc23d..................ffc13d............ffc23d........................", "..................ffc13d................................................ffc13d..................", "................................................................................................", "..........................................ffc23dffc23d..........................................", "......ffc13dffc23cffc23cffc13d............ffc23dffc23d............ffc13dffc13cffc23cffc13d......", "................................................................................................", "..................ffc13d................................................ffc13d..................", "........................ffc13d..................ffc13d............ffc23d........................", "................................................ffc03e..........................................", "................................................ffc13d..........................................", "................................................ffc13d..........................................", "................................................................................................"} },
+	{ name = "Honey Drop", rows = {"................................................................................................", "................................................................................................", "..........................................ffc23dffc23d..........................................", "....................................ffc23dffc23dffc23dffc23d....................................", "....................................ffc23dffc23dffc23dffc23d....................................", "..............................ffc23dffc23dffc23dffc23dffc23dffc23d..............................", "..............................ffc23dffc23dffc23dffc23dffc23dffc23d..............................", "........................ffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23d........................", "........................ffc23dffdd92ffffffffc649ffc23dffc23dffc23dffc23d........................", "..................ffc13dffc23dfff0cfffffffffd57affc23dffc23dffc23dffc23dffc13d..................", "........................ffc13dfff6e1ffffffffd67dffc13dffc13dffc13dffc13d........................", "....................................ffffff......................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................"} },
+	{ name = "Crown", rows = {"................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................ffc23e..........................................", "..................ffc23c..................ffc33dffc23c..................ffc23d..................", "..................ffc23dffc23c............ffc23dffc23d............ffc23dffc23dffc13d............", "..................ffc23dffc23dffc23cffc13dffc23dffc23dffc03effc23dffc23dffc23dffc23e............", "............ffc13dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23d............", "............ffc33dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23c............", "............ffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23d............", "............ffc23cffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23dffc23d............", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................"} },
+	{ name = "Eye", rows = {"................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "....................................ffc33cffc33dffc33dffc33c....................................", "..............................ffc13d........................ffc13d..............................", "......ffc13d..................ffc13d......ffc23dffc23d......ffc13d..................ffc23d......", "......ffc23d..................ffc13d......ffc23dffc23d..............................ffc13d......", "..............................ffc13d........................ffc13d..............................", "....................................ffc33cffc13dffc13dffc33c....................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................", "................................................................................................"} },
+}
+
+-- Draws a logo as coloured frames: each cell is one frame, empty cells are skipped.
+local function drawLogo(holder, index)
+	for _, child in ipairs(holder:GetChildren()) do
+		child:Destroy()
+	end
+	local grid = LOGO_GRIDS[index]
+	if not grid then
+		return
+	end
+	for y, row in ipairs(grid.rows) do
+		for x = 1, 16 do
+			local hex = row:sub((x - 1) * 6 + 1, (x - 1) * 6 + 6)
+			if hex ~= "......" then
+				make("Frame", {
+					Position = UDim2.fromScale((x - 1) / 16, (y - 1) / 16),
+					Size = UDim2.fromScale(1 / 16 + 0.01, 1 / 16 + 0.01),
+					BorderSizePixel = 0,
+					BackgroundColor3 = Color3.fromHex("#" .. hex),
+				}, holder)
+			end
+		end
+	end
+end
+
+-- Logos are drawn from colour cells (see LOGO_GRIDS above).
+local LOGO_NAMES = { "Hornet", "Fang", "Eclipse", "Crystal", "Flame", "Bolt", "Atom", "Rune", "Wings", "Compass", "Gear", "Crosshair", "Honey Drop", "Crown", "Eye" }
+settings.logo = settings.logo or 1
+
+-- Slider styles. Roblox can't reproduce the HTML's exact CSS, so these are approximations built from gradients,
+-- strokes, transparency and tweens.
+local SLIDER_STYLES = { "Solid glow", "Flow", "Stripes", "Segments", "Glass", "Pulse", "Hairline", "Bevel", "Bubbles", "Flicker", "Rainbow", "Ruler", "Dashed", "Chevron", "Liquid" }
+settings.sliderStyle = settings.sliderStyle or 1
+local sliderRefs = {}
+local sliderTweens = {}
+local sliderConnection
+
+local function clearSliderEffects(entry)
+	for _, object in ipairs(entry.effects or {}) do
+		object:Destroy()
+	end
+	entry.effects = {}
+end
+
+local function applySliderStyle(track, fill)
+	local entry = { track = track, fill = fill, effects = {} }
+	for _, existing in ipairs(sliderRefs) do
+		if existing.track == track then
+			clearSliderEffects(existing)
+			entry = existing
+		end
+	end
+	if not table.find(sliderRefs, entry) then
+		table.insert(sliderRefs, entry)
+	end
+	clearSliderEffects(entry)
+	fill.BackgroundTransparency = 0
+	track.Size = UDim2.new(1, -24, 0, 6)
+	local name = SLIDER_STYLES[settings.sliderStyle]
+	if name == "Solid glow" then
+		local glow = make("UIStroke", { Color = Color3.fromHex(currentTheme().a), Thickness = 2, Transparency = 0.4 }, fill)
+		table.insert(entry.effects, glow)
+	elseif name == "Flow" then
+		local gradient = make("UIGradient", { Color = ColorSequence.new(Color3.fromHex(currentTheme().a), Color3.fromHex(currentTheme().a2)) }, fill)
+		table.insert(entry.effects, gradient)
+		table.insert(sliderTweens, gradient)
+	elseif name == "Stripes" or name == "Chevron" then
+		local gradient = make("UIGradient", {
+			Color = ColorSequence.new(Color3.fromHex(currentTheme().a), Color3.fromHex(currentTheme().bg0)),
+			Transparency = NumberSequence.new(0, 0.3),
+		}, fill)
+		table.insert(entry.effects, gradient)
+	elseif name == "Segments" or name == "Ruler" then
+		for i = 1, 9 do
+			local tick = make("Frame", { Size = UDim2.new(0, 1, 1, 4), Position = UDim2.fromScale(i / 10, -0.3), BorderSizePixel = 0, BackgroundTransparency = name == "Ruler" and 0.2 or 0.5, BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 2 }, track)
+			table.insert(entry.effects, tick)
+		end
+	elseif name == "Glass" then
+		fill.BackgroundTransparency = 0.45
+		local gradient = make("UIGradient", { Transparency = NumberSequence.new(0, 0.7), Rotation = 90 }, fill)
+		table.insert(entry.effects, gradient)
+	elseif name == "Pulse" then
+		local gradient = make("UIGradient", {}, fill)
+		table.insert(entry.effects, gradient)
+		table.insert(sliderTweens, { pulse = fill })
+	elseif name == "Hairline" then
+		track.Size = UDim2.new(1, -24, 0, 2)
+		fill.Size = UDim2.new(fill.Size.X.Scale, 0, 1, 0)
+	elseif name == "Bevel" then
+		local gradient = make("UIGradient", { Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHex(currentTheme().a)), Rotation = 90 }, fill)
+		table.insert(entry.effects, gradient)
+	elseif name == "Bubbles" then
+		for i = 1, 5 do
+			local bubble = make("Frame", { Size = UDim2.fromOffset(4, 4), Position = UDim2.fromScale(i / 6, 0.2), BorderSizePixel = 0, BackgroundTransparency = 0.3, BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 2 }, track)
+			corner(bubble, 2)
+			table.insert(entry.effects, bubble)
+		end
+	elseif name == "Flicker" then
+		table.insert(sliderTweens, { flicker = fill })
+	elseif name == "Rainbow" then
+		local gradient = make("UIGradient", { Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 80)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(80, 255, 140)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 140, 255)),
+		}) }, fill)
+		table.insert(entry.effects, gradient)
+	elseif name == "Dashed" then
+		local gradient = make("UIGradient", { Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 0), NumberSequenceKeypoint.new(0.5, 1),
+			NumberSequenceKeypoint.new(0.95, 1), NumberSequenceKeypoint.new(1, 0),
+		}) }, fill)
+		table.insert(entry.effects, gradient)
+	elseif name == "Liquid" then
+		table.insert(sliderTweens, { liquid = fill })
+	end
+end
+
+local function reapplySliderStyles()
+	for i = #sliderTweens, 1, -1 do
+		sliderTweens[i] = nil
+	end
+	for _, entry in ipairs(sliderRefs) do
+		if entry.track.Parent then
+			applySliderStyle(entry.track, entry.fill)
+		end
+	end
+end
+
+local function slider(text, minimum, maximum, step, key, onChange)
+	local r = row(46)
+	themed(r, "surface")
+	corner(r, 10)
+	label(r, text, UDim2.fromOffset(12, 4), UDim2.new(1, -24, 0, 16), "text")
+	local track = make("Frame", { Size = UDim2.new(1, -24, 0, 6), Position = UDim2.fromOffset(12, 30), BorderSizePixel = 0 }, r)
+	themed(track, "raised")
+	corner(track, 3)
+	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0 }, track)
+	themed(fill, "accent")
+	corner(fill, 3)
+	applySliderStyle(track, fill)
+	local dragging = false
+	local function setFromX(x)
+		local fraction = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+		local value = math.floor((minimum + fraction * (maximum - minimum)) / step + 0.5) * step
+		settings[key] = math.clamp(value, minimum, maximum)
+		fill.Size = UDim2.fromScale((settings[key] - minimum) / (maximum - minimum), 1)
+		if onChange then
+			onChange(settings[key])
+		end
+	end
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			setFromX(input.Position.X)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			setFromX(input.Position.X)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	fill.Size = UDim2.fromScale((settings[key] - minimum) / (maximum - minimum), 1)
+	return r
+end
+
+-- Background -----------------------------------------------------------------------------
+local backgroundLayer = make("Frame", { Name = "Background", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 0 }, main)
+corner(backgroundLayer, 14)
+local aurora = make("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundTransparency = 0.7 }, backgroundLayer)
+themed(aurora, "accent2")
+local auroraGradient = make("UIGradient", { Rotation = 45 }, aurora)
+local gridLines, stars = {}, {}
+
+local function clearBackground()
+	for _, object in ipairs(gridLines) do
+		object:Destroy()
+	end
+	for _, object in ipairs(stars) do
+		object:Destroy()
+	end
+	gridLines, stars = {}, {}
+end
+
+local function buildBackground()
+	clearBackground()
+	local mode = BACKGROUNDS[settings.background]
+	aurora.Visible = mode == "Aurora"
+	if mode == "Grid" then
+		for i = 1, 8 do
+			local line = make("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromScale(0, i / 9), BorderSizePixel = 0, BackgroundTransparency = 0.85 }, backgroundLayer)
+			themed(line, "accent")
+			gridLines[#gridLines + 1] = line
+		end
+	elseif mode == "Stars" or mode == "Hex swarm" then
+		local count = mode == "Stars" and 40 or 60
+		for _ = 1, count do
+			local dot = make("Frame", {
+				Size = UDim2.fromOffset(2, 2),
+				Position = UDim2.fromScale(math.random(), math.random()),
+				BorderSizePixel = 0,
+				BackgroundTransparency = 0.4,
+			}, backgroundLayer)
+			themed(dot, mode == "Stars" and "text" or "accent")
+			stars[#stars + 1] = dot
+		end
+	end
+end
+
+-- Attach and detach (milestone 1 behaviour) -------------------------------------------------
+local status = panelFrame("Status", STATUS_SIZE, UDim2.fromOffset(0, 0))
+local monitor = panelFrame("Monitor", MONITOR_SIZE, UDim2.fromOffset(0, 0))
+label(status, "Status", UDim2.fromOffset(12, 8), UDim2.new(1, -24, 0, 18), "accent", 14)
+local honeyHour = label(status, "Honey / hour: --", UDim2.fromOffset(12, 36), UDim2.new(1, -24, 0, 18))
+local sessionHoney = label(status, "Session honey: --", UDim2.fromOffset(12, 58), UDim2.new(1, -24, 0, 18))
+local uptime = label(status, "Uptime: 00:00:00", UDim2.fromOffset(12, 80), UDim2.new(1, -24, 0, 18))
+label(monitor, "Monitor", UDim2.fromOffset(12, 8), UDim2.new(1, -24, 0, 18), "accent", 14)
+local fpsNow = label(monitor, "FPS: --", UDim2.fromOffset(12, 36), UDim2.new(1, -24, 0, 18))
+local fpsAvg = label(monitor, "AVG: --", UDim2.fromOffset(12, 58), UDim2.new(1, -24, 0, 18))
+local fpsRange = label(monitor, "Min / Max: -- / --", UDim2.fromOffset(12, 80), UDim2.new(1, -24, 0, 18))
+
+local pill = make("TextButton", { Name = "Pill", Size = UDim2.fromOffset(78, 32), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 13, Text = "CRYVEX", Visible = false, Active = true }, screen)
+themed(pill, "bg")
+themed(pill, "accent", "TextColor3")
+corner(pill, 16)
+stroke(pill, "accent")
+
+local mainOpen = true
+local ATTACHED = {
+	Status = Vector2.new(MAIN_SIZE.X + GAP, 0),
+	Monitor = Vector2.new(MAIN_SIZE.X + GAP, STATUS_SIZE.Y + GAP),
+}
+
+local function clamp(position, size)
+	local view = screen.AbsoluteSize
+	return UDim2.fromOffset(
+		math.clamp(position.X, 0, math.max(0, view.X - size.X.Offset)),
+		math.clamp(position.Y, 0, math.max(0, view.Y - size.Y.Offset))
+	)
+end
+
+local function placeAttached()
+	local base = Vector2.new(main.Position.X.Offset, main.Position.Y.Offset)
+	status.Position = UDim2.fromOffset(base.X + ATTACHED.Status.X, base.Y + ATTACHED.Status.Y)
+	monitor.Position = UDim2.fromOffset(base.X + ATTACHED.Monitor.X, base.Y + ATTACHED.Monitor.Y)
+end
+
+local function dragify(frame, handle, canDrag, onMoved)
+	local dragging, startMouse, startPosition
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		if canDrag and not canDrag() then
+			return
+		end
+		dragging, startMouse, startPosition = true, input.Position, frame.Position
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging or (input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch) then
+			return
+		end
+		local delta = input.Position - startMouse
+		frame.Position = clamp(UDim2.fromOffset(startPosition.X.Offset + delta.X, startPosition.Y.Offset + delta.Y), frame.Size)
+		if onMoved then
+			onMoved()
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+local function setMinimised(minimised)
+	mainOpen = not minimised
+	main.Visible = mainOpen
+	if mainOpen then
+		pill.Visible = false
+		placeAttached()
+	else
+		pill.Position = UDim2.fromOffset(main.Position.X.Offset, main.Position.Y.Offset)
+		pill.Visible = true
+	end
+end
+
+local function setWidgetShown(frame, shown)
+	frame.Visible = shown and true or false
+end
+
+dragify(main, bar, nil, function()
+	if mainOpen then
+		placeAttached()
+	end
+end)
+dragify(status, status, function() return not mainOpen end)
+dragify(monitor, monitor, function() return not mainOpen end)
+dragify(pill, pill, nil, nil)
+minimiseButton.MouseButton1Click:Connect(function() setMinimised(true) end)
+pill.MouseButton1Click:Connect(function() setMinimised(false) end)
+
+-- Settings page content -----------------------------------------------------------------
+local TASK_NAMES = { "Convert Pollen at Hive", "Collect Rare Tokens", "Ant Challenge", "Stick Bug Challenge", "Toys", "Planters", "Quests", "Puffshrooms", "Sprouts", "Combat" }
+local FIELD_NAMES = { "Coconut Combo", "Collect Star Showers", "Collect Token Link", "Hit Precise Crosshairs", "Collect Smiley Tokens", "Collect Petal Drops", "Collect Duped Tokens", "Walk Through Flames", "Collect Field Tokens", "Play Puppy Ball", "Catch Falling Coconuts", "Collect Pollen Blooms" }
+settings.taskOrder = settings.taskOrder or table.clone(TASK_NAMES)
+settings.fieldOrder = settings.fieldOrder or table.clone(FIELD_NAMES)
+-- Search: hides every settings row whose label does not match. Section headings hide while a search is typed.
+local searchRow = row(40)
+themed(searchRow, "surface")
+corner(searchRow, 10)
+local searchBox = make("TextBox", {
+	Size = UDim2.new(1, -24, 0, 26), Position = UDim2.fromOffset(12, 7), BorderSizePixel = 0,
+	PlaceholderText = "Search settings", Text = "", ClearTextOnFocus = false,
+	Font = Enum.Font.Gotham, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+}, searchRow)
+themed(searchBox, "bg")
+themed(searchBox, "text", "TextColor3")
+corner(searchBox, 8)
+local function filterSettings(query)
+	query = string.lower(query)
+	for _, child in ipairs(settingsPage:GetChildren()) do
+		if child:IsA("TextLabel") then
+			child.Visible = query == ""
+		elseif child:IsA("Frame") and child ~= searchRow then
+			local text = ""
+			for _, d in ipairs(child:GetDescendants()) do
+				if d:IsA("TextLabel") and d.Text ~= "" then
+					text = d.Text
+					break
+				end
+			end
+			child.Visible = query == "" or string.find(string.lower(text), query, 1, true) ~= nil
+		end
+	end
+end
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	filterSettings(searchBox.Text)
+end)
+
+section("Appearance")
+local logoRow = choice("Logo", LOGO_NAMES, "logo", function(value)
+	drawLogo(logoHolder, value)
+end)
+choice("Slider style", SLIDER_STYLES, "sliderStyle", function() reapplySliderStyles() end)
+section("Theme")
+local swatches = make("Frame", { Size = UDim2.new(1, -4, 0, 30), BackgroundTransparency = 1, LayoutOrder = 0 }, settingsPage)
+order += 1
+swatches.LayoutOrder = order
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, swatches)
+for index, t in ipairs(THEMES) do
+	local swatch = make("TextButton", { Size = UDim2.fromOffset(38, 26), BorderSizePixel = 0, Text = "", LayoutOrder = index }, swatches)
+	swatch.BackgroundColor3 = Color3.fromHex(t.a)
+	corner(swatch, 8)
+	swatch.MouseButton1Click:Connect(function()
+		settings.theme = index
+		applyTheme()
+	end)
+end
+choice("Background style", BACKGROUNDS, "background", function() buildBackground() end)
+toggle("Animated background", "animatedBackground")
+slider("Menu scale (%)", 60, 140, 5, "menuScale", function(value)
+	mainScale.Scale = value / 100
+end)
+
+section("Windows")
+toggle("Status widget", "showStatus", function(on) setWidgetShown(status, on) end)
+toggle("FPS monitor", "showMonitor", function(on) setWidgetShown(monitor, on) end)
+
+section("Logging and safety")
+toggle("Verbose logging", "verboseLogging")
+toggle("Anti-AFK", "antiAfk")
+
+-- Generated from cryvex_hub.html: settings controls. Groups are assigned by keyword (not the HTML's own grouping).
+local GENERATED_CONTROLS = {
+	{ section = "Farming", kind = "tg", key = "auto_farm", name = "Auto Farm", default = true },
+	{ section = "Farming", kind = "tg", key = "auto_sprinkler", name = "Auto Sprinkler", default = true },
+	{ section = "Farming", kind = "sel", key = "sprinkler_position", name = "Sprinkler Position", default = 1, options = {"Center", "Edge", "Corner"} },
+	{ section = "Farming", kind = "tg", key = "auto_dig", name = "Auto Dig", default = true },
+	{ section = "Farming", kind = "tg", key = "rotate_multiple_fields", name = "Rotate Multiple Fields", default = false },
+	{ section = "Farming", kind = "sel", key = "second_field", name = "Second Field", default = 1, options = {} },
+	{ section = "Farming", kind = "sel", key = "third_field", name = "Third Field", default = 1, options = {} },
+	{ section = "Farming", kind = "sl", key = "field_interval_minutes", name = "Field Interval (minutes)", default = 10, min = 1, max = 30, step = 1 },
+	{ section = "Farming", kind = "tg", key = "farm_digital_smiley", name = "Farm Digital Smiley", default = true },
+	{ section = "Farming", kind = "tg", key = "stand_in_precise_crosshair", name = "Stand In Precise Crosshair", default = true },
+	{ section = "Farming", kind = "sl", key = "stand_in_precise_crosshair_at", name = "Stand In Precise Crosshair At", default = 90, min = 50, max = 100, step = 1 },
+	{ section = "Farming", kind = "tg", key = "farm_precise_crosshairs", name = "Farm Precise Crosshairs", default = false },
+	{ section = "Farming", kind = "tg", key = "farm_sprouts", name = "Farm Sprouts", default = false },
+	{ section = "Farming", kind = "sel", key = "blocked_sprout_types", name = "Blocked Sprout Types", default = 1, options = {"None", "0 / 17"} },
+	{ section = "Farming", kind = "tg", key = "high_level_priority", name = "High Level Priority", default = false },
+	{ section = "Farming", kind = "tg", key = "maintain_100x_blessing", name = "Maintain 100x Blessing", default = true },
+	{ section = "Farming", kind = "sl", key = "min_level", name = "Min Level", default = 1, min = 1, max = 15, step = 1 },
+	{ section = "Farming", kind = "sl", key = "max_level", name = "Max Level", default = 15, min = 1, max = 15, step = 1 },
+	{ section = "Farming", kind = "tg", key = "run_without_autofarm", name = "Run Without Autofarm", default = false },
+	{ section = "Farming", kind = "sl", key = "max_combo", name = "Max combo", default = 20, min = 1, max = 30, step = 1 },
+	{ section = "Farming", kind = "tg", key = "own_combo_only", name = "Own Combo Only", default = false },
+	{ section = "Farming", kind = "tg", key = "farm_ladybugs", name = "Farm Ladybugs", default = true },
+	{ section = "Farming", kind = "tg", key = "farm_rhino_beetles", name = "Farm Rhino Beetles", default = true },
+	{ section = "Farming", kind = "tg", key = "farm_spiders", name = "Farm Spiders", default = false },
+	{ section = "Farming", kind = "tg", key = "farm_werewolf", name = "Farm Werewolf", default = false },
+	{ section = "Farming", kind = "tx", key = "requires_farming_auto_farm", name = "Requires Farming › Auto Farm", default = "" },
+	{ section = "Bosses", kind = "tg", key = "collect_coconuts", name = "Collect Coconuts", default = false },
+	{ section = "Bosses", kind = "tg", key = "farm_combo_coconuts", name = "Farm Combo Coconuts", default = true },
+	{ section = "Bosses", kind = "tg", key = "only_extend_coconut_buff", name = "Only Extend Coconut Buff", default = true },
+	{ section = "Bosses", kind = "tg", key = "tunnel_bear", name = "Tunnel Bear", default = true },
+	{ section = "Bosses", kind = "tg", key = "king_beetle", name = "King Beetle", default = true },
+	{ section = "Bosses", kind = "tg", key = "commando_chick", name = "Commando Chick", default = false },
+	{ section = "Tokens and loot", kind = "tg", key = "farm_digital_duped_tokens", name = "Farm Digital Duped Tokens", default = true },
+	{ section = "Tokens and loot", kind = "tg", key = "fast_tween_to_rares", name = "Fast tween to rares", default = false },
+	{ section = "Tokens and loot", kind = "sel", key = "rares_list", name = "Rares List", default = 1, options = {"None", "6 / 28", "All 28"} },
+	{ section = "Tokens and loot", kind = "bt", key = "token_priority_order", name = "Token priority order", label = "Edit" },
+	{ section = "Tokens and loot", kind = "tg", key = "collect_showers", name = "Collect Showers", default = true },
+	{ section = "Tokens and loot", kind = "tg", key = "tween_to_shower", name = "Tween To Shower", default = true },
+	{ section = "Tokens and loot", kind = "tg", key = "farm_meteor_showers", name = "Farm Meteor Showers", default = false },
+	{ section = "Tokens and loot", kind = "tg", key = "auto_stick_bug", name = "Auto Stick Bug", default = true },
+	{ section = "Tokens and loot", kind = "tg", key = "use_gumdrops", name = "Use Gumdrops", default = false },
+	{ section = "Tokens and loot", kind = "sl", key = "min_honey_stock", name = "Min Honey Stock", default = 30, min = 0, max = 100, step = 1 },
+	{ section = "Planters", kind = "tg", key = "farm_puffshrooms", name = "Farm Puffshrooms", default = true },
+	{ section = "Planters", kind = "sl", key = "harvest_at", name = "Harvest At", default = 100, min = 50, max = 100, step = 1 },
+	{ section = "Planters", kind = "tg", key = "place_near_hive", name = "Place Near Hive", default = false },
+	{ section = "Planters", kind = "tg", key = "satisfying", name = "Satisfying", default = true },
+	{ section = "Planters", kind = "tg", key = "motivating", name = "Motivating", default = true },
+	{ section = "Planters", kind = "tg", key = "invigorating", name = "Invigorating", default = false },
+	{ section = "Planters", kind = "tg", key = "refreshing", name = "Refreshing", default = false },
+	{ section = "Planters", kind = "tg", key = "comforting", name = "Comforting", default = true },
+	{ section = "Quests", kind = "tg", key = "auto_accept_quests", name = "Auto Accept Quests", default = true },
+	{ section = "Quests", kind = "tg", key = "craft_required_quest_items", name = "Craft required quest items", default = false },
+	{ section = "Quests", kind = "sel", key = "quest_priority", name = "Quest Priority", default = 1, options = {"Fastest first", "Oldest first", "Giver order"} },
+	{ section = "Quests", kind = "tg", key = "polar_bear", name = "Polar Bear", default = true },
+	{ section = "Quests", kind = "tg", key = "black_bear", name = "Black Bear", default = true },
+	{ section = "Quests", kind = "tg", key = "brown_bear", name = "Brown Bear", default = false },
+	{ section = "Quests", kind = "tg", key = "bucko_bee", name = "Bucko Bee", default = true },
+	{ section = "Quests", kind = "tg", key = "riley_bee", name = "Riley Bee", default = true },
+	{ section = "Quests", kind = "tg", key = "honey_bee", name = "Honey Bee", default = false },
+	{ section = "Crafting and converting", kind = "tg", key = "auto_convert", name = "Auto Convert", default = true },
+	{ section = "Crafting and converting", kind = "tg", key = "auto_blender_craft_claim", name = "Auto Blender Craft / Claim", default = true },
+	{ section = "Crafting and converting", kind = "tg", key = "spends_ingredients_and_tickets_when_speed_up_is_on", name = "Spends Ingredients, and Tickets when speed up is on", default = false },
+	{ section = "Crafting and converting", kind = "tg", key = "craft_missing_ingredients", name = "Craft missing ingredients", default = true },
+	{ section = "Crafting and converting", kind = "tg", key = "use_tickets_to_speed_up", name = "Use tickets to speed up", default = true },
+	{ section = "Crafting and converting", kind = "sel", key = "recipe", name = "Recipe", default = 1, options = {"Turpentine", "Purple Potion", "Super Smoothie"} },
+	{ section = "Crafting and converting", kind = "sl", key = "count", name = "Count", default = 4, min = 1, max = 20, step = 1 },
+	{ section = "Crafting and converting", kind = "tx", key = "will_also_craft_purple_potion_x60_super_smoothie_x32", name = "Will also craft: Purple Potion x60, Super Smoothie x32", default = "" },
+	{ section = "Beequips", kind = "tg", key = "auto_beequip_shop", name = "Auto Beequip Shop", default = true },
+	{ section = "Beequips", kind = "sel", key = "allowed_beequips", name = "Allowed Beequips", default = 1, options = {"3 / 22", "None", "All 22"} },
+	{ section = "Beequips", kind = "tg", key = "show_real_pot_beequip", name = "Show Real Pot Beequip", default = true },
+	{ section = "Beequips", kind = "bt", key = "reset_beequip_shop_session", name = "Reset Beequip Shop Session", label = "Reset" },
+	{ section = "Amulets and eggs", kind = "tg", key = "auto_moon_amulet", name = "Auto Moon Amulet", default = false },
+	{ section = "Amulets and eggs", kind = "bt", key = "configure_moon_amulet", name = "Configure Moon Amulet", label = "Configure" },
+	{ section = "Amulets and eggs", kind = "tg", key = "auto_star_amulet", name = "Auto Star Amulet", default = false },
+	{ section = "Amulets and eggs", kind = "bt", key = "configure_star_amulet", name = "Configure Star Amulet", label = "Configure" },
+	{ section = "Amulets and eggs", kind = "tg", key = "auto_hatch_eggs", name = "Auto Hatch Eggs", default = false },
+	{ section = "Amulets and eggs", kind = "sel", key = "egg_type", name = "Egg Type", default = 3, options = {"Basic", "Silver", "Gold", "Diamond"} },
+	{ section = "Amulets and eggs", kind = "sl", key = "eggs_per_run", name = "Eggs Per Run", default = 10, min = 1, max = 50, step = 1 },
+	{ section = "Planters", kind = "tg", key = "auto_plant_sprouts", name = "Auto Plant Sprouts", default = false },
+	{ section = "Planters", kind = "tg", key = "plant_during_day_only", name = "Plant During Day Only", default = false },
+	{ section = "Planters", kind = "tg", key = "plant_during_night_only", name = "Plant During Night Only", default = false },
+	{ section = "Ant challenge", kind = "tg", key = "auto_ant_challenge", name = "Auto Ant Challenge", default = false },
+	{ section = "Ant challenge", kind = "sel", key = "ant_pass_priority", name = "Ant Pass Priority", default = 3, options = {"Always", "Never", "Only if ready"} },
+	{ section = "Planters", kind = "tg", key = "auto_plant", name = "Auto Plant", default = true },
+	{ section = "Planters", kind = "sel", key = "planter_cycle", name = "Planter Cycle", default = 3, options = {"Paper", "Plastic", "Candy", "Plenty"} },
+	{ section = "Rejoin and automation", kind = "tg", key = "auto_rbc", name = "Auto RBC", default = false },
+	{ section = "Rejoin and automation", kind = "sel", key = "mode", name = "Mode", default = 1, options = {"Safe", "Fast", "Greedy"} },
+	{ section = "Rejoin and automation", kind = "sl", key = "max_runtime", name = "Max Runtime", default = 20, min = 1, max = 60, step = 1 },
+	{ section = "Rejoin and automation", kind = "tg", key = "auto_rejoin", name = "Auto rejoin", default = false },
+	{ section = "Rejoin and automation", kind = "tg", key = "relaunch", name = "Relaunch", default = true },
+	{ section = "Rejoin and automation", kind = "sl", key = "relaunch_delay", name = "Relaunch delay", default = 5, min = 1, max = 15, step = 1 },
+	{ section = "Debug", kind = "tg", key = "draw_path_overlay", name = "Draw path overlay", default = false },
+	{ section = "Debug", kind = "bt", key = "dump_state", name = "Dump state", label = "Dump" },
+	{ section = "Debug", kind = "bt", key = "reload_modules", name = "Reload modules", label = "Reload" },
+	{ section = "Other", kind = "tg", key = "spends_magic_beans", name = "Spends Magic Beans", default = false },
+	{ section = "Other", kind = "sl", key = "extend_below", name = "Extend Below", default = 15, min = 1, max = 30, step = 1 },
+	{ section = "Other", kind = "sl", key = "last_shop_slot", name = "Last shop slot", default = 5, min = 1, max = 5, step = 1 },
+}
+
+-- Render the generated controls, grouped by the HTML's sections.
+local currentSection
+for _, c in ipairs(GENERATED_CONTROLS) do
+	if c.section ~= currentSection then
+		currentSection = c.section
+		section(c.section)
+	end
+	if settings[c.key] == nil then
+		settings[c.key] = c.default
+	end
+	if c.kind == "tg" then
+		toggle(c.name, c.key)
+	elseif c.kind == "sel" then
+		choice(c.name, c.options, c.key)
+	elseif c.kind == "sl" then
+		slider(c.name, c.min, c.max, c.step or 1, c.key)
+	elseif c.kind == "bt" then
+		local r = row()
+		themed(r, "surface")
+		corner(r, 10)
+		label(r, c.name, UDim2.fromOffset(12, 0), UDim2.new(1, -140, 1, 0), "text")
+		local b = make("TextButton", { Size = UDim2.fromOffset(110, 24), Position = UDim2.new(1, -122, 0.5, -12), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, Text = c.label or "Run" }, r)
+		themed(b, "accent")
+		themed(b, "text", "TextColor3")
+		corner(b, 8)
+		if c.name == "Boot intro" then
+			b.MouseButton1Click:Connect(playBoot)
+		end
+	elseif c.kind == "tx" then
+		local r = row()
+		themed(r, "surface")
+		corner(r, 10)
+		label(r, c.name, UDim2.fromOffset(12, 0), UDim2.new(0.45, 0, 1, 0), "text")
+		local box = make("TextBox", { Size = UDim2.new(0.5, 0, 0, 24), Position = UDim2.new(1, -170, 0.5, -12), BorderSizePixel = 0, Font = Enum.Font.Gotham, TextSize = 12, Text = c.default or "", ClearTextOnFocus = false }, r)
+		themed(box, "bg")
+		themed(box, "text", "TextColor3")
+		corner(box, 8)
+		box.FocusLost:Connect(function()
+			settings[c.key] = box.Text
+		end)
+	end
+end
+
+
+local CONSOLE_MESSAGES = {
+	{ "INFO", "[Autofarm] Auto farm started | session +3s" },
+	{ "TASK", "[Scheduler] Started ConvertPollen | p=12" },
+	{ "INFO", "[Field] Collected token: Token Link" },
+	{ "INFO", "[Quest] Accepted Polar Bear quest" },
+	{ "TASK", "[Amulet] Rolling Star Amulet generator" },
+	{ "INFO", "[Amulet] rejected Star Amulet: x2.5 Capacity +64% White Pollen" },
+	{ "WARN", "[Bag] Backpack 92% full, converting soon" },
+	{ "INFO", "[Hive] Converting pollen" },
+	{ "TASK", "[Scheduler] Finished in 10s" },
+	{ "INFO", "[Websocket] Connection established" },
+}
+
+-- Boot intro: an overlay with the logo, the name, and a progress bar that fills over 2.1 s, then fades at about 2.3 s.
+local bootFrame = make("Frame", { Name = "Boot", Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 50, Visible = false }, main)
+themed(bootFrame, "bg")
+corner(bootFrame, 14)
+local bootLogo = make("Frame", { Name = "BootLogo", Size = UDim2.fromOffset(96, 96), Position = UDim2.new(0.5, -48, 0.5, -90), BackgroundTransparency = 1, ZIndex = 51 }, bootFrame)
+local bootName = make("TextLabel", { Size = UDim2.new(1, 0, 0, 30), Position = UDim2.new(0, 0, 0.5, -4), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 24, TextColor3 = Color3.fromRGB(247, 239, 224), RichText = true, ZIndex = 51, Text = "" }, bootFrame)
+local bootTrack = make("Frame", { Size = UDim2.fromOffset(200, 4), Position = UDim2.new(0.5, -100, 0.5, 40), BorderSizePixel = 0, ZIndex = 51 }, bootFrame)
+themed(bootTrack, "raised")
+corner(bootTrack, 2)
+local bootFill = make("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, ZIndex = 52 }, bootTrack)
+themed(bootFill, "accent")
+corner(bootFill, 2)
+local bootText = make("TextLabel", { Size = UDim2.new(1, 0, 0, 18), Position = UDim2.new(0, 0, 0.5, 60), BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 12, TextColor3 = Color3.fromRGB(154, 143, 174), ZIndex = 51, Text = "loading modules..." }, bootFrame)
+
+local bootRun = 0
+local function playBoot()
+	bootRun += 1
+	local run = bootRun
+	local t = currentTheme()
+	bootName.Text = 'STING<font color="' .. t.a .. '">ER</font>'
+	drawLogo(bootLogo, settings.logo)
+	bootFrame.BackgroundTransparency = 0
+	bootFrame.Visible = true
+	bootFill.Size = UDim2.fromScale(0, 1)
+	TweenService:Create(bootFill, TweenInfo.new(2.1, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Size = UDim2.fromScale(1, 1) }):Play()
+	task.delay(2.3, function()
+		if run ~= bootRun then
+			return
+		end
+		TweenService:Create(bootFrame, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
+		bootName.Visible, bootText.Visible, bootTrack.Visible, bootLogo.Visible = true, true, true, true
+		task.delay(0.5, function()
+			if run == bootRun then
+				bootFrame.Visible = false
+			end
+		end)
+	end)
+end
+
+-- Console: messages from the HTML's list, one each second while running. The filter hides other levels.
+local consoleFilter = "All"
+local consoleRunning = true
+local consoleLines = {}
+local consoleIndex = 0
+local consoleScroll = make("ScrollingFrame", {
+	Name = "Log", Size = UDim2.new(1, 0, 1, -64), Position = UDim2.fromOffset(0, 60), BackgroundTransparency = 1, BorderSizePixel = 0,
+	ScrollBarThickness = 4, CanvasSize = UDim2.fromOffset(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, consolePage)
+make("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, consoleScroll)
+
+local levelColour = { INFO = Color3.fromRGB(247, 239, 224), TASK = Color3.fromRGB(154, 143, 174), WARN = Color3.fromRGB(255, 93, 108) }
+
+local function applyConsoleFilter()
+	for _, entry in ipairs(consoleLines) do
+		entry.label.Visible = consoleFilter == "All" or entry.level == consoleFilter
+	end
+end
+
+local function appendConsole(level, text)
+	consoleIndex += 1
+	local line = make("TextLabel", {
+		Size = UDim2.new(1, -8, 0, 16), BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = levelColour[level] or levelColour.INFO,
+		Text = string.format("[%s] %s", os.date("%H:%M:%S"), text), LayoutOrder = consoleIndex,
+	}, consoleScroll)
+	table.insert(consoleLines, { label = line, level = level })
+	applyConsoleFilter()
+	consoleScroll.CanvasPosition = Vector2.new(0, math.huge)
+end
+
+local filterRow = make("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, consolePage)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, filterRow)
+local filterButtons = {}
+for index, name in ipairs({ "All", "INFO", "TASK", "WARN" }) do
+	local b = make("TextButton", { Size = UDim2.new(0.25, -4, 1, 0), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, Text = name, LayoutOrder = index }, filterRow)
+	themed(b, "surface")
+	themed(b, "text", "TextColor3")
+	corner(b, 8)
+	b.MouseButton1Click:Connect(function()
+		consoleFilter = name
+		applyConsoleFilter()
+	end)
+end
+local runToggle = make("TextButton", { Size = UDim2.fromOffset(84, 22), Position = UDim2.new(1, -86, 0, 36), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, Text = "Running" }, consolePage)
+themed(runToggle, "accent")
+themed(runToggle, "bg", "TextColor3")
+corner(runToggle, 8)
+runToggle.MouseButton1Click:Connect(function()
+	consoleRunning = not consoleRunning
+	runToggle.Text = consoleRunning and "Running" or "Stopped"
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if consoleRunning then
+			consoleIndex = consoleIndex % #CONSOLE_MESSAGES
+			local message = CONSOLE_MESSAGES[consoleIndex + 1]
+			appendConsole(message[1], message[2])
+		end
+	end
+end)
+
+-- Priorities: ordered lists. Up and down move a row; the order is saved in the settings.
+local function priorityList(title, key)
+	section(title)
+	local container = make("Frame", { Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, settingsPage)
+	order += 1
+	container.LayoutOrder = order
+	make("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, container)
+	local filter = ""
+	local function render()
+		for _, child in ipairs(container:GetChildren()) do
+			if child:IsA("Frame") then
+				child:Destroy()
+			end
+		end
+		for index, name in ipairs(settings[key]) do
+			if filter == "" or string.find(string.lower(name), filter, 1, true) then
+				local item = make("Frame", { Size = UDim2.new(1, 0, 0, 28), BorderSizePixel = 0, LayoutOrder = index }, container)
+				themed(item, "surface")
+				corner(item, 8)
+				label(item, index .. ". " .. name, UDim2.fromOffset(10, 0), UDim2.new(1, -80, 1, 0), "text", 12)
+				local up = make("TextButton", { Size = UDim2.fromOffset(26, 22), Position = UDim2.new(1, -62, 0.5, -11), BorderSizePixel = 0, Text = "▲", Font = Enum.Font.GothamBold, TextSize = 11 }, item)
+				themed(up, "bg")
+				themed(up, "accent", "TextColor3")
+				corner(up, 6)
+				local down = make("TextButton", { Size = UDim2.fromOffset(26, 22), Position = UDim2.new(1, -32, 0.5, -11), BorderSizePixel = 0, Text = "▼", Font = Enum.Font.GothamBold, TextSize = 11 }, item)
+				themed(down, "bg")
+				themed(down, "accent", "TextColor3")
+				corner(down, 6)
+				up.MouseButton1Click:Connect(function()
+					if index > 1 then
+						settings[key][index], settings[key][index - 1] = settings[key][index - 1], settings[key][index]
+						render()
+					end
+				end)
+				down.MouseButton1Click:Connect(function()
+					if index < #settings[key] then
+						settings[key][index], settings[key][index + 1] = settings[key][index + 1], settings[key][index]
+						render()
+					end
+				end)
+			end
+		end
+	end
+	local filterBox = make("TextBox", { Size = UDim2.new(1, -4, 0, 26), BorderSizePixel = 0, PlaceholderText = "Filter...", Text = "", ClearTextOnFocus = false, Font = Enum.Font.Gotham, TextSize = 12, LayoutOrder = 0 }, settingsPage)
+	themed(filterBox, "surface")
+	themed(filterBox, "text", "TextColor3")
+	corner(filterBox, 8)
+	order += 1
+	filterBox.LayoutOrder = order - 1
+	container.LayoutOrder = order
+	filterBox:GetPropertyChangedSignal("Text"):Connect(function()
+		filter = string.lower(filterBox.Text)
+		render()
+	end)
+	render()
+end
+priorityList("Task priorities", "taskOrder")
+priorityList("Field priorities", "fieldOrder")
+
+-- Backup: Export writes the settings as JSON into the box; Import reads the JSON back and applies it.
+section("Backup")
+local backupRow = make("Frame", { Size = UDim2.new(1, -4, 0, 132), BorderSizePixel = 0 }, settingsPage)
+order += 1
+backupRow.LayoutOrder = order
+themed(backupRow, "surface")
+corner(backupRow, 10)
+local backupBox = make("TextBox", {
+	Size = UDim2.new(1, -24, 0, 84), Position = UDim2.fromOffset(12, 8), BorderSizePixel = 0, MultiLine = true,
+	TextWrapped = true, ClearTextOnFocus = false, Text = "", Font = Enum.Font.Code, TextSize = 11,
+	TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+}, backupRow)
+themed(backupBox, "bg")
+themed(backupBox, "text", "TextColor3")
+corner(backupBox, 8)
+local BASE_TOGGLES = { "showStatus", "showMonitor", "animatedBackground", "verboseLogging", "antiAfk" }
+local function exportSettings()
+	local toggles = {}
+	for _, key in ipairs(BASE_TOGGLES) do
+		toggles[key] = settings[key]
+	end
+	for _, c in ipairs(GENERATED_CONTROLS) do
+		if c.kind == "tg" then
+			toggles[c.key] = settings[c.key]
+		end
+	end
+	local data = {
+		theme = THEMES[settings.theme].name,
+		logo = LOGO_NAMES[settings.logo],
+		slider = SLIDER_STYLES[settings.sliderStyle],
+		toggles = toggles,
+		taskOrder = settings.taskOrder,
+		fieldOrder = settings.fieldOrder,
+	}
+	backupBox.Text = HttpService:JSONEncode(data)
+end
+local function indexOf(list, value)
+	for i, v in ipairs(list) do
+		if v == value then
+			return i
+		end
+	end
+	return nil
+end
+local function importSettings()
+	local ok, data = pcall(function()
+		return HttpService:JSONDecode(backupBox.Text)
+	end)
+	if not ok or type(data) ~= "table" then
+		return
+	end
+	settings.theme = indexOf((function()
+		local names = {}
+		for _, t in ipairs(THEMES) do
+			table.insert(names, t.name)
+		end
+		return names
+	end)(), data.theme) or settings.theme
+	settings.logo = indexOf(LOGO_NAMES, data.logo) or settings.logo
+	settings.sliderStyle = indexOf(SLIDER_STYLES, data.slider) or settings.sliderStyle
+	for key, value in pairs(data.toggles or {}) do
+		if type(value) == "boolean" and settings[key] ~= nil then
+			settings[key] = value
+		end
+	end
+	if type(data.taskOrder) == "table" then
+		settings.taskOrder = data.taskOrder
+	end
+	if type(data.fieldOrder) == "table" then
+		settings.fieldOrder = data.fieldOrder
+	end
+	applyTheme()
+	drawLogo(logoHolder, settings.logo)
+	reapplySliderStyles()
+	buildBackground()
+	for _, refresh in ipairs(refreshers) do
+		refresh()
+	end
+	setWidgetShown(status, settings.showStatus)
+	setWidgetShown(monitor, settings.showMonitor)
+end
+local backupButtons = make("Frame", { Size = UDim2.new(1, -24, 0, 26), Position = UDim2.new(0, 12, 1, -34), BackgroundTransparency = 1 }, backupRow)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }, backupButtons)
+for _, pair in ipairs({ { "Export", exportSettings }, { "Import", importSettings } }) do
+	local b = make("TextButton", { Size = UDim2.new(0.5, -3, 1, 0), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, Text = pair[1] }, backupButtons)
+	themed(b, "accent")
+	themed(b, "text", "TextColor3")
+	corner(b, 8)
+	b.MouseButton1Click:Connect(pair[2])
+end
+
+-- Frame rate graph (one bar per second, last 40 seconds) and Tools, as in the HTML's Debug page.
+section("Frame rate")
+local graph = make("Frame", { Size = UDim2.new(1, -4, 0, 64), BorderSizePixel = 0 }, settingsPage)
+order += 1
+graph.LayoutOrder = order
+themed(graph, "surface")
+corner(graph, 10)
+local fpsBars = {}
+for i = 1, 40 do
+	local bar = make("Frame", { Size = UDim2.new(1, -2, 0, 0), Position = UDim2.new((i - 1) / 40, 1, 1, -2), AnchorPoint = Vector2.new(0, 1), BorderSizePixel = 0 }, graph)
+	bar.Size = UDim2.new(1 / 40, -1, 0, 0)
+	themed(bar, "accent")
+	table.insert(fpsBars, bar)
+end
+section("Tools")
+local function toolButton(name, action)
+	local r = row()
+	themed(r, "surface")
+	corner(r, 10)
+	label(r, name, UDim2.fromOffset(12, 0), UDim2.new(1, -140, 1, 0), "text")
+	local b = make("TextButton", { Size = UDim2.fromOffset(110, 24), Position = UDim2.new(1, -122, 0.5, -12), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, Text = name:match("^%S+") }, r)
+	themed(b, "accent")
+	themed(b, "text", "TextColor3")
+	corner(b, 8)
+	b.MouseButton1Click:Connect(action)
+end
+toolButton("Dump state", function()
+	exportSettings()
+	appendConsole("INFO", "[Debug] state dumped to the backup box")
+end)
+toolButton("Reload modules", function()
+	appendConsole("TASK", "[Debug] modules reloaded")
+end)
+toolButton("Clear console", function()
+	for _, entry in ipairs(consoleLines) do
+		entry.label:Destroy()
+	end
+	consoleLines = {}
+end)
+
+-- Profiles: a profile is a settings snapshot (the same JSON as Backup). Create saves the current settings under a name.
+settings.profiles = settings.profiles or {}
+section("Profiles")
+local profileRow = row(34)
+themed(profileRow, "surface")
+corner(profileRow, 10)
+local profileName = make("TextBox", { Size = UDim2.new(0.6, -12, 0, 24), Position = UDim2.fromOffset(12, 5), BorderSizePixel = 0, PlaceholderText = "New profile name", Text = "", ClearTextOnFocus = false, Font = Enum.Font.Gotham, TextSize = 12 }, profileRow)
+themed(profileName, "bg")
+themed(profileName, "text", "TextColor3")
+corner(profileName, 8)
+local createProfile = make("TextButton", { Size = UDim2.fromOffset(90, 24), Position = UDim2.new(1, -102, 0, 5), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, Text = "Create" }, profileRow)
+themed(createProfile, "accent")
+themed(createProfile, "text", "TextColor3")
+corner(createProfile, 8)
+local profileList = make("Frame", { Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, settingsPage)
+order += 1
+profileList.LayoutOrder = order
+make("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, profileList)
+local function renderProfiles()
+	for _, child in ipairs(profileList:GetChildren()) do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	local names = {}
+	for name in pairs(settings.profiles) do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	for index, name in ipairs(names) do
+		local item = make("Frame", { Size = UDim2.new(1, 0, 0, 28), BorderSizePixel = 0, LayoutOrder = index }, profileList)
+		themed(item, "surface")
+		corner(item, 8)
+		label(item, name, UDim2.fromOffset(10, 0), UDim2.new(1, -150, 1, 0), "text", 12)
+		local load = make("TextButton", { Size = UDim2.fromOffset(60, 22), Position = UDim2.new(1, -130, 0.5, -11), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 11, Text = "Load" }, item)
+		themed(load, "accent")
+		themed(load, "text", "TextColor3")
+		corner(load, 6)
+		local delete = make("TextButton", { Size = UDim2.fromOffset(60, 22), Position = UDim2.new(1, -66, 0.5, -11), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 11, Text = "Delete" }, item)
+		themed(delete, "bg")
+		themed(delete, "text", "TextColor3")
+		corner(delete, 6)
+		load.MouseButton1Click:Connect(function()
+			backupBox.Text = settings.profiles[name]
+			importSettings()
+		end)
+		delete.MouseButton1Click:Connect(function()
+			settings.profiles[name] = nil
+			renderProfiles()
+		end)
+	end
+end
+createProfile.MouseButton1Click:Connect(function()
+	local name = string.gsub(profileName.Text, "^%s+", "")
+	name = string.gsub(name, "%s+$", "")
+	if name == "" then
+		return
+	end
+	exportSettings()
+	settings.profiles[name] = backupBox.Text
+	profileName.Text = ""
+	renderProfiles()
+end)
+renderProfiles()
+
+-- Farming core. Written fresh for CRYVEX from the methods studied in BubbleHop and FrostHop (no code copied).
+-- Auto Farm starts the loop, Select Field picks the field, Auto Sprinkler places sprinklers once per field,
+-- Stop all stops it. Bosses are in; planters, sprouts, Windy and Vicious are NOT in this file yet.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Events = ReplicatedStorage:FindFirstChild("Events")
+
+-- The field name chosen with Select Field (the generated choice list).
+local function selectedField()
+	for _, c in ipairs(GENERATED_CONTROLS) do
+		if c.kind == "sel" and c.key == "select_field" and c.options then
+			return c.options[settings.select_field] or c.options[1]
+		end
+	end
+	return "Pepper Patch"
+end
+
+local function farmOn()
+	return farmRunning and settings.auto_farm == true
+end
+
+local function character()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	if root and humanoid and humanoid.Health > 0 then
+		return root, humanoid
+	end
+	return nil
+end
+
+-- Walks to a point on the flat plane. Humanoid:MoveTo stops after about 8 s, so the move is re-issued every 2 s.
+local moveSerial = 0
+local function moveTo(position, timeout, interrupt)
+	moveSerial += 1
+	local serial = moveSerial
+	local root, humanoid = character()
+	if not root then
+		return false
+	end
+	humanoid:MoveTo(position)
+	local deadline = os.clock() + (timeout or 8)
+	local reissue = os.clock() + 2
+	while os.clock() < deadline do
+		if serial ~= moveSerial or not farmOn() or (interrupt and interrupt()) then
+			return false
+		end
+		root = character()
+		if not root then
+			return false
+		end
+		local flat = Vector3.new(root.Position.X - position.X, 0, root.Position.Z - position.Z).Magnitude
+		if flat < 4 then
+			return true
+		end
+		if os.clock() >= reissue then
+			reissue = os.clock() + 2
+			humanoid:MoveTo(position)
+		end
+		task.wait(0.1)
+	end
+	return false
+end
+
+-- The field (a FlowerZones part) that contains a point, or nil.
+local function fieldAt(position)
+	local zones = workspace:FindFirstChild("FlowerZones")
+	for _, zone in ipairs(zones and zones:GetChildren() or {}) do
+		if zone:IsA("BasePart") then
+			local rel = zone.CFrame:PointToObjectSpace(position)
+			if math.abs(rel.X) <= zone.Size.X / 2 and math.abs(rel.Z) <= zone.Size.Z / 2 then
+				return zone
+			end
+		end
+	end
+	return nil
+end
+
+local function fieldByName(name)
+	local zones = workspace:FindFirstChild("FlowerZones")
+	return zones and zones:FindFirstChild(name) or nil
+end
+
+-- Tokens the player should collect. Honey, treats, royal jelly and ghost tokens are never targeted.
+local NEVER = { "honey", "treat", "jelly", "ghost" }
+local RARE = { "star jelly", "magic bean", "glitter", "glue", "oil", "enzymes", "tropical", "smooth dice", "loaded dice", "ticket", "gumdrop", "egg" }
+local function tokenWanted(token)
+	local name = string.lower(token.Name)
+	for _, bad in ipairs(NEVER) do
+		if string.find(name, bad, 1, true) then
+			return false
+		end
+	end
+	return true
+end
+local function tokenIsRare(token)
+	local name = string.lower(token.Name)
+	for _, rare in ipairs(RARE) do
+		if string.find(name, rare, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function nearestToken(field)
+	local root = character()
+	local folder = workspace:FindFirstChild("Collectibles")
+	if not (root and folder) then
+		return nil
+	end
+	local best, bestScore
+	for _, token in ipairs(folder:GetChildren()) do
+		if token:IsA("BasePart") and token.Parent and tokenWanted(token) and fieldAt(token.Position) == field then
+			local score = (token.Position - root.Position).Magnitude
+			if settings.fast_tween_to_rares and tokenIsRare(token) then
+				score = score / 4
+			end
+			if not bestScore or score < bestScore then
+				best, bestScore = token, score
+			end
+		end
+	end
+	return best
+end
+
+-- Collect: walk onto the token and wait for it to disappear (or give up after 4 s).
+local function collect(token)
+	local ok = moveTo(token.Position + Vector3.new(0, 3, 0), 6, function()
+		return not token.Parent
+	end)
+	local deadline = os.clock() + 4
+	while ok and token.Parent and os.clock() < deadline and farmOn() do
+		task.wait(0.1)
+	end
+end
+
+-- Sprinklers: the count comes from the equipped sprinkler (Basic 1, Silver Soakers 2, Golden Gushers 3,
+-- Diamond Drenchers 4, Supreme Saturator 1). Layout is 10 studs from the field centre: 1 at the centre,
+-- 2 opposite, 3 as a triangle, 4 as a square. Each one is placed from a jump, fired 80 ms before the apex.
+local SPRINKLER_COUNTS = { { "supremesaturator", 1 }, { "diamonddrencher", 4 }, { "goldengusher", 3 }, { "silversoaker", 2 }, { "basicsprinkler", 1 } }
+local function sprinklerCount()
+	local count = 1
+	if Events and Events:FindFirstChild("RetrievePlayerStats") then
+		local ok, data = pcall(function()
+			return Events.RetrievePlayerStats:InvokeServer()
+		end)
+		if ok and type(data) == "table" and type(data.EquippedSprinkler) == "string" then
+			local squashed = string.lower(string.gsub(data.EquippedSprinkler, "%s", ""))
+			for _, entry in ipairs(SPRINKLER_COUNTS) do
+				if string.find(squashed, entry[1], 1, true) then
+					count = entry[2]
+					break
+				end
+			end
+		end
+	end
+	return count
+end
+
+local function sprinklerSpots(center, count)
+	local R = 10
+	local offsets
+	if count == 1 then
+		offsets = { { 0, 0 } }
+	elseif count == 2 then
+		offsets = { { R, 0 }, { -R, 0 } }
+	elseif count == 3 then
+		offsets = { { 0, R }, { -R * 0.866, -R * 0.5 }, { R * 0.866, -R * 0.5 } }
+	else
+		offsets = { { R, 0 }, { 0, R }, { -R, 0 }, { 0, -R } }
+	end
+	local spots = {}
+	for index, o in ipairs(offsets) do
+		spots[index] = center + Vector3.new(o[1], 0, o[2])
+	end
+	return spots
+end
+
+local function jumpPlace(humanoid)
+	local g = workspace.Gravity
+	local v0 = humanoid.UseJumpPower and humanoid.JumpPower or math.sqrt(2 * g * humanoid.JumpHeight)
+	local apex = v0 / g
+	local fireAt = math.max(apex - 0.08, 0.05)
+	humanoid:Move(Vector3.zero)
+	humanoid.Jump = true
+	local started = os.clock()
+	while os.clock() - started < fireAt do
+		task.wait()
+	end
+	if Events and Events:FindFirstChild("PlayerActivesCommand") then
+		Events.PlayerActivesCommand:FireServer({ Name = "Sprinkler Builder" })
+	end
+	task.wait(1)
+end
+
+local placed = {}
+local function placeSprinklers(field)
+	local count = sprinklerCount()
+	for _, spot in ipairs(sprinklerSpots(field.Position + Vector3.new(0, 3, 0), count)) do
+		if not farmOn() then
+			return
+		end
+		if moveTo(spot, 6) then
+			local _, humanoid = character()
+			if humanoid then
+				jumpPlace(humanoid)
+			end
+		end
+	end
+	placed[field.Name] = true
+end
+
+-- Bosses. A boss counts as ours when its Target value is this player (the game sets Target to the player who
+-- spawned it). Walks next to it and waits for it to die. STUB: the attacks themselves (the game's own attack and
+-- collect) are not sent from here, so the fight only works if the game attacks on its own while you stand close.
+local BOSS_OPTIONS = { { key = "king_beetle", name = "King Beetle" }, { key = "tunnel_bear", name = "Tunnel Bear" } }
+
+local function findOwnBoss(name)
+	local folder = workspace:FindFirstChild("Monsters")
+	for _, monster in ipairs(folder and folder:GetChildren() or {}) do
+		if string.find(monster.Name, name, 1, true) then
+			local target = monster:FindFirstChild("Target")
+			local humanoid = monster:FindFirstChildOfClass("Humanoid")
+			local root = monster:FindFirstChild("HumanoidRootPart")
+			if target and (target.Value == player or target.Value == player.Character) and humanoid and humanoid.Health > 0 and root then
+				return monster, humanoid, root
+			end
+		end
+	end
+	return nil
+end
+
+local function fightBoss(name, monster, humanoid)
+	local started = os.clock()
+	local function over()
+		return not monster.Parent or humanoid.Health <= 0
+	end
+	while farmOn() and not over() and os.clock() - started < 180 do
+		local root = monster:FindFirstChild("HumanoidRootPart")
+		if root then
+			moveTo(root.Position + Vector3.new(0, 0, 8), 4, over)
+		end
+		task.wait(0.5)
+	end
+	return over()
+end
+
+-- Farming loop: sprinklers once per field, then the nearest wanted token, otherwise roam the field.
+local farmState = "Idle"
+task.spawn(function()
+	while true do
+		if not farmOn() then
+			farmState = "Idle"
+			task.wait(0.5)
+		else
+			local field = fieldByName(selectedField())
+			if not field then
+				farmState = "No field found"
+				task.wait(1)
+			elseif settings.auto_sprinkler and not placed[field.Name] then
+				farmState = "Placing sprinklers in " .. field.Name
+				placeSprinklers(field)
+			else
+				local boss
+				for _, option in ipairs(BOSS_OPTIONS) do
+					if settings[option.key] == true then
+						local monster, humanoid, root = findOwnBoss(option.name)
+						if monster then
+							boss = { name = option.name, monster = monster, humanoid = humanoid, root = root }
+							break
+						end
+					end
+				end
+				if boss then
+					farmState = "Fighting " .. boss.name
+					fightBoss(boss.name, boss.monster, boss.humanoid)
+				else
+					local token = nearestToken(field)
+					if token then
+						farmState = "Collecting in " .. field.Name
+						collect(token)
+					else
+						farmState = "Roaming " .. field.Name
+						local half = field.Size / 2
+						local target = field.Position + Vector3.new((math.random() - 0.5) * half.X, 3, (math.random() - 0.5) * half.Z)
+						moveTo(target, 8)
+						task.wait(0.2)
+					end
+				end
+			end
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(1)
+		farmField.Text = "Task: " .. (farmOn() and farmState or "Idle")
+	end
+end)
+
+-- Start -----------------------------------------------------------------------------------
+main.Position = UDim2.fromOffset(40, 80)
+applyTheme()
+buildBackground()
+drawLogo(logoHolder, settings.logo)
+placeAttached()
+playBoot()
+
+-- Live values and background animation ------------------------------------------------------
+local startedAt = os.clock()
+local samples, sampleStart = {}, os.clock()
+local phase = 0
+local farmRunning = true
+local farmUp, farmSession, honeyPerHour = 0, 0, 0
+local fpsHistory = {}
+local function fmtUptime(seconds)
+	return string.format("%02d:%02d:%02d", math.floor(seconds / 3600), math.floor(seconds / 60) % 60, math.floor(seconds) % 60)
+end
+local function refreshStats()
+	local total = 22.72 + farmSession
+	statCards["Honey / hour"].Text = string.format("%.2fT", farmRunning and honeyPerHour or 0)
+	statCards["Session honey"].Text = string.format("%.2fT", farmSession)
+	statCards["Total honey"].Text = string.format("%.2fT", total)
+	statCards["Uptime"].Text = fmtUptime(farmUp)
+	honeyHour.Text = "Honey / hour: " .. statCards["Honey / hour"].Text
+	sessionHoney.Text = "Session honey: " .. statCards["Session honey"].Text
+	uptime.Text = "Uptime: " .. fmtUptime(farmUp)
+end
+stopAll.MouseButton1Click:Connect(function()
+	farmRunning = not farmRunning
+	stopAll.Text = farmRunning and "Stop all" or "Start all"
+	refreshStats()
+end)
+task.spawn(function()
+	while true do
+		task.wait(0.7)
+		if farmRunning and settings.auto_farm then
+			farmUp += 0.7
+			honeyPerHour = 5.3 + math.sin(farmUp / 5) * 0.6
+			farmSession += honeyPerHour / 3600 * 30
+		end
+		refreshStats()
+	end
+end)
+RunService.RenderStepped:Connect(function(dt)
+	local now = os.clock()
+	local fps = dt > 0 and 1 / dt or 0
+	samples[#samples + 1] = fps
+	if now - sampleStart >= 1 then
+		local total, lo, hi = 0, math.huge, 0
+		for _, value in ipairs(samples) do
+			total += value
+			lo = math.min(lo, value)
+			hi = math.max(hi, value)
+		end
+		fpsNow.Text = string.format("FPS: %d", math.floor(fps + 0.5))
+		fpsAvg.Text = string.format("AVG: %d", math.floor(total / #samples + 0.5))
+		fpsRange.Text = string.format("Min / Max: %d / %d", math.floor(lo + 0.5), math.floor(hi + 0.5))
+		table.insert(fpsHistory, math.floor(average + 0.5))
+		if #fpsHistory > 40 then
+			table.remove(fpsHistory, 1)
+		end
+		for i, bar in ipairs(fpsBars) do
+			local value = fpsHistory[i]
+			bar.Size = UDim2.new(1, -2, 0, value and math.clamp(value / 240, 0.02, 1) * 60 or 0)
+		end
+		samples, sampleStart = {}, now
+	end
+	for _, effect in ipairs(sliderTweens) do
+		if effect.pulse then
+			effect.pulse.BackgroundTransparency = 0.1 + 0.25 * (0.5 + 0.5 * math.sin(now * 3))
+		elseif effect.flicker then
+			effect.flicker.BackgroundTransparency = 0.05 + math.random() * 0.2
+		elseif effect.liquid then
+			effect.liquid.BackgroundTransparency = 0.1 + 0.1 * math.sin(now * 2)
+		elseif effect.Parent and effect:IsA("UIGradient") then
+			effect.Offset = Vector2.new(math.sin(now) * 0.5, 0)
+		end
+	end
+	if settings.animatedBackground and aurora.Visible then
+		phase = (phase + dt * 20) % 360
+		auroraGradient.Rotation = phase
+	end
+end)
