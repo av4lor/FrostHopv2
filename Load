@@ -284,3 +284,328 @@ function Wh.send()
     Wh.sending = false
     return ok
 end
+local FIELDS = {
+    {n="Pepper Patch", p=Vector3.new(108,4,278)},
+    {n="Clover Field", p=Vector3.new(48,4,172)},
+    {n="Sunflower Field", p=Vector3.new(-175,4,130)},
+    {n="Dandelion Field", p=Vector3.new(125,4,145)},
+    {n="Mountain Top Field", p=Vector3.new(22,131,512)},
+    {n="Stump Field", p=Vector3.new(22,36,44)},
+}
+local function goField()
+    local f = FIELDS[(C.selectField or 0) + 1]
+    if not f then return false end
+    return Mov.moveTo(f.p)
+end
+
+local function findMobs()
+    local found = {}
+    local okm, mods = pcall(function()
+        local mf = S.WS:FindFirstChild("Mobs")
+        return mf and mf:GetChildren() or {}
+    end)
+    if not okm then return found end
+    for _, m in ipairs(mods) do
+        if m:IsA("Model") then
+            local l = m.Name:lower()
+            local ok = (C.farmLadybugs and l:find("ladybug")) or (C.farmRhinoBeetles and l:find("rhino")) or (C.farmSpiders and l:find("spider")) or (C.farmWerewolf and l:find("werewolf"))
+            if ok then
+                local r = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Torso")
+                local h = m:FindFirstChildOfClass("Humanoid")
+                if r and h and h.Health > 0 then found[#found+1] = {r=r, h=h.Health} end
+            end
+        end
+    end
+    table.sort(found, function(a, b) return (a.r.Position - ppos()).Magnitude < (b.r.Position - ppos()).Magnitude end)
+    return found
+end
+local function attack(m)
+    if not m or not m.r then return false end
+    if (m.r.Position - ppos()).Magnitude > 12 then Mov.moveTo(m.r.Position) end
+    local t = chr() and chr():FindFirstChildOfClass("Tool")
+    if t then pcall(function() t:Activate() end) end
+    return true
+end
+local function findBoss(nm)
+    local okb, found = pcall(function()
+        local r = {}
+        for _, d in ipairs(S.WS:GetDescendants()) do
+            if d:IsA("Model") and d.Name:lower():find(nm:lower()) then r[#r+1] = d end
+        end
+        return r
+    end)
+    if okb and found and #found > 0 then return found[1] end
+    return nil
+end
+local function doBosses()
+    if C.tunnelBear then local b = findBoss("Tunnel Bear"); if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end end
+    if C.kingBeetle then local b = findBoss("King Beetle"); if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end end
+    if C.commandoChick then local b = findBoss("Commando"); if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end end
+    return false
+end
+local function doStickBug()
+    if not C.autoStickBug then return false end
+    local b = findBoss("Stick Bug")
+    if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end
+    return false
+end
+local function doAnt()
+    if not C.autoAntChallenge then return false end
+    local b = findBoss("Ant")
+    if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end
+    return false
+end
+
+local function fireRemote(path, ...)
+    local args = table.pack(...)
+    local o, r = pcall(function()
+        local cur = S.RS
+        for _, seg in ipairs(path) do
+            cur = cur and cur:FindFirstChild(seg)
+        end
+        return cur
+    end)
+    if o and r then
+        pcall(function() r:FireServer(table.unpack(args, 1, args.n)) end)
+        return true
+    end
+    return false
+end
+
+local function doConvert()
+    if not C.autoConvert then return false end
+    return fireRemote({"Convert"})
+end
+local function doQuests()
+    if not C.autoAcceptQuests then return false end
+    return fireRemote({"Quests"}, "AcceptAll")
+end
+local function doBlender()
+    if not C.autoBlender then return false end
+    return fireRemote({"Blender"}, "Craft", C.recipe or 0)
+end
+local function doHive()
+    if not C.autoClaimHive then return false end
+    return fireRemote({"Hive"}, "Claim")
+end
+local function doRBC()
+    if not C.autoRBC then return false end
+    return fireRemote({"RoboBearChallenge"}, "Start", C.rbcMode or 0)
+end
+local function doPlanters()
+    if not C.autoPlant then return false end
+    local pf = S.WS:FindFirstChild("Planters")
+    if not pf then return false end
+    for _, m in ipairs(pf:GetChildren()) do
+        if m:IsA("Model") and m:FindFirstChild("Ready") then
+            local r = m:FindFirstChild("HumanoidRootPart")
+            if r then
+                if (r.Position - ppos()).Magnitude > 8 then Mov.moveTo(r.Position) end
+                local t = chr() and chr():FindFirstChildOfClass("Tool")
+                if t then pcall(function() t:Activate() end) end
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function pickTask()
+    if not Hub.running then return "idle" end
+    if C.autoFarm then return "farm" end
+    if C.autoStickBug or C.autoAntChallenge then return "combat" end
+    if C.tunnelBear or C.kingBeetle or C.commandoChick then return "bosses" end
+    if C.autoConvert then return "convert" end
+    if C.autoPlant then return "planters" end
+    if C.autoBlender then return "toys" end
+    if C.autoClaimHive then return "hive" end
+    if C.autoRBC then return "rbc" end
+    if C.autoAcceptQuests then return "quests" end
+    return "idle"
+end
+
+local PG = LP and LP:WaitForChild("PlayerGui")
+if not PG then warn("["..N.."] no PlayerGui"); return end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = N.."_UI"
+sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.DisplayOrder = 9999
+sg.Parent = PG
+
+local root = Instance.new("Frame")
+root.Name = "Root"
+root.Size = UDim2.fromOffset(980, 640)
+root.Position = UDim2.new(0.5, -490, 0.5, -320)
+root.BackgroundColor3 = T().b
+root.BorderSizePixel = 0
+root.ClipsDescendants = true
+root.Active = true
+root.Draggable = true
+root.Parent = sg
+local rc = Instance.new("UICorner"); rc.CornerRadius = UDim.new(0,14); rc.Parent = root
+local rs = Instance.new("UIStroke"); rs.Thickness = 1; rs.Color = T().l; rs.Transparency = 0.7; rs.Parent = root
+
+local bg = Instance.new("Frame")
+bg.Size = UDim2.fromScale(1,1); bg.BackgroundTransparency = 1; bg.ZIndex = 0; bg.ClipsDescendants = true; bg.Parent = root
+local bgLayer = nil
+local function clearBG() if bgLayer then pcall(function() bgLayer:Destroy() end); bgLayer = nil end end
+local function buildBG(name)
+    clearBG()
+    if name == "hex" then
+        local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1,1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bg
+        bgLayer = layer
+        task.spawn(function()
+            while bgLayer == layer do
+                local h = Instance.new("Frame")
+                h.Size = UDim2.fromOffset(16,18); h.BackgroundColor3 = T().a; h.BackgroundTransparency = 0.7
+                h.BorderSizePixel = 0; h.Rotation = 30; h.Position = UDim2.new(math.random(), 0, 1.1, 0); h.ZIndex = 0; h.Parent = layer
+                local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0.5,0); cc.Parent = h
+                local tw = S.TS:Create(h, TweenInfo.new(8 + math.random()*4, Enum.EasingStyle.Linear), { Position = UDim2.new(h.Position.X.Scale, 0, -0.1, 0), Rotation = 270 })
+                tw:Play(); tw.Completed:Connect(function() if h then h:Destroy() end end)
+                task.wait(0.7)
+            end
+        end)
+    elseif name == "aurora" then
+        local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1,1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bg
+        bgLayer = layer
+        local function blob(c, sz, pos)
+            local b = Instance.new("Frame"); b.Size = UDim2.fromOffset(sz, sz); b.Position = pos
+            b.BackgroundColor3 = c; b.BackgroundTransparency = 0.7; b.BorderSizePixel = 0; b.ZIndex = 0; b.Parent = layer
+            local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1,0); cc.Parent = b
+            return b
+        end
+        local b1 = blob(T().a, 420, UDim2.new(-0.1,0,-0.1,0))
+        local b2 = blob(T().v, 480, UDim2.new(0.6,0,0.5,0))
+        S.TS:Create(b1, TweenInfo.new(12, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.new(0.1,0,0.05,0) }):Play()
+        S.TS:Create(b2, TweenInfo.new(14, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.new(0.5,0,0.65,0) }):Play()
+    elseif name == "grid" then
+        local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1,1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bg
+        bgLayer = layer
+        for i = 0, 30 do
+            local l = Instance.new("Frame"); l.Size = UDim2.new(0,1,1,0); l.Position = UDim2.new(i/30,0,0,0)
+            l.BackgroundColor3 = T().l; l.BackgroundTransparency = 0.85; l.BorderSizePixel = 0; l.Parent = layer
+        end
+        for i = 0, 20 do
+            local l = Instance.new("Frame"); l.Size = UDim2.new(1,0,0,1); l.Position = UDim2.new(0,0,i/20,0)
+            l.BackgroundColor3 = T().l; l.BackgroundTransparency = 0.85; l.BorderSizePixel = 0; l.Parent = layer
+        end
+    elseif name == "stars" then
+        local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1,1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bg
+        bgLayer = layer
+        local stars = {}
+        for i = 1, 60 do
+            local s = Instance.new("Frame"); local sz = math.random(2,4)
+            s.Size = UDim2.fromOffset(sz, sz); s.Position = UDim2.new(math.random(), 0, math.random(), 0)
+            s.BackgroundColor3 = i % 5 == 0 and T().a or Color3.fromRGB(255,255,255)
+            s.BackgroundTransparency = math.random(3,7)/10; s.BorderSizePixel = 0; s.Parent = layer
+            local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1,0); cc.Parent = s
+            stars[#stars+1] = s
+        end
+        task.spawn(function()
+            while bgLayer == layer do
+                for _, s in ipairs(stars) do
+                    S.TS:Create(s, TweenInfo.new(1.5 + math.random(), Enum.EasingStyle.Sine), { BackgroundTransparency = 0.2 + math.random()*0.6 }):Play()
+                end
+                task.wait(2)
+            end
+        end)
+    end
+end
+
+local toastFrame = Instance.new("Frame")
+toastFrame.Size = UDim2.fromOffset(280, 34); toastFrame.Position = UDim2.new(0.5, -140, 1, -70)
+toastFrame.BackgroundColor3 = T().p; toastFrame.BorderSizePixel = 0; toastFrame.Visible = false; toastFrame.ZIndex = 60; toastFrame.Parent = root
+local tc = Instance.new("UICorner"); tc.CornerRadius = UDim.new(1,0); tc.Parent = toastFrame
+local toastLbl = Instance.new("TextLabel")
+toastLbl.Size = UDim2.new(1,-16,1,0); toastLbl.Position = UDim2.fromOffset(8,0)
+toastLbl.BackgroundTransparency = 1; toastLbl.TextColor3 = T().t; toastLbl.TextSize = 13; toastLbl.Font = Enum.Font.Gotham; toastLbl.Text = ""; toastLbl.Parent = toastFrame
+local toastTok = 0
+local function toast(m)
+    toastTok = toastTok + 1
+    local my = toastTok
+    toastLbl.Text = m; toastFrame.Visible = true
+    task.delay(1.8, function() if my == toastTok then toastFrame.Visible = false end end)
+end
+
+local LNames = { "Hornet", "Fang", "Eclipse", "Crystal", "Flame", "Bolt", "Atom", "Rune", "Wings", "Compass", "Gear", "Crosshair", "Honey Drop", "Crown", "Eye" }
+local LI = math.clamp(tonumber(C.logo) or 1, 1, #LNames)
+local function mkLogo(par, size, kind)
+    local t = T()
+    local f = Instance.new("Frame"); f.Size = UDim2.fromOffset(size, size); f.BackgroundTransparency = 1; f.BorderSizePixel = 0; f.Parent = par
+    local function part(props, shape)
+        local x = Instance.new("Frame")
+        for k, v in pairs(props) do x[k] = v end
+        x.BorderSizePixel = 0; x.Parent = f
+        if shape == "c" then local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1,0); cc.Parent = x
+        elseif shape == "d" then local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0,3); cc.Parent = x; x.Rotation = 45
+        elseif shape == "r" then local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0.25,0); cc.Parent = x end
+        return x
+    end
+    local s = size
+    if kind == "Hornet" then
+        part({Size=UDim2.fromOffset(s*0.4,s*0.55), Position=UDim2.fromOffset(s*0.3,s*0.1), BackgroundColor3=t.a}, "r")
+        for i=1,3 do part({Size=UDim2.fromOffset(s*0.4,2), Position=UDim2.fromOffset(s*0.3,s*(0.28+i*0.1)), BackgroundColor3=T().b}) end
+    elseif kind == "Fang" then
+        part({Size=UDim2.fromOffset(s*0.3,s*0.5), Position=UDim2.fromOffset(s*0.15,s*0.15), BackgroundColor3=t.a}, "d")
+        local x = part({Size=UDim2.fromOffset(s*0.3,s*0.5), Position=UDim2.fromOffset(s*0.55,s*0.15), BackgroundColor3=t.a}, "d"); x.BackgroundTransparency = 0.3
+    elseif kind == "Eclipse" then
+        part({Size=UDim2.fromOffset(s*0.75,s*0.75), Position=UDim2.fromOffset(s*0.125,s*0.125), BackgroundColor3=t.a}, "c")
+        part({Size=UDim2.fromOffset(s*0.55,s*0.55), Position=UDim2.fromOffset(s*0.3,s*0.2), BackgroundColor3=T().b}, "c")
+    elseif kind == "Crystal" then
+        part({Size=UDim2.fromOffset(s*0.55,s*0.85), Position=UDim2.fromOffset(s*0.22,s*0.05), BackgroundColor3=t.a}, "r").Rotation = 45
+    elseif kind == "Flame" then
+        part({Size=UDim2.fromOffset(s*0.5,s*0.65), Position=UDim2.fromOffset(s*0.25,s*0.15), BackgroundColor3=t.a}, "c")
+        local x = part({Size=UDim2.fromOffset(s*0.3,s*0.4), Position=UDim2.fromOffset(s*0.35,s*0.35), BackgroundColor3=T().b}, "c"); x.BackgroundTransparency = 0.5
+    elseif kind == "Bolt" then
+        part({Size=UDim2.fromOffset(s*0.5,s*0.85), Position=UDim2.fromOffset(s*0.25,s*0.08), BackgroundColor3=t.a}, "r").Rotation = 20
+    elseif kind == "Atom" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.25), Position=UDim2.fromOffset(s*0.075,s*0.4), BackgroundColor3=t.a}, "c").BackgroundTransparency = 0.5
+        part({Size=UDim2.fromOffset(s*0.85,s*0.25), Position=UDim2.fromOffset(s*0.075,s*0.4), BackgroundColor3=t.a}, "c").Rotation = 60
+        part({Size=UDim2.fromOffset(s*0.85,s*0.25), Position=UDim2.fromOffset(s*0.075,s*0.4), BackgroundColor3=t.a}, "c").Rotation = -60
+        part({Size=UDim2.fromOffset(s*0.25,s*0.25), Position=UDim2.fromOffset(s*0.375,s*0.375), BackgroundColor3=t.a}, "c")
+    elseif kind == "Rune" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.85), Position=UDim2.fromOffset(s*0.075,s*0.075), BackgroundColor3=t.a, BackgroundTransparency=0.7}, "d")
+        part({Size=UDim2.fromOffset(s*0.5,s*0.08), Position=UDim2.fromOffset(s*0.25,s*0.28), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.5,s*0.08), Position=UDim2.fromOffset(s*0.25,s*0.46), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.5,s*0.08), Position=UDim2.fromOffset(s*0.25,s*0.64), BackgroundColor3=t.a})
+    elseif kind == "Wings" then
+        part({Size=UDim2.fromOffset(s*0.45,s*0.35), Position=UDim2.fromOffset(s*0.05,s*0.25), BackgroundColor3=t.a}, "r").Rotation = -15
+        part({Size=UDim2.fromOffset(s*0.45,s*0.35), Position=UDim2.fromOffset(s*0.5,s*0.25), BackgroundColor3=t.a}, "r").Rotation = 15
+        part({Size=UDim2.fromOffset(s*0.25,s*0.25), Position=UDim2.fromOffset(s*0.375,s*0.5), BackgroundColor3=t.a2}, "c")
+    elseif kind == "Compass" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.85), Position=UDim2.fromOffset(s*0.075,s*0.075), BackgroundColor3=t.a, BackgroundTransparency=0.85}, "c")
+        part({Size=UDim2.fromOffset(s*0.08,s*0.7), Position=UDim2.fromOffset(s*0.46,s*0.15), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.7,s*0.08), Position=UDim2.fromOffset(s*0.15,s*0.46), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.15,s*0.15), Position=UDim2.fromOffset(s*0.425,s*0.425), BackgroundColor3=t.a}, "c")
+    elseif kind == "Gear" then
+        for i=0,5 do
+            local rad = math.rad(i*60)
+            part({Size=UDim2.fromOffset(s*0.3,s*0.3), Position=UDim2.fromOffset(s*0.5+math.cos(rad)*s*0.35-s*0.15, s*0.5+math.sin(rad)*s*0.35-s*0.15), BackgroundColor3=t.a}, "c")
+        end
+        part({Size=UDim2.fromOffset(s*0.5,s*0.5), Position=UDim2.fromOffset(s*0.25,s*0.25), BackgroundColor3=t.a}, "c")
+        part({Size=UDim2.fromOffset(s*0.25,s*0.25), Position=UDim2.fromOffset(s*0.375,s*0.375), BackgroundColor3=T().b}, "c")
+    elseif kind == "Crosshair" then
+        part({Size=UDim2.fromOffset(s*0.06,s*0.85), Position=UDim2.fromOffset(s*0.47,s*0.075), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.85,s*0.06), Position=UDim2.fromOffset(s*0.075,s*0.47), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.15,s*0.15), Position=UDim2.fromOffset(s*0.425,s*0.425), BackgroundColor3=t.a}, "c")
+    elseif kind == "Honey Drop" then
+        part({Size=UDim2.fromOffset(s*0.6,s*0.7), Position=UDim2.fromOffset(s*0.2,s*0.25), BackgroundColor3=t.a}, "r")
+        local x = part({Size=UDim2.fromOffset(s*0.15,s*0.25), Position=UDim2.fromOffset(s*0.3,s*0.4), BackgroundColor3=Color3.fromRGB(255,255,255)}, "c"); x.BackgroundTransparency = 0.5
+    elseif kind == "Crown" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.25), Position=UDim2.fromOffset(s*0.075,s*0.65), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.2,s*0.5), Position=UDim2.fromOffset(s*0.1,s*0.2), BackgroundColor3=t.a}, "r").Rotation = 15
+        part({Size=UDim2.fromOffset(s*0.2,s*0.5), Position=UDim2.fromOffset(s*0.4,s*0.2), BackgroundColor3=t.a}, "r")
+        part({Size=UDim2.fromOffset(s*0.2,s*0.5), Position=UDim2.fromOffset(s*0.7,s*0.2), BackgroundColor3=t.a}, "r").Rotation = -15
+    elseif kind == "Eye" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.5), Position=UDim2.fromOffset(s*0.075,s*0.25), BackgroundColor3=t.a}, "c")
+        part({Size=UDim2.fromOffset(s*0.4,s*0.4), Position=UDim2.fromOffset(s*0.3,s*0.3), BackgroundColor3=T().b}, "c")
+        part({Size=UDim2.fromOffset(s*0.15,s*0.15), Position=UDim2.fromOffset(s*0.425,s*0.425), BackgroundColor3=t.a}, "c")
+    end
+    return f
+end
+
+local LStyles = { "Solid glow", "Flow", "Stripes", "Segments", "Glass", "Pulse", "Hairline", "Bevel", "Bubbles", "Flicker", "Rainbow", "Ruler", "Dashed", "Chevron", "Liquid" }
+local SI = math.clamp(tonumber(C.sliderStyle) or 2, 1, #LStyles)
