@@ -1,35 +1,21 @@
--- CRYVEX v1.0.0 | Bee Swarm Simulator Automation Hub
--- Steps 7&8/8 (final): search, debug graph, console filter, webhook stats, validation.
--- Movement is tween/walk only. No teleport, no PivotTo, no CFrame-jump.
--- Delta-compatible. Single copy-paste file.
-
 local GENV = getgenv and getgenv() or _G
 local VERSION = "1.0.0"
 local NAME = "CRYVEX"
 
--- ============================================================
--- 1. SERVICES & EXECUTOR
--- ============================================================
-
 local Services = {}
-do
-    local ok, names = pcall(function()
-        return {
-            Players = game:GetService("Players"),
-            ReplicatedStorage = game:GetService("ReplicatedStorage"),
-            RunService = game:GetService("RunService"),
-            TeleportService = game:GetService("TeleportService"),
-            HttpService = game:GetService("HttpService"),
-            UserInputService = game:GetService("UserInputService"),
-            TweenService = game:GetService("TweenService"),
-            Lighting = game:GetService("Lighting"),
-            StarterGui = game:GetService("StarterGui"),
-            VirtualUser = game:GetService("VirtualUser"),
-            Workspace = game:GetService("Workspace"),
-        }
-    end)
-    if ok then Services = names end
-end
+pcall(function()
+    Services.Players = game:GetService("Players")
+    Services.ReplicatedStorage = game:GetService("ReplicatedStorage")
+    Services.RunService = game:GetService("RunService")
+    Services.TeleportService = game:GetService("TeleportService")
+    Services.HttpService = game:GetService("HttpService")
+    Services.UserInputService = game:GetService("UserInputService")
+    Services.TweenService = game:GetService("TweenService")
+    Services.Lighting = game:GetService("Lighting")
+    Services.StarterGui = game:GetService("StarterGui")
+    Services.VirtualUser = game:GetService("VirtualUser")
+    Services.Workspace = game:GetService("Workspace")
+end)
 
 local Executor = {
     writefile = writefile, readfile = readfile, isfile = isfile,
@@ -49,15 +35,11 @@ local function safeCall(fn, ...)
         function(err) warn(string.format("[%s] %s", NAME, tostring(err))) end)
 end
 
-local function log(category, ...)
-    local parts = {}
-    for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
-    print(string.format("[%s/%s] %s", NAME, category, table.concat(parts, " ")))
+local function log(cat, ...)
+    local p = {}
+    for i = 1, select("#", ...) do p[i] = tostring(select(i, ...)) end
+    print(string.format("[%s/%s] %s", NAME, cat, table.concat(p, " ")))
 end
-
--- ============================================================
--- 2. CONFIG SCHEMA
--- ============================================================
 
 local Defaults = {
     theme = 1, logo = 1, sliderStyle = 2, background = "hex", animatedBackground = true,
@@ -87,16 +69,6 @@ local Defaults = {
     autoPlant = true, planterCycle = 2, harvestAt = 100, placeNearHive = false,
     nectarSatisfying = true, nectarMotivating = true, nectarInvigorating = false,
     nectarRefreshing = false, nectarComforting = true,
-    planter = {
-        preset = "Custom", allowed = {}, fieldsoff = {},
-        ignoresmoking = false, harvestpct = false, harvestat = 100,
-        harvesttime = true, timetoharvest = 2,
-        comforting = false, motivating = false, satisfying = false,
-        refreshing = false, invigorating = false,
-        comfortingp = 1, motivatingp = 2, satisfyingp = 3, refreshingp = 4, invigoratingp = 5,
-        comfortingmin = 16, motivatingmin = 16, satisfyingmin = 16,
-        refreshingmin = 16, invigoratingmin = 16,
-    },
     autoBlender = true, spendIngredients = false, craftMissing = true, useTickets = true,
     recipe = 0, recipeCount = 4,
     autoBeequipShop = true, allowedBeequips = 0, lastShopSlot = 5, showRealPot = true,
@@ -108,38 +80,26 @@ local Defaults = {
     verboseLogging = false, drawPathOverlay = false, antiAFK = true,
     autoReload = true,
     taskPriorities = {}, fieldPriorities = {}, tokenPriorities = {},
-    configs = { "Default", "Pepper Patch Grind", "Night Farm" },
-    -- webhook
-    webhookUrl = "",
-    webhookEnabled = false,
-    webhookInterval = 60,
-    webhookFormat = 0,
-    webhookName = "CRYVEX",
+    webhookUrl = "", webhookEnabled = false, webhookInterval = 60, webhookFormat = 0, webhookName = "CRYVEX",
 }
 
-local function clampNumber(value, fallback, minimum, maximum)
-    local n = (type(value) == "number" or type(value) == "string") and tonumber(value)
-    if not n or n ~= n or math.abs(n) == math.huge then return fallback end
-    return math.clamp(n, minimum or -math.huge, maximum or math.huge)
+local function clampN(v, fb, mn, mx)
+    local n = (type(v) == "number" or type(v) == "string") and tonumber(v)
+    if not n or n ~= n or math.abs(n) == math.huge then return fb end
+    return math.clamp(n, mn or -math.huge, mx or math.huge)
 end
 
-local function mergeConfig(defaults, saved)
-    local result = table.clone(defaults)
-    if type(saved) ~= "table" then return result end
-    for key, default in pairs(defaults) do
-        local value = saved[key]
-        if type(value) == "table" and type(default) == "table" then
-            result[key] = mergeConfig(default, value)
-        elseif type(default) == "number" then
-            result[key] = clampNumber(value, default, 0)
-        elseif type(value) == type(default) then
-            result[key] = value
-        end
+local function mergeConfig(d, s)
+    local r = table.clone(d)
+    if type(s) ~= "table" then return r end
+    for k, dv in pairs(d) do
+        local sv = s[k]
+        if type(sv) == "table" and type(dv) == "table" then r[k] = mergeConfig(dv, sv)
+        elseif type(dv) == "number" then r[k] = clampN(sv, dv, 0)
+        elseif type(sv) == type(dv) then r[k] = sv end
     end
-    for key, value in pairs(saved) do
-        if defaults[key] == nil then result[key] = value end
-    end
-    return result
+    for k, sv in pairs(s) do if d[k] == nil then r[k] = sv end end
+    return r
 end
 
 local CONFIG_PATH = "cryvex_config.json"
@@ -148,40 +108,27 @@ local BOOT_PATH = "cryvex_boot.lua"
 local function loadConfig()
     if not Executor.isfile or not Executor.readfile then return table.clone(Defaults) end
     if not Executor.isfile(CONFIG_PATH) then return table.clone(Defaults) end
-    local readOk, content = pcall(Executor.readfile, CONFIG_PATH)
-    if not readOk or not content or content == "" then return table.clone(Defaults) end
-    local decodeOk, decoded = pcall(function() return Services.HttpService:JSONDecode(content) end)
-    if not decodeOk or type(decoded) ~= "table" then return table.clone(Defaults) end
+    local ok, content = pcall(Executor.readfile, CONFIG_PATH)
+    if not ok or not content or content == "" then return table.clone(Defaults) end
+    local dok, decoded = pcall(function() return Services.HttpService:JSONDecode(content) end)
+    if not dok or type(decoded) ~= "table" then return table.clone(Defaults) end
     return mergeConfig(Defaults, decoded)
 end
-local function saveConfig(config)
+local function saveConfig(c)
     if not Executor.writefile then return false end
-    local encodeOk, encoded = pcall(function() return Services.HttpService:JSONEncode(config) end)
-    if not encodeOk then return false end
+    local eok, encoded = pcall(function() return Services.HttpService:JSONEncode(c) end)
+    if not eok then return false end
     return pcall(Executor.writefile, CONFIG_PATH, encoded)
 end
 local CONFIG = loadConfig()
 
--- ============================================================
--- 3. AUTO-RELOAD
--- ============================================================
-
 local AutoReload = {}
 AutoReload.enabled = CONFIG.autoReload == true
-AutoReload.bootScript = [==[
-local GENV = getgenv and getgenv() or _G
-local SRC = "cryvex_main.lua"
-if not (isfile and isfile(SRC) and readfile) then return end
-local ok, src = pcall(readfile, SRC)
-if not ok or type(src) ~= "string" or src == "" then return end
-local fn, err = loadstring(src, "cryvex_reload")
-if not fn then warn("[CRYVEX] reload failed: " .. tostring(err)) return end
-pcall(fn)
-]==]
+AutoReload.bootScript = "local G = getgenv and getgenv() or _G; local S = \"cryvex_main.lua\"; if not (isfile and isfile(S) and readfile) then return end; local ok, src = pcall(readfile, S); if not ok or type(src) ~= \"string\" or src == \"\" then return end; local fn, err = loadstring(src, \"cryvex_reload\"); if not fn then warn(\"[CRYVEX] reload failed: \" .. tostring(err)) return end; pcall(fn)"
 
 function AutoReload.writeBoot()
-    if not (Executor.writefile and Executor.isfile) then return false, "executor lacks writefile" end
-    if not (Executor.makefolder and Executor.isfolder) then pcall(function() Executor.makefolder("autoexec") end) end
+    if not (Executor.writefile and Executor.isfile) then return false, "no writefile" end
+    if Executor.makefolder and Executor.isfolder then pcall(function() Executor.makefolder("autoexec") end) end
     local ok = pcall(Executor.writefile, "autoexec/" .. BOOT_PATH, AutoReload.bootScript)
     return ok, ok and "ok" or "write failed"
 end
@@ -189,17 +136,7 @@ end
 function AutoReload.queueHop()
     if not AutoReload.enabled then return false end
     if not Executor.queueteleport then return false end
-    local stub = string.format([[
-local GENV = getgenv and getgenv() or _G
-if not (readfile and isfile) then return end
-if isfile("cryvex_main.lua") then
-  local ok, src = pcall(readfile, "cryvex_main.lua")
-  if ok and type(src) == "string" and src ~= "" then
-    local fn = loadstring(src)
-    if fn then pcall(fn) end
-  end
-end
-]])
+    local stub = "local G = getgenv and getgenv() or _G; if not (readfile and isfile) then return end; if isfile(\"cryvex_main.lua\") then local ok, src = pcall(readfile, \"cryvex_main.lua\"); if ok and type(src) == \"string\" and src ~= \"\" then local fn = loadstring(src); if fn then pcall(fn) end end end end"
     return pcall(Executor.queueteleport, stub)
 end
 
@@ -214,10 +151,6 @@ function AutoReload.setEnabled(on)
     return true
 end
 
--- ============================================================
--- 4. THEMES
--- ============================================================
-
 local Themes = {
     { name="Honey",  accent=Color3.fromRGB(255,194,61),  accent2=Color3.fromRGB(255,138,31),  violet=Color3.fromRGB(155,92,255),  bg0=Color3.fromRGB(10,7,16),  panel=Color3.fromRGB(22,16,34),  line=Color3.fromRGB(255,190,70),  text=Color3.fromRGB(247,239,224), muted=Color3.fromRGB(154,143,174), c1=Color3.fromRGB(26,19,48), c2=Color3.fromRGB(36,27,58), c3=Color3.fromRGB(42,33,64) },
     { name="Frost",  accent=Color3.fromRGB(77,227,255),  accent2=Color3.fromRGB(43,123,255),  violet=Color3.fromRGB(124,140,255), bg0=Color3.fromRGB(6,11,20),  panel=Color3.fromRGB(10,18,34),  line=Color3.fromRGB(77,227,255),  text=Color3.fromRGB(240,246,255), muted=Color3.fromRGB(130,148,178), c1=Color3.fromRGB(15,26,46), c2=Color3.fromRGB(22,37,63), c3=Color3.fromRGB(29,48,80) },
@@ -229,33 +162,19 @@ local Themes = {
     { name="Ocean",  accent=Color3.fromRGB(94,234,212),  accent2=Color3.fromRGB(14,165,233),  violet=Color3.fromRGB(129,140,248), bg0=Color3.fromRGB(4,16,26),  panel=Color3.fromRGB(8,24,36),   line=Color3.fromRGB(94,234,212),  text=Color3.fromRGB(230,250,255), muted=Color3.fromRGB(120,158,178), c1=Color3.fromRGB(10,31,48), c2=Color3.fromRGB(16,42,64), c3=Color3.fromRGB(22,54,80) },
 }
 local currentThemeIdx = math.clamp(tonumber(CONFIG.theme) or 1, 1, #Themes)
-local function theme() return Themes[currentThemeIdx] end
-
--- ============================================================
--- 5. HUB STATE
--- ============================================================
+local function T() return Themes[currentThemeIdx] end
 
 local existing = GENV[NAME]
 if existing and existing.unload then pcall(existing.unload) end
-
-local Hub = { connections = {}, unloads = {}, threads = {}, running = true, startTime = os.time(), sessionHoney = 0 }
-local function track(conn) table.insert(Hub.connections, conn); return conn end
-local function trackThread(t) table.insert(Hub.threads, t); return t end
-local function disconnectAll()
+local Hub = { connections = {}, unloads = {}, threads = {}, running = true, startTime = os.time() }
+local function unloadAll()
     for _, c in ipairs(Hub.connections) do pcall(function() c:Disconnect() end) end
     Hub.connections = {}
     for _, t in ipairs(Hub.threads) do pcall(function() task.cancel(t) end) end
     Hub.threads = {}
-end
-local function unloadAll()
-    disconnectAll()
     for _, f in ipairs(Hub.unloads) do pcall(f) end
     Hub.unloads = {}
 end
-
--- ============================================================
--- 6. PLAYER / CHARACTER
--- ============================================================
 
 local Players = Services.Players
 local LocalPlayer = Players.LocalPlayer
@@ -264,37 +183,27 @@ local function rootPart() local c = character(); return c and c:FindFirstChild("
 local function humanoid() local c = character(); return c and c:FindFirstChildOfClass("Humanoid") end
 local function playerPos() local r = rootPart(); return r and r.Position or Vector3.new(0, 0, 0) end
 
-local function findDescendants(container, predicate)
-    local found = {}
-    for _, d in ipairs(container:GetDescendants()) do if predicate(d) then table.insert(found, d) end end
-    return found
-end
-
--- ============================================================
--- 7. MOVEMENT (tween / walk only)
--- ============================================================
-
-local Movement = { walking = false, tweening = false, currentTarget = nil }
-local function setWalkSpeed(speed)
+local Movement = { walking = false, tweening = false }
+local function setWalkSpeed(s)
     local h = humanoid()
-    if h and h.WalkSpeed ~= speed then h.WalkSpeed = speed end
+    if h and h.WalkSpeed ~= s then h.WalkSpeed = s end
 end
 function Movement.stop()
-    Movement.walking = false; Movement.tweening = false; Movement.currentTarget = nil
+    Movement.walking = false; Movement.tweening = false
     local h = humanoid()
     if h then pcall(function() h:MoveTo(playerPos()) end) end
 end
-
 function Movement.tweenTo(targetPos, duration)
     local r = rootPart()
     if not r then return false end
     Movement.stop()
     Movement.tweening = true
-    Movement.currentTarget = targetPos
     local distance = (targetPos - r.Position).Magnitude
     local speed = math.max(1, CONFIG.tweenSpeed)
     duration = duration or (distance / speed)
-    local goal = CFrame.new(targetPos, targetPos + (targetPos - r.Position).Unit)
+    local dir = (targetPos - r.Position)
+    if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, 1) end
+    local goal = CFrame.new(targetPos, targetPos + dir.Unit)
     local tween = Services.TweenService:Create(r, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = goal })
     local done = false
     tween.Completed:Connect(function() done = true end)
@@ -304,20 +213,17 @@ function Movement.tweenTo(targetPos, duration)
     Movement.tweening = false
     return true
 end
-
 function Movement.walkTo(targetPos, timeout)
     local r = rootPart()
     local h = humanoid()
     if not r or not h then return false end
     Movement.stop()
     Movement.walking = true
-    Movement.currentTarget = targetPos
     setWalkSpeed(CONFIG.walkspeedon and CONFIG.walkspeed or 16)
     h:MoveTo(targetPos)
     local start = tick()
     local maxTime = timeout or 30
-    local stuck = 0
-    local lastPos = r.Position
+    local stuck, lastPos = 0, r.Position
     while Movement.walking and tick() - start < maxTime do
         task.wait(0.15)
         local cur = r.Position
@@ -331,41 +237,29 @@ function Movement.walkTo(targetPos, timeout)
     Movement.walking = false
     return false
 end
-
-function Movement.moveTo(targetPos)
-    if CONFIG.movement == "Walk" then return Movement.walkTo(targetPos) else return Movement.tweenTo(targetPos) end
+function Movement.moveTo(pos)
+    if CONFIG.movement == "Walk" then return Movement.walkTo(pos) else return Movement.tweenTo(pos) end
 end
 
--- ============================================================
--- 8. GAME DATA
--- ============================================================
-
-local GAME = {}
-GAME.storage = Services.ReplicatedStorage
+local GAME = { storage = Services.ReplicatedStorage }
 
 local function getPlayerData()
     local ok, result = pcall(function()
         local pd = GAME.storage:FindFirstChild("PlayerData")
-        local lpd = pd and pd:FindFirstChild(LocalPlayer.Name)
-        return lpd
+        if not pd then return nil end
+        return pd:FindFirstChild(LocalPlayer.Name)
     end)
     return ok and result or nil
 end
 
--- ============================================================
--- 9. STATS COLLECTOR (real reads, no fakes)
--- ============================================================
-
 local Stats = {
-    honey = 0, prevHoney = 0, hph = 0, sessHoney = 0,
-    uptime = 0, startTime = os.time(),
-    nectar = {}, planterPercent = 0, balloonPollen = 0, balloonBlessing = 0,
-    buffs = {}, bossKills = 0, vicKills = 0, bugKills = 0, questsDone = 0, disconnects = 0,
-    fieldName = "", stateName = "Farming",
-    hist = {},
+    honey = 0, prevHoney = 0, hph = 0, sessHoney = 0, uptime = 0, startTime = os.time(),
+    nectar = {}, planterPercent = 0, balloonPollen = 0, balloonBlessing = 0, buffs = {},
+    bossKills = 0, vicKills = 0, bugKills = 0, questsDone = 0, disconnects = 0,
+    fieldName = "N/A", stateName = "Farming", hist = {},
 }
 
-local function readNumber(parent, names)
+local function readNum(parent, names)
     for _, n in ipairs(names) do
         local c = parent and parent:FindFirstChild(n)
         if c and (c:IsA("NumberValue") or c:IsA("IntValue") or c:IsA("StringValue")) then
@@ -379,47 +273,34 @@ end
 local function collectStats()
     local ok, err = pcall(function()
         local lpd = getPlayerData()
-        if not lpd then
-            Stats.fieldName = "N/A"
-            return
-        end
-        -- honey
-        local honey = readNumber(lpd, { "Honey" }) or 0
+        if not lpd then Stats.fieldName = "N/A"; return end
+        local honey = readNum(lpd, { "Honey" }) or 0
         Stats.prevHoney = Stats.honey
         Stats.honey = honey
         local delta = math.max(0, honey - Stats.prevHoney)
         Stats.sessHoney = Stats.sessHoney + delta
         CONFIG.sessionHoney = Stats.sessHoney
-        -- field
         local f = lpd:FindFirstChild("Field")
         Stats.fieldName = f and tostring(f.Value) or "N/A"
-        -- uptime
         Stats.uptime = os.time() - Stats.startTime
-        -- nectar
         local nf = lpd:FindFirstChild("Nectars") or lpd
         for _, nm in ipairs({ "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }) do
-            local v = readNumber(nf, { nm })
+            local v = readNum(nf, { nm })
             if v then Stats.nectar[nm] = v end
         end
-        -- planter
         local pf = Services.Workspace:FindFirstChild("Planters")
         if pf then
             local total, ready = 0, 0
             for _, m in ipairs(pf:GetChildren()) do
-                if m:IsA("Model") then
-                    total = total + 1
-                    if m:FindFirstChild("Ready") then ready = ready + 1 end
-                end
+                if m:IsA("Model") then total = total + 1; if m:FindFirstChild("Ready") then ready = ready + 1 end end
             end
             Stats.planterPercent = total > 0 and math.floor(ready / total * 100) or 0
         end
-        -- balloon
         local bp = lpd:FindFirstChild("Balloon")
         if bp then
-            Stats.balloonPollen = readNumber(bp, { "Pollen" }) or 0
-            Stats.balloonBlessing = readNumber(bp, { "Blessing" }) or 0
+            Stats.balloonPollen = readNum(bp, { "Pollen" }) or 0
+            Stats.balloonBlessing = readNum(bp, { "Blessing" }) or 0
         end
-        -- buffs
         local bf = lpd:FindFirstChild("Buffs")
         if bf then
             for _, c in ipairs(bf:GetChildren()) do
@@ -427,117 +308,70 @@ local function collectStats()
                 Stats.buffs[c.Name] = v
             end
         end
-        -- kills
         local sf = lpd:FindFirstChild("Stats")
         if sf then
-            Stats.bossKills = readNumber(sf, { "BossKills", "Bosses" }) or Stats.bossKills
-            Stats.vicKills = readNumber(sf, { "ViciousBeeKills", "VicKills" }) or Stats.vicKills
-            Stats.bugKills = readNumber(sf, { "BugKills", "Bugs" }) or Stats.bugKills
-            Stats.questsDone = readNumber(sf, { "QuestsCompleted", "Quests" }) or Stats.questsDone
+            Stats.bossKills = readNum(sf, { "BossKills", "Bosses" }) or Stats.bossKills
+            Stats.vicKills = readNum(sf, { "ViciousBeeKills", "VicKills" }) or Stats.vicKills
+            Stats.bugKills = readNum(sf, { "BugKills", "Bugs" }) or Stats.bugKills
+            Stats.questsDone = readNum(sf, { "QuestsCompleted", "Quests" }) or Stats.questsDone
         end
-        -- hph
         local hours = math.max(1 / 3600, Stats.uptime / 3600)
         Stats.hph = Stats.sessHoney / hours
-        -- history
         table.insert(Stats.hist, honey)
         if #Stats.hist > 60 then table.remove(Stats.hist, 1) end
     end)
     if not ok then log("stats", "collect failed:", err) end
 end
 
--- ============================================================
--- 10. WEBHOOK ENGINE
--- ============================================================
-
 local Webhook = { lastSent = 0, lastResult = "", sending = false }
-
 local function fmtTime(sec)
     sec = math.floor(sec or 0)
-    local h = math.floor(sec / 3600)
-    local m = math.floor((sec % 3600) / 60)
-    local s = sec % 60
-    return string.format("%02d:%02d:%02d", h, m, s)
+    return string.format("%02d:%02d:%02d", math.floor(sec / 3600), math.floor((sec % 3600) / 60), sec % 60)
 end
-
 local function fmtNum(n)
     n = tonumber(n) or 0
-    if n >= 1e12 then return string.format("%.2fT", n / 1e12)
-    elseif n >= 1e9 then return string.format("%.2fB", n / 1e9)
-    elseif n >= 1e6 then return string.format("%.2fM", n / 1e6)
-    elseif n >= 1e3 then return string.format("%.1fK", n / 1e3) end
+    if n >= 1e12 then return string.format("%.2fT", n / 1e12) end
+    if n >= 1e9 then return string.format("%.2fB", n / 1e9) end
+    if n >= 1e6 then return string.format("%.2fM", n / 1e6) end
+    if n >= 1e3 then return string.format("%.1fK", n / 1e3) end
     return tostring(math.floor(n))
 end
 
 function Webhook.buildPlainText()
-    local lines = {}
-    table.insert(lines, "Honey Per Hour:")
-    table.insert(lines, fmtNum(Stats.hph))
-    table.insert(lines, "")
-    table.insert(lines, "Session Honey:")
-    table.insert(lines, fmtNum(Stats.sessHoney))
-    table.insert(lines, "")
-    table.insert(lines, "Uptime:")
-    table.insert(lines, fmtTime(Stats.uptime))
-    table.insert(lines, "")
-    table.insert(lines, "Nectars:")
+    local L = {}
+    L[#L+1] = "Honey Per Hour:"; L[#L+1] = fmtNum(Stats.hph); L[#L+1] = ""
+    L[#L+1] = "Session Honey:"; L[#L+1] = fmtNum(Stats.sessHoney); L[#L+1] = ""
+    L[#L+1] = "Uptime:"; L[#L+1] = fmtTime(Stats.uptime); L[#L+1] = ""
+    L[#L+1] = "Nectars:"
     for _, nm in ipairs({ "Motivating", "Comforting", "Satisfying", "Refreshing", "Invigorating" }) do
-        local v = Stats.nectar[nm] or 0
-        table.insert(lines, string.format("%s %s", nm, fmtTime(v)))
+        L[#L+1] = string.format("%s %s", nm, fmtTime(Stats.nectar[nm] or 0))
     end
-    table.insert(lines, "")
-    table.insert(lines, "Planters:")
-    table.insert(lines, string.format("%d%%", Stats.planterPercent))
-    table.insert(lines, "")
-    table.insert(lines, "Balloon:")
-    table.insert(lines, "Pollen: " .. fmtNum(Stats.balloonPollen))
-    table.insert(lines, "Blessing: x" .. tostring(Stats.balloonBlessing))
-    return table.concat(lines, "\n")
+    L[#L+1] = ""; L[#L+1] = "Planters:"; L[#L+1] = string.format("%d%%", Stats.planterPercent); L[#L+1] = ""
+    L[#L+1] = "Balloon:"; L[#L+1] = "Pollen: " .. fmtNum(Stats.balloonPollen); L[#L+1] = "Blessing: x" .. tostring(Stats.balloonBlessing)
+    return table.concat(L, "\n")
 end
 
 function Webhook.buildDiscord()
     local fields = {}
-    local function field(name, value)
-        table.insert(fields, { name = name, value = tostring(value), inline = true })
-    end
-    field("Honey/hr", fmtNum(Stats.hph))
-    field("Session Honey", fmtNum(Stats.sessHoney))
-    field("Uptime", fmtTime(Stats.uptime))
-    field("Field", Stats.fieldName)
-    field("Boss Kills", Stats.bossKills)
-    field("Vic Kills", Stats.vicKills)
-    field("Bug Kills", Stats.bugKills)
-    field("Quests", Stats.questsDone)
-    field("Planters", Stats.planterPercent .. "%")
-    field("Balloon Pollen", fmtNum(Stats.balloonPollen))
-    field("Blessing", "x" .. Stats.balloonBlessing)
+    local function F(name, value) fields[#fields+1] = { name = name, value = tostring(value), inline = true } end
+    F("Honey/hr", fmtNum(Stats.hph)); F("Session Honey", fmtNum(Stats.sessHoney)); F("Uptime", fmtTime(Stats.uptime))
+    F("Field", Stats.fieldName); F("Boss Kills", Stats.bossKills); F("Vic Kills", Stats.vicKills)
+    F("Bug Kills", Stats.bugKills); F("Quests", Stats.questsDone); F("Planters", Stats.planterPercent .. "%")
+    F("Balloon Pollen", fmtNum(Stats.balloonPollen)); F("Blessing", "x" .. Stats.balloonBlessing)
     return {
         username = CONFIG.webhookName or "CRYVEX",
-        embeds = { {
-            title = "CRYVEX Stats",
-            color = 16755200,
-            fields = fields,
-            footer = { text = "CRYVEX v" .. VERSION },
-            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-        } },
+        embeds = { { title = "CRYVEX Stats", color = 16755200, fields = fields,
+            footer = { text = "CRYVEX v" .. VERSION }, timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ") } },
     }
 end
 
 function Webhook.buildJSON()
     return {
-        honeyPerHour = Stats.hph,
-        sessionHoney = Stats.sessHoney,
-        uptime = Stats.uptime,
-        field = Stats.fieldName,
-        nectars = Stats.nectar,
-        planterPercent = Stats.planterPercent,
-        balloonPollen = Stats.balloonPollen,
-        balloonBlessing = Stats.balloonBlessing,
-        buffs = Stats.buffs,
-        bossKills = Stats.bossKills,
-        vicKills = Stats.vicKills,
-        bugKills = Stats.bugKills,
-        questsDone = Stats.questsDone,
-        timestamp = os.time(),
+        honeyPerHour = Stats.hph, sessionHoney = Stats.sessHoney, uptime = Stats.uptime,
+        field = Stats.fieldName, nectars = Stats.nectar, planterPercent = Stats.planterPercent,
+        balloonPollen = Stats.balloonPollen, balloonBlessing = Stats.balloonBlessing, buffs = Stats.buffs,
+        bossKills = Stats.bossKills, vicKills = Stats.vicKills, bugKills = Stats.bugKills,
+        questsDone = Stats.questsDone, timestamp = os.time(),
     }
 end
 
@@ -547,26 +381,12 @@ function Webhook.send()
     if not Executor.request then Webhook.lastResult = "no HTTP"; return false end
     Webhook.sending = true
     local fmt = CONFIG.webhookFormat or 0
-    local body, contentType
-    if fmt == 0 then
-        body = Webhook.buildDiscord()
-        contentType = "application/json"
-    elseif fmt == 1 then
-        body = { content = Webhook.buildPlainText() }
-        contentType = "application/json"
-    else
-        body = Webhook.buildJSON()
-        contentType = "application/json"
-    end
-    local encodeOk, encoded = pcall(function() return Services.HttpService:JSONEncode(body) end)
-    if not encodeOk then Webhook.sending = false; return false end
+    local body = fmt == 0 and Webhook.buildDiscord() or (fmt == 1 and { content = Webhook.buildPlainText() } or Webhook.buildJSON())
+    local eok, encoded = pcall(function() return Services.HttpService:JSONEncode(body) end)
+    if not eok then Webhook.sending = false; return false end
     local ok = pcall(function()
-        Executor.request({
-            Url = CONFIG.webhookUrl,
-            Method = "POST",
-            Headers = { ["Content-Type"] = contentType },
-            Body = encoded,
-        })
+        Executor.request({ Url = CONFIG.webhookUrl, Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" }, Body = encoded })
     end)
     Webhook.lastResult = ok and "sent" or "failed"
     Webhook.lastSent = os.time()
@@ -574,17 +394,13 @@ function Webhook.send()
     return ok
 end
 
--- ============================================================
--- 11. FIELD DATA
--- ============================================================
-
 local FIELDS = {
-    { name = "Pepper Patch",       pos = Vector3.new(108, 4, 278) },
-    { name = "Clover Field",       pos = Vector3.new(48, 4, 172) },
-    { name = "Sunflower Field",    pos = Vector3.new(-175, 4, 130) },
-    { name = "Dandelion Field",    pos = Vector3.new(125, 4, 145) },
+    { name = "Pepper Patch", pos = Vector3.new(108, 4, 278) },
+    { name = "Clover Field", pos = Vector3.new(48, 4, 172) },
+    { name = "Sunflower Field", pos = Vector3.new(-175, 4, 130) },
+    { name = "Dandelion Field", pos = Vector3.new(125, 4, 145) },
     { name = "Mountain Top Field", pos = Vector3.new(22, 131, 512) },
-    { name = "Stump Field",        pos = Vector3.new(22, 36, 44) },
+    { name = "Stump Field", pos = Vector3.new(22, 36, 44) },
 }
 
 local Farming = { currentField = nil }
@@ -598,10 +414,6 @@ function Farming.goToCurrentField()
     Farming.currentField = field
     return Movement.moveTo(field.pos)
 end
-
--- ============================================================
--- 12. COMBAT
--- ============================================================
 
 local Combat = {}
 local function findMobs()
@@ -624,7 +436,7 @@ local function findMobs()
                 local hrp = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Torso")
                 local hp = m:FindFirstChildOfClass("Humanoid")
                 if hrp and hp and hp.Health > 0 then
-                    table.insert(found, { model = m, hrp = hrp, health = hp.Health, kind = match })
+                    found[#found+1] = { model = m, hrp = hrp, health = hp.Health, kind = match }
                 end
             end
         end
@@ -632,1473 +444,39 @@ local function findMobs()
     table.sort(found, function(a, b) return (a.hrp.Position - playerPos()).Magnitude < (b.hrp.Position - playerPos()).Magnitude end)
     return found
 end
-
 local function attackMob(mob)
     if not mob or not mob.hrp then return false end
-    local dist = (mob.hrp.Position - playerPos()).Magnitude
-    if dist > 12 then Movement.moveTo(mob.hrp.Position) end
+    if (mob.hrp.Position - playerPos()).Magnitude > 12 then Movement.moveTo(mob.hrp.Position) end
     local tool = character() and character():FindFirstChildOfClass("Tool")
     if tool then pcall(function() tool:Activate() end) end
     return true
 end
-
 function Combat.runMobs()
     local mobs = findMobs()
     if #mobs == 0 then return false end
     attackMob(mobs[1])
     return true
 end
-
 local BOSS_LOCATIONS = {
-    tunnelBear = Vector3.new(168, 4, -92),
-    kingBeetle = Vector3.new(-198, 4, -92),
+    tunnelBear = Vector3.new(168, 4, -92), kingBeetle = Vector3.new(-198, 4, -92),
     commandoChick = Vector3.new(253, 22, -444),
 }
-
 local function findBoss(name)
     local ok, found = pcall(function()
-        return findDescendants(Services.Workspace, function(d)
-            if d:IsA("Model") then return d.Name:lower():find(name:lower()) ~= nil end
-            return false
-        end)
+        local result = {}
+        for _, d in ipairs(Services.Workspace:GetDescendants()) do
+            if d:IsA("Model") and d.Name:lower():find(name:lower()) then result[#result+1] = d end
+        end
+        return result
     end)
     if ok and found and #found > 0 then return found[1] end
     return nil
 end
-
 function Combat.runBosses()
     local targets = {}
-    if CONFIG.tunnelBear then table.insert(targets, { name = "Tunnel Bear", loc = BOSS_LOCATIONS.tunnelBear, key = "Tunnel Bear" }) end
-    if CONFIG.kingBeetle then table.insert(targets, { name = "King Beetle", loc = BOSS_LOCATIONS.kingBeetle, key = "King Beetle" }) end
-    if CONFIG.commandoChick then table.insert(targets, { name = "Commando Chick", loc = BOSS_LOCATIONS.commandoChick, key = "Commando" }) end
+    if CONFIG.tunnelBear then targets[#targets+1] = { loc = BOSS_LOCATIONS.tunnelBear, key = "Tunnel Bear" } end
+    if CONFIG.kingBeetle then targets[#targets+1] = { loc = BOSS_LOCATIONS.kingBeetle, key = "King Beetle" } end
+    if CONFIG.commandoChick then targets[#targets+1] = { loc = BOSS_LOCATIONS.commandoChick, key = "Commando" } end
     for _, t in ipairs(targets) do
         local boss = findBoss(t.key)
         if boss then
-            local hrp = boss:FindFirstChild("HumanoidRootPart")
-            if hrp then attackMob({ hrp = hrp }); return true end
-        else
-            if (t.loc - playerPos()).Magnitude > 50 then Movement.moveTo(t.loc); return true
-            else
-                local tool = character() and character():FindFirstChildOfClass("Tool")
-                if tool then pcall(function() tool:Activate() end) end
-                return true
-            end
-        end
-    end
-    return false
-end
-
-function Combat.runStickBug()
-    if not CONFIG.autoStickBug then return false end
-    local sb = findBoss("Stick Bug")
-    if sb then local hrp = sb:FindFirstChild("HumanoidRootPart"); if hrp then attackMob({ hrp = hrp }); return true end end
-    return false
-end
-
-function Combat.runAntChallenge()
-    if not CONFIG.autoAntChallenge then return false end
-    local ant = findBoss("Ant")
-    if ant then local hrp = ant:FindFirstChild("HumanoidRootPart"); if hrp then attackMob({ hrp = hrp }); return true end end
-    return false
-end
-
--- ============================================================
--- 13. QUESTS
--- ============================================================
-
-local Quests = {}
-local function questRemote()
-    local ok, r = pcall(function()
-        local qf = GAME.storage:FindFirstChild("Quests")
-        if not qf then return nil end
-        return qf:FindFirstChildOfClass("RemoteEvent") or qf:FindFirstChildOfClass("RemoteFunction")
-    end)
-    return ok and r or nil
-end
-function Quests.acceptAll()
-    if not CONFIG.autoAcceptQuests then return false end
-    local q = questRemote()
-    if q then pcall(function() q:FireServer("AcceptAll") end); return true end
-    return false
-end
-function Quests.turnInAll()
-    local q = questRemote()
-    if q then pcall(function() q:FireServer("TurnInAll") end); return true end
-    return false
-end
-
--- ============================================================
--- 14. PLANTERS
--- ============================================================
-
-local Planters = {}
-local function findPlanters()
-    local found = {}
-    local ok, list = pcall(function()
-        local pf = Services.Workspace:FindFirstChild("Planters")
-        if not pf then return {} end
-        return pf:GetChildren()
-    end)
-    if not ok then return found end
-    for _, m in ipairs(list) do
-        if m:IsA("Model") then
-            local hrp = m:FindFirstChild("HumanoidRootPart")
-            if hrp then table.insert(found, { model = m, hrp = hrp, ready = m:FindFirstChild("Ready") ~= nil }) end
-        end
-    end
-    return found
-end
-function Planters.harvestReady()
-    if not CONFIG.autoPlant then return false end
-    for _, p in ipairs(findPlanters()) do
-        if p.ready then
-            if (p.hrp.Position - playerPos()).Magnitude > 8 then Movement.moveTo(p.hrp.Position) end
-            local tool = character() and character():FindFirstChildOfClass("Tool")
-            if tool then pcall(function() tool:Activate() end) end
-            return true
-        end
-    end
-    return false
-end
-function Planters.plantNew()
-    if not CONFIG.autoPlant then return false end
-    local empty = nil
-    for _, p in ipairs(findPlanters()) do if not p.ready then empty = p; break end end
-    if not empty then return false end
-    if CONFIG.placeNearHive then Movement.moveTo(Vector3.new(0, 4, 0)) end
-    local tool = character() and character():FindFirstChildOfClass("Tool")
-    if tool then pcall(function() tool:Activate() end) end
-    return true
-end
-
--- ============================================================
--- 15. TOYS / HIVE / RBC
--- ============================================================
-
-local Toys = {}
-function Toys.craftBlender()
-    if not CONFIG.autoBlender then return false end
-    local ok, r = pcall(function()
-        local b = GAME.storage:FindFirstChild("Blender")
-        return b and b:FindFirstChildOfClass("RemoteEvent")
-    end)
-    if ok and r then pcall(function() r:FireServer("Craft", CONFIG.recipe or 0) end); return true end
-    return false
-end
-function Toys.beequipShop()
-    if not CONFIG.autoBeequipShop then return false end
-    local ok, r = pcall(function()
-        local s = GAME.storage:FindFirstChild("DapperBearShop")
-        return s and s:FindFirstChildOfClass("RemoteEvent")
-    end)
-    if ok and r then pcall(function() r:FireServer("Buy") end); return true end
-    return false
-end
-
-local Hive = {}
-function Hive.claim()
-    if not CONFIG.autoClaimHive then return false end
-    local ok, r = pcall(function()
-        local h = GAME.storage:FindFirstChild("Hive")
-        return h and h:FindFirstChildOfClass("RemoteEvent")
-    end)
-    if ok and r then pcall(function() r:FireServer("Claim") end); return true end
-    return false
-end
-function Hive.hatchEggs()
-    if not CONFIG.autoHatchEggs then return false end
-    local ok, r = pcall(function()
-        local e = GAME.storage:FindFirstChild("Eggs")
-        return e and e:FindFirstChildOfClass("RemoteEvent")
-    end)
-    if ok and r then pcall(function() r:FireServer("Hatch", CONFIG.eggType or 2) end); return true end
-    return false
-end
-
-local RBC = {}
-function RBC.start()
-    if not CONFIG.autoRBC then return false end
-    local ok, r = pcall(function()
-        local x = GAME.storage:FindFirstChild("RoboBearChallenge")
-        return x and x:FindFirstChildOfClass("RemoteEvent")
-    end)
-    if ok and r then pcall(function() r:FireServer("Start", CONFIG.rbcMode or 0) end); return true end
-    return false
-end
-
-local function tryConvert()
-    if not CONFIG.autoConvert then return false end
-    local ok, r = pcall(function()
-        local c = GAME.storage:FindFirstChild("Convert")
-        return c and c:FindFirstChildOfClass("RemoteEvent")
-    end)
-    if ok and r then pcall(function() r:FireServer() end); return true end
-    return false
-end
-
--- ============================================================
--- 16. SCHEDULER
--- ============================================================
-
-local Scheduler = { current = "idle", lastSwitch = 0 }
-function Scheduler.pick()
-    if not Hub.running then return "idle" end
-    if CONFIG.autoFarm then return "farm" end
-    if CONFIG.farmPuffshrooms then return "puffs" end
-    if CONFIG.autoConvert then return "convert" end
-    if CONFIG.autoStickBug or CONFIG.autoAntChallenge then return "combat" end
-    if CONFIG.tunnelBear or CONFIG.kingBeetle then return "bosses" end
-    if CONFIG.autoPlant then return "planters" end
-    if CONFIG.autoBlender then return "toys" end
-    if CONFIG.autoClaimHive then return "hive" end
-    if CONFIG.autoRBC then return "rbc" end
-    return "idle"
-end
-
--- ============================================================
--- 17. UI ROOT
--- ============================================================
-
-local PlayerGui = LocalPlayer and LocalPlayer:WaitForChild("PlayerGui")
-if not PlayerGui then return end
-
-local screen = Instance.new("ScreenGui")
-screen.Name = NAME .. "_UI"
-screen.ResetOnSpawn = false
-screen.IgnoreGuiInset = true
-screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screen.DisplayOrder = 9999
-screen.Parent = PlayerGui
-
-local root = Instance.new("Frame")
-root.Name = "Root"
-root.Size = UDim2.fromOffset(980, 640)
-root.Position = UDim2.new(0.5, -490, 0.5, -320)
-root.BackgroundColor3 = theme().bg0
-root.BorderSizePixel = 0
-root.ClipsDescendants = true
-root.Active = true
-root.Draggable = true
-root.Parent = screen
-local rootCorner = Instance.new("UICorner"); rootCorner.CornerRadius = UDim.new(0, 14); rootCorner.Parent = root
-local rootStroke = Instance.new("UIStroke"); rootStroke.Thickness = 1; rootStroke.Color = theme().line; rootStroke.Transparency = 0.7; rootStroke.Parent = root
-
--- Toast
-local toastFrame = Instance.new("Frame")
-toastFrame.Size = UDim2.fromOffset(280, 34)
-toastFrame.Position = UDim2.new(0.5, -140, 1, -70)
-toastFrame.BackgroundColor3 = theme().panel
-toastFrame.BorderSizePixel = 0
-toastFrame.Visible = false
-toastFrame.ZIndex = 60
-toastFrame.Parent = root
-local toastCorner = Instance.new("UICorner"); toastCorner.CornerRadius = UDim.new(1, 0); toastCorner.Parent = toastFrame
-local toastLabel = Instance.new("TextLabel")
-toastLabel.Size = UDim2.new(1, -16, 1, 0); toastLabel.Position = UDim2.fromOffset(8, 0)
-toastLabel.BackgroundTransparency = 1; toastLabel.TextColor3 = theme().text
-toastLabel.TextSize = 13; toastLabel.Font = Enum.Font.Gotham; toastLabel.Text = ""
-toastLabel.Parent = toastFrame
-local toastToken = 0
-local function toast(msg)
-    toastToken = toastToken + 1
-    local my = toastToken
-    toastLabel.Text = msg
-    toastFrame.Visible = true
-    task.delay(1.8, function() if my == toastToken then toastFrame.Visible = false end end)
-end
-
--- Backgrounds
-local bgContainer = Instance.new("Frame")
-bgContainer.Size = UDim2.fromScale(1, 1); bgContainer.BackgroundTransparency = 1; bgContainer.ZIndex = 0
-bgContainer.ClipsDescendants = true; bgContainer.Parent = root
-local bgLayers = {}
-local function clearBG() for _, l in ipairs(bgLayers) do pcall(function() l:Destroy() end) end; bgLayers = {} end
-
-local function buildHexBG()
-    local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1, 1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bgContainer
-    table.insert(bgLayers, layer)
-    local running = true
-    task.spawn(function()
-        while running do
-            local hex = Instance.new("Frame")
-            hex.Size = UDim2.fromOffset(16, 18); hex.BackgroundColor3 = theme().accent
-            hex.BackgroundTransparency = 0.7; hex.BorderSizePixel = 0; hex.Rotation = 30
-            hex.Position = UDim2.new(math.random(), 0, 1.1, 0); hex.ZIndex = 0; hex.Parent = layer
-            local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0.5, 0); c.Parent = hex
-            local t = Services.TweenService:Create(hex, TweenInfo.new(8 + math.random() * 4, Enum.EasingStyle.Linear),
-                { Position = UDim2.new(hex.Position.X.Scale, 0, -0.1, 0), Rotation = 270 })
-            t:Play(); t.Completed:Connect(function() hex:Destroy() end)
-            task.wait(0.7)
-        end
-    end)
-    table.insert(bgLayers, { Destroy = function() running = false end })
-end
-local function buildAuroraBG()
-    local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1, 1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bgContainer
-    table.insert(bgLayers, layer)
-    local function blob(color, size, pos)
-        local b = Instance.new("Frame"); b.Size = UDim2.fromOffset(size, size); b.Position = pos
-        b.BackgroundColor3 = color; b.BackgroundTransparency = 0.7; b.BorderSizePixel = 0; b.ZIndex = 0; b.Parent = layer
-        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(1, 0); c.Parent = b
-        return b
-    end
-    local b1 = blob(theme().accent, 420, UDim2.new(-0.1, 0, -0.1, 0))
-    local b2 = blob(theme().violet, 480, UDim2.new(0.6, 0, 0.5, 0))
-    local running = true
-    task.spawn(function()
-        Services.TweenService:Create(b1, TweenInfo.new(12, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.new(0.1, 0, 0.05, 0) }):Play()
-        Services.TweenService:Create(b2, TweenInfo.new(14, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.new(0.5, 0, 0.65, 0) }):Play()
-        while running do task.wait(1) end
-    end)
-    table.insert(bgLayers, { Destroy = function() running = false end })
-end
-local function buildGridBG()
-    local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1, 1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bgContainer
-    table.insert(bgLayers, layer)
-    for i = 0, 30 do
-        local line = Instance.new("Frame")
-        line.Size = UDim2.new(0, 1, 1, 0); line.Position = UDim2.new(i / 30, 0, 0, 0)
-        line.BackgroundColor3 = theme().line; line.BackgroundTransparency = 0.85; line.BorderSizePixel = 0; line.ZIndex = 0; line.Parent = layer
-    end
-    for i = 0, 20 do
-        local line = Instance.new("Frame")
-        line.Size = UDim2.new(1, 0, 0, 1); line.Position = UDim2.new(0, 0, i / 20, 0)
-        line.BackgroundColor3 = theme().line; line.BackgroundTransparency = 0.85; line.BorderSizePixel = 0; line.ZIndex = 0; line.Parent = layer
-    end
-end
-local function buildStarsBG()
-    local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1, 1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bgContainer
-    table.insert(bgLayers, layer)
-    local stars = {}
-    for i = 1, 60 do
-        local s = Instance.new("Frame")
-        local size = math.random(2, 4)
-        s.Size = UDim2.fromOffset(size, size); s.Position = UDim2.new(math.random(), 0, math.random(), 0)
-        s.BackgroundColor3 = i % 5 == 0 and theme().accent or Color3.fromRGB(255, 255, 255)
-        s.BackgroundTransparency = math.random(3, 7) / 10; s.BorderSizePixel = 0; s.ZIndex = 0; s.Parent = layer
-        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(1, 0); c.Parent = s
-        table.insert(stars, s)
-    end
-    local running = true
-    task.spawn(function()
-        while running do
-            for _, s in ipairs(stars) do
-                Services.TweenService:Create(s, TweenInfo.new(1.5 + math.random(), Enum.EasingStyle.Sine),
-                    { BackgroundTransparency = 0.2 + math.random() * 0.6 }):Play()
-            end
-            task.wait(2)
-        end
-    end)
-    table.insert(bgLayers, { Destroy = function() running = false end })
-end
-local function applyBackground(name)
-    clearBG(); CONFIG.background = name
-    if name == "hex" then buildHexBG()
-    elseif name == "aurora" then buildAuroraBG()
-    elseif name == "grid" then buildGridBG()
-    elseif name == "stars" then buildStarsBG() end
-    saveConfig(CONFIG)
-end
-
--- Logos
-local LogoList = { "Hornet", "Fang", "Eclipse", "Crystal", "Flame", "Bolt", "Atom", "Rune", "Wings", "Compass", "Gear", "Crosshair", "Honey Drop", "Crown", "Eye" }
-local currentLogoIdx = math.clamp(tonumber(CONFIG.logo) or 1, 1, #LogoList)
-
-local function buildLogo(parent, size, kind)
-    local t = theme()
-    local frame = Instance.new("Frame"); frame.Size = UDim2.fromOffset(size, size)
-    frame.BackgroundTransparency = 1; frame.BorderSizePixel = 0; frame.Parent = parent
-    local function part(props, shape)
-        local f = Instance.new("Frame")
-        for k, v in pairs(props) do f[k] = v end
-        f.BorderSizePixel = 0; f.Parent = frame
-        if shape == "circle" then local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(1, 0); c.Parent = f
-        elseif shape == "diamond" then local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 3); c.Parent = f; f.Rotation = 45
-        elseif shape == "rounded" then local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0.25, 0); c.Parent = f end
-        return f
-    end
-    local s = size
-    if kind == "Hornet" then
-        part({Size = UDim2.fromOffset(s * 0.4, s * 0.55), Position = UDim2.fromOffset(s * 0.3, s * 0.1), BackgroundColor3 = t.accent}, "rounded")
-        for i = 1, 3 do part({Size = UDim2.fromOffset(s * 0.4, 2), Position = UDim2.fromOffset(s * 0.3, s * (0.28 + i * 0.1)), BackgroundColor3 = theme().bg0}) end
-    elseif kind == "Fang" then
-        part({Size = UDim2.fromOffset(s * 0.3, s * 0.5), Position = UDim2.fromOffset(s * 0.15, s * 0.15), BackgroundColor3 = t.accent}, "diamond")
-        local f = part({Size = UDim2.fromOffset(s * 0.3, s * 0.5), Position = UDim2.fromOffset(s * 0.55, s * 0.15), BackgroundColor3 = t.accent}, "diamond"); f.BackgroundTransparency = 0.3
-    elseif kind == "Eclipse" then
-        part({Size = UDim2.fromOffset(s * 0.75, s * 0.75), Position = UDim2.fromOffset(s * 0.125, s * 0.125), BackgroundColor3 = t.accent}, "circle")
-        part({Size = UDim2.fromOffset(s * 0.55, s * 0.55), Position = UDim2.fromOffset(s * 0.3, s * 0.2), BackgroundColor3 = theme().bg0}, "circle")
-    elseif kind == "Crystal" then
-        part({Size = UDim2.fromOffset(s * 0.55, s * 0.85), Position = UDim2.fromOffset(s * 0.22, s * 0.05), BackgroundColor3 = t.accent}, "rounded").Rotation = 45
-    elseif kind == "Flame" then
-        part({Size = UDim2.fromOffset(s * 0.5, s * 0.65), Position = UDim2.fromOffset(s * 0.25, s * 0.15), BackgroundColor3 = t.accent}, "circle")
-        local inner = part({Size = UDim2.fromOffset(s * 0.3, s * 0.4), Position = UDim2.fromOffset(s * 0.35, s * 0.35), BackgroundColor3 = theme().bg0}, "circle"); inner.BackgroundTransparency = 0.5
-    elseif kind == "Bolt" then
-        part({Size = UDim2.fromOffset(s * 0.5, s * 0.85), Position = UDim2.fromOffset(s * 0.25, s * 0.08), BackgroundColor3 = t.accent}, "rounded").Rotation = 20
-    elseif kind == "Atom" then
-        part({Size = UDim2.fromOffset(s * 0.85, s * 0.25), Position = UDim2.fromOffset(s * 0.075, s * 0.4), BackgroundColor3 = t.accent}, "circle").BackgroundTransparency = 0.5
-        part({Size = UDim2.fromOffset(s * 0.85, s * 0.25), Position = UDim2.fromOffset(s * 0.075, s * 0.4), BackgroundColor3 = t.accent}, "circle").Rotation = 60
-        part({Size = UDim2.fromOffset(s * 0.85, s * 0.25), Position = UDim2.fromOffset(s * 0.075, s * 0.4), BackgroundColor3 = t.accent}, "circle").Rotation = -60
-        part({Size = UDim2.fromOffset(s * 0.25, s * 0.25), Position = UDim2.fromOffset(s * 0.375, s * 0.375), BackgroundColor3 = t.accent}, "circle")
-    elseif kind == "Rune" then
-        part({Size = UDim2.fromOffset(s * 0.85, s * 0.85), Position = UDim2.fromOffset(s * 0.075, s * 0.075), BackgroundColor3 = t.accent, BackgroundTransparency = 0.7}, "diamond")
-        part({Size = UDim2.fromOffset(s * 0.5, s * 0.08), Position = UDim2.fromOffset(s * 0.25, s * 0.28), BackgroundColor3 = t.accent})
-        part({Size = UDim2.fromOffset(s * 0.5, s * 0.08), Position = UDim2.fromOffset(s * 0.25, s * 0.46), BackgroundColor3 = t.accent})
-        part({Size = UDim2.fromOffset(s * 0.5, s * 0.08), Position = UDim2.fromOffset(s * 0.25, s * 0.64), BackgroundColor3 = t.accent})
-    elseif kind == "Wings" then
-        part({Size = UDim2.fromOffset(s * 0.45, s * 0.35), Position = UDim2.fromOffset(s * 0.05, s * 0.25), BackgroundColor3 = t.accent}, "rounded").Rotation = -15
-        part({Size = UDim2.fromOffset(s * 0.45, s * 0.35), Position = UDim2.fromOffset(s * 0.5, s * 0.25), BackgroundColor3 = t.accent}, "rounded").Rotation = 15
-        part({Size = UDim2.fromOffset(s * 0.25, s * 0.25), Position = UDim2.fromOffset(s * 0.375, s * 0.5), BackgroundColor3 = t.accent2}, "circle")
-    elseif kind == "Compass" then
-        part({Size = UDim2.fromOffset(s * 0.85, s * 0.85), Position = UDim2.fromOffset(s * 0.075, s * 0.075), BackgroundColor3 = t.accent, BackgroundTransparency = 0.85}, "circle")
-        part({Size = UDim2.fromOffset(s * 0.08, s * 0.7), Position = UDim2.fromOffset(s * 0.46, s * 0.15), BackgroundColor3 = t.accent})
-        part({Size = UDim2.fromOffset(s * 0.7, s * 0.08), Position = UDim2.fromOffset(s * 0.15, s * 0.46), BackgroundColor3 = t.accent})
-        part({Size = UDim2.fromOffset(s * 0.15, s * 0.15), Position = UDim2.fromOffset(s * 0.425, s * 0.425), BackgroundColor3 = t.accent}, "circle")
-    elseif kind == "Gear" then
-        for i = 0, 5 do
-            local rad = math.rad(i * 60)
-            part({Size = UDim2.fromOffset(s * 0.3, s * 0.3), Position = UDim2.fromOffset(s * 0.5 + math.cos(rad) * s * 0.35 - s * 0.15, s * 0.5 + math.sin(rad) * s * 0.35 - s * 0.15), BackgroundColor3 = t.accent}, "circle")
-        end
-        part({Size = UDim2.fromOffset(s * 0.5, s * 0.5), Position = UDim2.fromOffset(s * 0.25, s * 0.25), BackgroundColor3 = t.accent}, "circle")
-        part({Size = UDim2.fromOffset(s * 0.25, s * 0.25), Position = UDim2.fromOffset(s * 0.375, s * 0.375), BackgroundColor3 = theme().bg0}, "circle")
-    elseif kind == "Crosshair" then
-        part({Size = UDim2.fromOffset(s * 0.06, s * 0.85), Position = UDim2.fromOffset(s * 0.47, s * 0.075), BackgroundColor3 = t.accent})
-        part({Size = UDim2.fromOffset(s * 0.85, s * 0.06), Position = UDim2.fromOffset(s * 0.075, s * 0.47), BackgroundColor3 = t.accent})
-        part({Size = UDim2.fromOffset(s * 0.15, s * 0.15), Position = UDim2.fromOffset(s * 0.425, s * 0.425), BackgroundColor3 = t.accent}, "circle")
-    elseif kind == "Honey Drop" then
-        part({Size = UDim2.fromOffset(s * 0.6, s * 0.7), Position = UDim2.fromOffset(s * 0.2, s * 0.25), BackgroundColor3 = t.accent}, "rounded")
-        local hi = part({Size = UDim2.fromOffset(s * 0.15, s * 0.25), Position = UDim2.fromOffset(s * 0.3, s * 0.4), BackgroundColor3 = Color3.fromRGB(255, 255, 255)}, "circle"); hi.BackgroundTransparency = 0.5
-    elseif kind == "Crown" then
-        part({Size = UDim2.fromOffset(s * 0.85, s * 0.25), Position = UDim2.fromOffset(s * 0.075, s * 0.65), BackgroundColor3 = t.accent})
-        part({Size = UDim2.fromOffset(s * 0.2, s * 0.5), Position = UDim2.fromOffset(s * 0.1, s * 0.2), BackgroundColor3 = t.accent}, "rounded").Rotation = 15
-        part({Size = UDim2.fromOffset(s * 0.2, s * 0.5), Position = UDim2.fromOffset(s * 0.4, s * 0.2), BackgroundColor3 = t.accent}, "rounded")
-        part({Size = UDim2.fromOffset(s * 0.2, s * 0.5), Position = UDim2.fromOffset(s * 0.7, s * 0.2), BackgroundColor3 = t.accent}, "rounded").Rotation = -15
-    elseif kind == "Eye" then
-        part({Size = UDim2.fromOffset(s * 0.85, s * 0.5), Position = UDim2.fromOffset(s * 0.075, s * 0.25), BackgroundColor3 = t.accent}, "circle")
-        part({Size = UDim2.fromOffset(s * 0.4, s * 0.4), Position = UDim2.fromOffset(s * 0.3, s * 0.3), BackgroundColor3 = theme().bg0}, "circle")
-        part({Size = UDim2.fromOffset(s * 0.15, s * 0.15), Position = UDim2.fromOffset(s * 0.425, s * 0.425), BackgroundColor3 = t.accent}, "circle")
-    end
-    return frame
-end
-
-local SliderStyles = { "Solid glow", "Flow", "Stripes", "Segments", "Glass", "Pulse", "Hairline", "Bevel", "Bubbles", "Flicker", "Rainbow", "Ruler", "Dashed", "Chevron", "Liquid" }
-local currentSliderIdx = math.clamp(tonumber(CONFIG.sliderStyle) or 2, 1, #SliderStyles)
-
--- ============================================================
--- 18. SEARCH INDEX + ROW HELPERS
--- ============================================================
-
-local SearchIndex = {}
-local function registerSearchable(row, label, pageName, category, getValue)
-    table.insert(SearchIndex, { row = row, label = label, page = pageName, category = category, getValue = getValue })
-end
-
-local function flashRow(row)
-    local orig = row.BackgroundTransparency
-    row.BackgroundTransparency = 0.6
-    task.delay(0.4, function() row.BackgroundTransparency = orig end)
-end
-
-local function mkToggleRow(parent, label, configKey, opts)
-    opts = opts or {}
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 32); row.BackgroundTransparency = 1; row.Parent = parent
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -50, 1, 0); lbl.Position = UDim2.fromOffset(8, 0)
-    lbl.BackgroundTransparency = 1; lbl.Text = label; lbl.TextColor3 = theme().text
-    lbl.TextSize = 13; lbl.Font = Enum.Font.Gotham; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = row
-    local sw = Instance.new("Frame")
-    sw.Size = UDim2.fromOffset(34, 18); sw.Position = UDim2.new(1, -42, 0.5, -9)
-    sw.BackgroundColor3 = CONFIG[configKey] and theme().accent2 or theme().c3
-    sw.BorderSizePixel = 0; sw.Parent = row
-    local swc = Instance.new("UICorner"); swc.CornerRadius = UDim.new(1, 0); swc.Parent = sw
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.fromOffset(14, 14)
-    knob.Position = CONFIG[configKey] and UDim2.new(1, -16, 0.5, -7) or UDim2.fromOffset(2, 2)
-    knob.BackgroundColor3 = CONFIG[configKey] and Color3.fromRGB(255, 255, 255) or theme().muted
-    knob.BorderSizePixel = 0; knob.Parent = sw
-    local knc = Instance.new("UICorner"); knc.CornerRadius = UDim.new(1, 0); knc.Parent = knob
-    local function setState(on)
-        CONFIG[configKey] = on
-        sw.BackgroundColor3 = on and theme().accent2 or theme().c3
-        knob.Position = on and UDim2.new(1, -16, 0.5, -7) or UDim2.fromOffset(2, 2)
-        knob.BackgroundColor3 = on and Color3.fromRGB(255, 255, 255) or theme().muted
-        saveConfig(CONFIG)
-        if opts.onChange then safeCall(opts.onChange, on) end
-    end
-    sw.Active = true
-    sw.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            setState(not CONFIG[configKey])
-        end
-    end)
-    registerSearchable(row, label, opts.page or "", opts.category or "", function() return CONFIG[configKey] and "On" or "Off" end)
-    return row
-end
-
-local function mkSliderRow(parent, label, configKey, opts)
-    opts = opts or {}
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 46); row.BackgroundTransparency = 1; row.Parent = parent
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -60, 0, 16); lbl.Position = UDim2.fromOffset(8, 0)
-    lbl.BackgroundTransparency = 1; lbl.Text = label; lbl.TextColor3 = theme().text
-    lbl.TextSize = 13; lbl.Font = Enum.Font.Gotham; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = row
-    local valueLabel = Instance.new("TextLabel")
-    valueLabel.Size = UDim2.fromOffset(50, 16); valueLabel.Position = UDim2.new(1, -58, 0, 0)
-    valueLabel.BackgroundTransparency = 1
-    valueLabel.Text = tostring(CONFIG[configKey] or 0) .. (opts.unit or "")
-    valueLabel.TextColor3 = theme().accent; valueLabel.TextSize = 12
-    valueLabel.Font = Enum.Font.GothamMedium; valueLabel.TextXAlignment = Enum.TextXAlignment.Right; valueLabel.Parent = row
-    local track = Instance.new("Frame")
-    track.Size = UDim2.new(1, -16, 0, 14); track.Position = UDim2.fromOffset(8, 24)
-    track.BackgroundColor3 = theme().c3; track.BorderSizePixel = 0; track.Parent = row
-    local trc = Instance.new("UICorner"); trc.CornerRadius = UDim.new(1, 0); trc.Parent = track
-    local fill = Instance.new("Frame")
-    local minV, maxV = opts.min or 0, opts.max or 100
-    local current = clampNumber(CONFIG[configKey], opts.default or minV, minV, maxV)
-    local pct = (current - minV) / (maxV - minV)
-    fill.Size = UDim2.new(pct, 0, 1, 0); fill.BackgroundColor3 = theme().accent; fill.BorderSizePixel = 0; fill.Parent = track
-    local flc = Instance.new("UICorner"); flc.CornerRadius = UDim.new(1, 0); flc.Parent = fill
-    local dragging = false
-    track.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = true end
-    end)
-    Services.UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
-    end)
-    Services.UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local absPos = track.AbsolutePosition; local absSize = track.AbsoluteSize
-            local mousePos = Services.UserInputService:GetMouseLocation()
-            local p = math.clamp((mousePos.X - absPos.X) / absSize.X, 0, 1)
-            local value = math.floor(minV + p * (maxV - minV) + 0.5)
-            CONFIG[configKey] = value
-            fill.Size = UDim2.new(p, 0, 1, 0)
-            valueLabel.Text = tostring(value) .. (opts.unit or "")
-            if opts.onChange then safeCall(opts.onChange, value) end
-        end
-    end)
-    registerSearchable(row, label, opts.page or "", opts.category or "", function() return valueLabel.Text end)
-    return row
-end
-
-local function mkButtonRow(parent, label, buttonText, onClick, opts)
-    opts = opts or {}
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 32); row.BackgroundTransparency = 1; row.Parent = parent
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -100, 1, 0); lbl.Position = UDim2.fromOffset(8, 0)
-    lbl.BackgroundTransparency = 1; lbl.Text = label; lbl.TextColor3 = theme().text
-    lbl.TextSize = 13; lbl.Font = Enum.Font.Gotham; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = row
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromOffset(80, 24); btn.Position = UDim2.new(1, -88, 0.5, -12)
-    btn.BackgroundColor3 = theme().c3; btn.BorderSizePixel = 0
-    btn.Text = buttonText; btn.TextColor3 = theme().text; btn.TextSize = 12
-    btn.Font = Enum.Font.GothamMedium; btn.Parent = row
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = btn
-    btn.MouseButton1Click:Connect(function() if onClick then safeCall(onClick) end end)
-    registerSearchable(row, label, opts.page or "", opts.category or "", function() return "" end)
-    return row
-end
-
-local function mkSelectRow(parent, label, configKey, options, onChange, opts)
-    opts = opts or {}
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 32); row.BackgroundTransparency = 1; row.Parent = parent
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -140, 1, 0); lbl.Position = UDim2.fromOffset(8, 0)
-    lbl.BackgroundTransparency = 1; lbl.Text = label; lbl.TextColor3 = theme().text
-    lbl.TextSize = 13; lbl.Font = Enum.Font.Gotham; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = row
-    local current = options[(CONFIG[configKey] or 0) + 1] or options[1] or ""
-    local selectBtn = Instance.new("TextButton")
-    selectBtn.Size = UDim2.fromOffset(120, 24); selectBtn.Position = UDim2.new(1, -128, 0.5, -12)
-    selectBtn.BackgroundColor3 = theme().c2; selectBtn.BorderSizePixel = 0
-    selectBtn.Text = current; selectBtn.TextColor3 = theme().text; selectBtn.TextSize = 12
-    selectBtn.Font = Enum.Font.Gotham; selectBtn.Parent = row
-    local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(0, 8); sc.Parent = selectBtn
-    selectBtn.MouseButton1Click:Connect(function()
-        local idx = (CONFIG[configKey] or 0) + 1
-        idx = idx % #options + 1
-        CONFIG[configKey] = idx - 1
-        selectBtn.Text = options[idx]
-        saveConfig(CONFIG)
-        if onChange then safeCall(onChange, idx - 1) end
-    end)
-    registerSearchable(row, label, opts.page or "", opts.category or "", function() return selectBtn.Text end)
-    return row
-end
-
--- ============================================================
--- 19. MAIN LAYOUT
--- ============================================================
-
-local layout = Instance.new("Frame")
-layout.Size = UDim2.new(1, -20, 1, -80); layout.Position = UDim2.fromOffset(10, 40)
-layout.BackgroundTransparency = 1; layout.Parent = root
-
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, -20, 0, 30); header.Position = UDim2.fromOffset(10, 8)
-header.BackgroundTransparency = 1; header.Parent = root
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.fromOffset(180, 24); title.Position = UDim2.fromOffset(0, 0)
-title.BackgroundTransparency = 1; title.Text = "STINGER"
-title.TextColor3 = theme().text; title.TextSize = 16
-title.Font = Enum.Font.GothamMedium; title.TextXAlignment = Enum.TextXAlignment.Left; title.Parent = header
-
-local logoContainer = Instance.new("Frame")
-logoContainer.Size = UDim2.fromOffset(26, 26); logoContainer.Position = UDim2.fromOffset(160, 0)
-logoContainer.BackgroundTransparency = 1; logoContainer.Parent = header
-buildLogo(logoContainer, 26, LogoList[currentLogoIdx])
-
--- Search box
-local searchBox = Instance.new("Frame")
-searchBox.Size = UDim2.fromOffset(210, 30); searchBox.Position = UDim2.new(1, -215, 0, 0)
-searchBox.BackgroundColor3 = theme().c1; searchBox.BorderSizePixel = 0; searchBox.Parent = header
-local sbc = Instance.new("UICorner"); sbc.CornerRadius = UDim.new(1, 0); sbc.Parent = searchBox
-local searchInput = Instance.new("TextBox")
-searchInput.Size = UDim2.new(1, -30, 1, 0); searchInput.Position = UDim2.fromOffset(10, 0)
-searchInput.BackgroundTransparency = 1; searchInput.PlaceholderText = "Search settings"
-searchInput.PlaceholderColor3 = theme().muted; searchInput.Text = ""; searchInput.TextColor3 = theme().text
-searchInput.TextSize = 12; searchInput.Font = Enum.Font.Gotham; searchInput.TextXAlignment = Enum.TextXAlignment.Left
-searchInput.Parent = searchBox
-local searchHint = Instance.new("TextLabel")
-searchHint.Size = UDim2.fromOffset(24, 30); searchHint.Position = UDim2.new(1, -28, 0, 0)
-searchHint.BackgroundTransparency = 1; searchHint.Text = "Ctrl F"
-searchHint.TextColor3 = theme().muted; searchHint.TextSize = 9
-searchHint.Font = Enum.Font.Gotham; searchHint.Parent = searchBox
-
--- Search results dropdown
-local searchResults = Instance.new("Frame")
-searchResults.Size = UDim2.fromOffset(300, 0); searchResults.AutomaticSize = Enum.AutomaticSize.Y
-searchResults.Position = UDim2.new(1, -215, 0, 34)
-searchResults.BackgroundColor3 = Color3.fromRGB(21, 15, 38); searchResults.BorderSizePixel = 0
-searchResults.Visible = false; searchResults.ZIndex = 100; searchResults.Parent = header
-local src = Instance.new("UICorner"); src.CornerRadius = UDim.new(0, 10); src.Parent = searchResults
-local srList = Instance.new("UIListLayout"); srList.Padding = UDim.new(0, 4); srList.Parent = searchResults
-local srPad = Instance.new("UIPadding"); srPad.PaddingTop = UDim.new(0, 6); srPad.PaddingBottom = UDim.new(0, 6); srPad.PaddingLeft = UDim.new(0, 6); srPad.PaddingRight = UDim.new(0, 6); srPad.Parent = searchResults
-
-local function clearSearchResults()
-    for _, c in ipairs(searchResults:GetChildren()) do
-        if c:IsA("TextButton") then c:Destroy() end
-    end
-end
-
-local function doSearch()
-    local q = searchInput.Text:lower()
-    clearSearchResults()
-    if q == "" then searchResults.Visible = false; return end
-    local count = 0
-    for _, item in ipairs(SearchIndex) do
-        if item.label:lower():find(q, 1, true) then
-            local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(1, 0, 0, 32); btn.BackgroundColor3 = theme().c2
-            btn.BorderSizePixel = 0; btn.Text = ""
-            btn.Parent = searchResults
-            local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = btn
-            local nl = Instance.new("TextLabel")
-            nl.Size = UDim2.new(1, -40, 0, 16); nl.Position = UDim2.fromOffset(8, 2)
-            nl.BackgroundTransparency = 1; nl.Text = item.label
-            nl.TextColor3 = theme().text; nl.TextSize = 12; nl.Font = Enum.Font.Gotham
-            nl.TextXAlignment = Enum.TextXAlignment.Left; nl.Parent = btn
-            local sl = Instance.new("TextLabel")
-            sl.Size = UDim2.new(1, -40, 0, 12); sl.Position = UDim2.fromOffset(8, 18)
-            sl.BackgroundTransparency = 1; sl.Text = (item.page or "") .. " > " .. (item.category or "")
-            sl.TextColor3 = theme().muted; sl.TextSize = 9; sl.Font = Enum.Font.Gotham
-            sl.TextXAlignment = Enum.TextXAlignment.Left; sl.Parent = btn
-            local vl = Instance.new("TextLabel")
-            vl.Size = UDim2.fromOffset(50, 32); vl.Position = UDim2.new(1, -56, 0, 0)
-            vl.BackgroundTransparency = 1; vl.Text = item.getValue and item.getValue() or ""
-            vl.TextColor3 = theme().accent; vl.TextSize = 11; vl.Font = Enum.Font.GothamMedium
-            vl.TextXAlignment = Enum.TextXAlignment.Right; vl.Parent = btn
-            btn.MouseButton1Click:Connect(function()
-                searchResults.Visible = false
-                searchInput.Text = ""
-                if item.page and Pages[item.page] then showPage(item.page) end
-                flashRow(item.row)
-            end)
-            count = count + 1
-            if count >= 6 then break end
-        end
-    end
-    if count == 0 then
-        local lbl = Instance.new("TextLabel")
-        lbl.Size = UDim2.new(1, 0, 0, 26); lbl.BackgroundTransparency = 1
-        lbl.Text = "No matches"; lbl.TextColor3 = theme().muted; lbl.TextSize = 12
-        lbl.Font = Enum.Font.Gotham; lbl.Parent = searchResults
-    end
-    searchResults.Visible = true
-end
-searchInput:GetPropertyChangedSignal("Text"):Connect(doSearch)
-
-local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.fromOffset(128, 1); sidebar.BackgroundTransparency = 1; sidebar.Parent = layout
-
-local pagesContainer = Instance.new("Frame")
-pagesContainer.Size = UDim2.new(1, -128, 1, 0); pagesContainer.Position = UDim2.fromOffset(128, 0)
-pagesContainer.BackgroundTransparency = 1; pagesContainer.Parent = layout
-
-local pagesScroll = Instance.new("ScrollingFrame")
-pagesScroll.Size = UDim2.new(1, -8, 1, -40); pagesScroll.Position = UDim2.fromOffset(4, 4)
-pagesScroll.BackgroundTransparency = 1; pagesScroll.BorderSizePixel = 0
-pagesScroll.ScrollBarThickness = 3; pagesScroll.ScrollBarImageColor3 = theme().muted
-pagesScroll.CanvasSize = UDim2.new(0, 0, 0, 0); pagesScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-pagesScroll.Parent = pagesContainer
-
-local bottomBar = Instance.new("Frame")
-bottomBar.Size = UDim2.new(1, -20, 0, 32); bottomBar.Position = UDim2.new(0, 10, 1, -40)
-bottomBar.BackgroundColor3 = theme().panel; bottomBar.BorderSizePixel = 0; bottomBar.Parent = root
-local bbc = Instance.new("UICorner"); bbc.CornerRadius = UDim.new(0, 8); bbc.Parent = bottomBar
-
-local statusDot = Instance.new("Frame")
-statusDot.Size = UDim2.fromOffset(8, 8); statusDot.Position = UDim2.fromOffset(10, 12)
-statusDot.BackgroundColor3 = Color3.fromRGB(109, 255, 176); statusDot.BorderSizePixel = 0; statusDot.Parent = bottomBar
-local sdc = Instance.new("UICorner"); sdc.CornerRadius = UDim.new(1, 0); sdc.Parent = statusDot
-
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.fromOffset(120, 20); statusLabel.Position = UDim2.fromOffset(24, 6)
-statusLabel.BackgroundTransparency = 1; statusLabel.Text = "Farming"
-statusLabel.TextColor3 = theme().text; statusLabel.TextSize = 13
-statusLabel.Font = Enum.Font.GothamMedium; statusLabel.TextXAlignment = Enum.TextXAlignment.Left; statusLabel.Parent = bottomBar
-
-local honeyLabel = Instance.new("TextLabel")
-honeyLabel.Size = UDim2.fromOffset(200, 20); honeyLabel.Position = UDim2.fromOffset(160, 6)
-honeyLabel.BackgroundTransparency = 1; honeyLabel.Text = "Session honey: 0"
-honeyLabel.TextColor3 = theme().text; honeyLabel.TextSize = 12; honeyLabel.Font = Enum.Font.Gotham
-honeyLabel.TextXAlignment = Enum.TextXAlignment.Left; honeyLabel.Parent = bottomBar
-
-local stopBtn = Instance.new("TextButton")
-stopBtn.Size = UDim2.fromOffset(80, 24); stopBtn.Position = UDim2.new(1, -90, 0.5, -12)
-stopBtn.BackgroundColor3 = theme().accent; stopBtn.BorderSizePixel = 0
-stopBtn.Text = "Stop all"; stopBtn.TextColor3 = Color3.fromRGB(26, 16, 0)
-stopBtn.TextSize = 12; stopBtn.Font = Enum.Font.GothamMedium; stopBtn.Parent = bottomBar
-local sbc2 = Instance.new("UICorner"); sbc2.CornerRadius = UDim.new(0, 8); sbc2.Parent = stopBtn
-
--- Pages
-local Pages = {}
-local currentPage = "home"
-
-local function addPage(name, pageTitle)
-    local page = Instance.new("Frame")
-    page.Name = name; page.Size = UDim2.new(1, 0, 0, 0); page.AutomaticSize = Enum.AutomaticSize.Y
-    page.BackgroundTransparency = 1; page.Visible = false; page.Parent = pagesScroll
-    local pt = Instance.new("TextLabel")
-    pt.Size = UDim2.new(1, -20, 0, 30); pt.Position = UDim2.fromOffset(10, 0)
-    pt.BackgroundTransparency = 1; pt.Text = pageTitle; pt.TextColor3 = theme().text
-    pt.TextSize = 22; pt.Font = Enum.Font.GothamMedium; pt.TextXAlignment = Enum.TextXAlignment.Left; pt.Parent = page
-    local content = Instance.new("Frame")
-    content.Size = UDim2.new(1, -20, 0, 0); content.Position = UDim2.fromOffset(10, 34)
-    content.AutomaticSize = Enum.AutomaticSize.Y; content.BackgroundTransparency = 1; content.Parent = page
-    local layoutUI = Instance.new("UIListLayout")
-    layoutUI.SortOrder = Enum.SortOrder.LayoutOrder; layoutUI.Padding = UDim.new(0, 8); layoutUI.Parent = content
-    Pages[name] = { frame = page, content = content }
-    return content
-end
-
-local function showPage(name)
-    for k, p in pairs(Pages) do p.frame.Visible = (k == name) end
-    currentPage = name
-    for _, btn in ipairs(sidebar:GetChildren()) do
-        if btn:IsA("TextButton") then
-            btn.BackgroundTransparency = (btn.Name == "nav_" .. name) and 0 or 0.85
-            btn.TextColor3 = (btn.Name == "nav_" .. name) and theme().accent or theme().muted
-        end
-    end
-    pagesScroll.CanvasPosition = Vector2.new(0, 0)
-end
-
-local NAV = {
-    { name = "home", title = "Overview", label = "Home" },
-    { name = "prio", title = "Priorities", label = "Priorities" },
-    { name = "farm", title = "Farming", label = "Farming" },
-    { name = "combat", title = "Combat", label = "Combat" },
-    { name = "quest", title = "Quests", label = "Quests" },
-    { name = "plant", title = "Planters", label = "Planters" },
-    { name = "toys", title = "Toys", label = "Toys" },
-    { name = "hive", title = "Hive", label = "Hive" },
-    { name = "rbc", title = "Robo Bear", label = "RBC" },
-    { name = "webhook", title = "Webhook", label = "Webhook" },
-    { name = "config", title = "Config", label = "Config" },
-    { name = "debug", title = "Debug", label = "Debug" },
-    { name = "console", title = "Console", label = "Console" },
-}
-for i, nav in ipairs(NAV) do
-    local btn = Instance.new("TextButton")
-    btn.Name = "nav_" .. nav.name; btn.Size = UDim2.new(1, -4, 0, 26)
-    btn.Position = UDim2.fromOffset(2, (i - 1) * 28)
-    btn.BackgroundColor3 = theme().c1; btn.BackgroundTransparency = 0.85; btn.BorderSizePixel = 0
-    btn.Text = "  " .. nav.label; btn.TextColor3 = theme().muted; btn.TextSize = 12
-    btn.Font = Enum.Font.Gotham; btn.TextXAlignment = Enum.TextXAlignment.Left; btn.Parent = sidebar
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = btn
-    btn.MouseButton1Click:Connect(function() showPage(nav.name) end)
-end
-
-local function mkCard(parent, cardTitle)
-    local card = Instance.new("Frame")
-    card.Size = UDim2.new(1, 0, 0, 0); card.AutomaticSize = Enum.AutomaticSize.Y
-    card.BackgroundColor3 = theme().panel; card.BorderSizePixel = 0; card.Parent = parent
-    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 11); cc.Parent = card
-    local hdr = Instance.new("Frame")
-    hdr.Size = UDim2.new(1, 0, 0, 28); hdr.BackgroundTransparency = 1; hdr.Parent = card
-    local ttl = Instance.new("TextLabel")
-    ttl.Size = UDim2.new(1, -20, 1, 0); ttl.Position = UDim2.fromOffset(10, 0)
-    ttl.BackgroundTransparency = 1; ttl.Text = cardTitle; ttl.TextColor3 = theme().text
-    ttl.TextSize = 13; ttl.Font = Enum.Font.GothamMedium; ttl.TextXAlignment = Enum.TextXAlignment.Left; ttl.Parent = hdr
-    local body = Instance.new("Frame")
-    body.Size = UDim2.new(1, -20, 0, 0); body.Position = UDim2.fromOffset(10, 28)
-    body.AutomaticSize = Enum.AutomaticSize.Y; body.BackgroundTransparency = 1; body.Parent = card
-    local bl = Instance.new("UIListLayout"); bl.SortOrder = Enum.SortOrder.LayoutOrder; bl.Padding = UDim.new(0, 2); bl.Parent = body
-    return body
-end
-
--- ============================================================
--- 20. HOME PAGE
--- ============================================================
-
-local homeContent = addPage("home", "Overview")
-local heroCard = Instance.new("Frame")
-heroCard.Size = UDim2.new(1, 0, 0, 80); heroCard.BackgroundColor3 = theme().panel
-heroCard.BorderSizePixel = 0; heroCard.Parent = homeContent
-local hcc = Instance.new("UICorner"); hcc.CornerRadius = UDim.new(0, 11); hcc.Parent = heroCard
-
-local function makeStatBox(parent, pos, labelText, initialValue)
-    local box = Instance.new("Frame")
-    box.Size = UDim2.fromOffset(140, 60); box.Position = pos
-    box.BackgroundTransparency = 1; box.Parent = parent
-    local lb = Instance.new("TextLabel")
-    lb.Size = UDim2.new(1, 0, 0, 16); lb.BackgroundTransparency = 1; lb.Text = labelText
-    lb.TextColor3 = theme().muted; lb.TextSize = 11; lb.Font = Enum.Font.Gotham
-    lb.TextXAlignment = Enum.TextXAlignment.Left; lb.Parent = box
-    local val = Instance.new("TextLabel")
-    val.Size = UDim2.new(1, 0, 0, 30); val.Position = UDim2.fromOffset(0, 18)
-    val.BackgroundTransparency = 1; val.Text = initialValue
-    val.TextColor3 = theme().text; val.TextSize = 22; val.Font = Enum.Font.GothamMedium
-    val.TextXAlignment = Enum.TextXAlignment.Left; val.Parent = box
-    return val
-end
-
-local sessHoneyLabel = makeStatBox(heroCard, UDim2.fromOffset(14, 12), "Session honey", "0")
-local hphLabel = makeStatBox(heroCard, UDim2.fromOffset(170, 12), "Honey / hour", "0")
-local uptimeLabel = makeStatBox(heroCard, UDim2.fromOffset(326, 12), "Uptime", "00:00:00")
-local fieldLabel = makeStatBox(heroCard, UDim2.fromOffset(482, 12), "Field", "N/A")
-
-local statusControls = Instance.new("Frame")
-statusControls.Size = UDim2.new(1, 0, 0, 200); statusControls.BackgroundColor3 = theme().panel
-statusControls.BorderSizePixel = 0; statusControls.Parent = homeContent
-local scc = Instance.new("UICorner"); scc.CornerRadius = UDim.new(0, 11); scc.Parent = statusControls
-local scLabel = Instance.new("TextLabel")
-scLabel.Size = UDim2.new(1, -20, 0, 24); scLabel.Position = UDim2.fromOffset(10, 6)
-scLabel.BackgroundTransparency = 1; scLabel.Text = "Session controls"
-scLabel.TextColor3 = theme().text; scLabel.TextSize = 14; scLabel.Font = Enum.Font.GothamMedium
-scLabel.TextXAlignment = Enum.TextXAlignment.Left; scLabel.Parent = statusControls
-local scContent = Instance.new("Frame")
-scContent.Size = UDim2.new(1, -20, 1, -36); scContent.Position = UDim2.fromOffset(10, 32)
-scContent.BackgroundTransparency = 1; scContent.Parent = statusControls
-local scLayout = Instance.new("UIListLayout"); scLayout.SortOrder = Enum.SortOrder.LayoutOrder; scLayout.Padding = UDim.new(0, 4); scLayout.Parent = scContent
-
-mkToggleRow(scContent, "Status widget", "statusWidget", { page = "home", category = "Session controls" })
-mkToggleRow(scContent, "FPS monitor", "fpsMonitor", { page = "home", category = "Session controls" })
-mkToggleRow(scContent, "Auto rejoin", "autoRejoin", { page = "home", category = "Session controls" })
-mkToggleRow(scContent, "Relaunch", "relaunch", { page = "home", category = "Session controls" })
-mkSliderRow(scContent, "Relaunch delay", "relaunchDelay", { min = 1, max = 15, default = 5, unit = "s", page = "home", category = "Session controls" })
-mkSliderRow(scContent, "Menu scale", "menuScale", { min = 75, max = 150, default = 125, unit = "%", page = "home", category = "Session controls" })
-
--- ============================================================
--- 21. FARMING
--- ============================================================
-
-local farmContent = addPage("farm", "Farming")
-local farmCard = mkCard(farmContent, "Farming")
-mkSelectRow(farmCard, "Select field", "selectField", { "Pepper Patch", "Clover Field", "Sunflower Field", "Dandelion Field", "Mountain Top", "Stump Field" }, function(idx)
-    Farming.selectField(idx); toast("Field: " .. FIELDS[idx + 1].name)
-end, { page = "farm", category = "Farming" })
-mkToggleRow(farmCard, "Auto farm", "autoFarm", { page = "farm", category = "Farming" })
-mkToggleRow(farmCard, "Auto sprinkler", "autoSprinkler", { page = "farm", category = "Farming" })
-mkSelectRow(farmCard, "Sprinkler position", "sprinklerPos", { "Center", "Edge", "Corner" }, nil, { page = "farm", category = "Farming" })
-mkToggleRow(farmCard, "Auto dig", "autoDig", { page = "farm", category = "Farming" })
-mkToggleRow(farmCard, "Rotate multiple fields", "rotateFields", { page = "farm", category = "Farming" })
-mkSelectRow(farmCard, "Second field", "secondField", { "Disabled", "Clover Field", "Sunflower Field", "Dandelion Field" }, nil, { page = "farm", category = "Farming" })
-mkSelectRow(farmCard, "Third field", "thirdField", { "Disabled", "Clover Field", "Sunflower Field", "Dandelion Field" }, nil, { page = "farm", category = "Farming" })
-mkSliderRow(farmCard, "Field interval", "fieldInterval", { min = 1, max = 30, default = 10, unit = " min", page = "farm", category = "Farming" })
-
-local tokensCard = mkCard(farmContent, "Tokens")
-mkToggleRow(tokensCard, "Farm Digital Smiley", "farmSmiley", { page = "farm", category = "Tokens" })
-mkToggleRow(tokensCard, "Farm Digital Duped Tokens", "farmDuped", { page = "farm", category = "Tokens" })
-mkToggleRow(tokensCard, "Fast tween to rares", "fastRare", { page = "farm", category = "Tokens" })
-mkSelectRow(tokensCard, "Rares list", "raresList", { "None", "6 / 28", "All 28" }, nil, { page = "farm", category = "Tokens" })
-
-local convertCard = mkCard(farmContent, "Convert Settings")
-mkToggleRow(convertCard, "Auto convert", "autoConvert", { page = "farm", category = "Convert" })
-mkToggleRow(convertCard, "Stand in precise crosshair", "standPreciseCrosshair", { page = "farm", category = "Convert" })
-mkSliderRow(convertCard, "Stand in precise crosshair at", "standPreciseAt", { min = 50, max = 100, default = 90, unit = "%", page = "farm", category = "Convert" })
-mkToggleRow(convertCard, "Farm precise crosshairs", "farmCrosshairs", { page = "farm", category = "Convert" })
-
-local sproutCard = mkCard(farmContent, "Sprout Settings")
-mkToggleRow(sproutCard, "Farm sprouts", "farmSprouts", { page = "farm", category = "Sprouts" })
-mkSelectRow(sproutCard, "Blocked sprout types", "blockedSprouts", { "None", "0 / 17" }, nil, { page = "farm", category = "Sprouts" })
-mkToggleRow(sproutCard, "Auto plant sprouts", "autoPlantSprouts", { page = "farm", category = "Sprouts" })
-mkToggleRow(sproutCard, "Plant during day only", "plantDuringDay", { page = "farm", category = "Sprouts" })
-mkToggleRow(sproutCard, "Plant during night only", "plantDuringNight", { page = "farm", category = "Sprouts" })
-
-local puffCard = mkCard(farmContent, "Puffshrooms")
-mkToggleRow(puffCard, "Farm puffshrooms", "farmPuffshrooms", { page = "farm", category = "Puffshrooms" })
-mkToggleRow(puffCard, "High level priority", "highLevelPriority", { page = "farm", category = "Puffshrooms" })
-mkToggleRow(puffCard, "Maintain 100x blessing", "maintainBlessing", { page = "farm", category = "Puffshrooms" })
-mkSliderRow(puffCard, "Min level", "minPuffLevel", { min = 1, max = 15, default = 1, page = "farm", category = "Puffshrooms" })
-mkSliderRow(puffCard, "Max level", "maxPuffLevel", { min = 1, max = 15, default = 15, page = "farm", category = "Puffshrooms" })
-
-local coconutCard = mkCard(farmContent, "Coconuts & Showers")
-mkToggleRow(coconutCard, "Collect coconuts", "collectCoconuts", { page = "farm", category = "Coconuts" })
-mkToggleRow(coconutCard, "Farm combo coconuts", "farmComboCoconuts", { page = "farm", category = "Coconuts" })
-mkToggleRow(coconutCard, "Run without autofarm", "coconutWithoutAutofarm", { page = "farm", category = "Coconuts" })
-mkSliderRow(coconutCard, "Max combo", "maxCombo", { min = 1, max = 30, default = 20, page = "farm", category = "Coconuts" })
-mkToggleRow(coconutCard, "Only extend coconut buff", "extendCoconutBuff", { page = "farm", category = "Coconuts" })
-mkSliderRow(coconutCard, "Extend below", "extendBelow", { min = 1, max = 30, default = 15, unit = "s", page = "farm", category = "Coconuts" })
-mkToggleRow(coconutCard, "Own combo only", "ownComboOnly", { page = "farm", category = "Coconuts" })
-mkToggleRow(coconutCard, "Collect showers", "collectShowers", { page = "farm", category = "Coconuts" })
-mkToggleRow(coconutCard, "Tween to shower", "tweenToShower", { page = "farm", category = "Coconuts" })
-mkToggleRow(coconutCard, "Farm meteor showers", "farmMeteorShowers", { page = "farm", category = "Coconuts" })
-
--- ============================================================
--- 22. COMBAT
--- ============================================================
-
-local combatContent = addPage("combat", "Combat")
-local stickBugCard = mkCard(combatContent, "Stick Bug Challenge")
-mkToggleRow(stickBugCard, "Auto Stick Bug", "autoStickBug", { page = "combat", category = "Stick Bug" })
-mkSliderRow(stickBugCard, "Max Level", "stickBugMaxLevel", { min = 1, max = 20, default = 14, page = "combat", category = "Stick Bug" })
-mkToggleRow(stickBugCard, "Use Gumdrops", "stickBugGumdrops", { page = "combat", category = "Stick Bug" })
-local antCard = mkCard(combatContent, "Ant Challenge")
-mkToggleRow(antCard, "Auto Ant Challenge", "autoAntChallenge", { page = "combat", category = "Ant" })
-mkSelectRow(antCard, "Ant Pass Priority", "antPassPriority", { "Always", "Never", "Only if ready" }, nil, { page = "combat", category = "Ant" })
-local mobsCard = mkCard(combatContent, "Mobs")
-mkToggleRow(mobsCard, "Farm Ladybugs", "farmLadybugs", { page = "combat", category = "Mobs" })
-mkToggleRow(mobsCard, "Farm Rhino Beetles", "farmRhinoBeetles", { page = "combat", category = "Mobs" })
-mkToggleRow(mobsCard, "Farm Spiders", "farmSpiders", { page = "combat", category = "Mobs" })
-mkToggleRow(mobsCard, "Farm Werewolf", "farmWerewolf", { page = "combat", category = "Mobs" })
-local bossesCard = mkCard(combatContent, "Bosses")
-mkToggleRow(bossesCard, "Tunnel Bear", "tunnelBear", { page = "combat", category = "Bosses" })
-mkToggleRow(bossesCard, "King Beetle", "kingBeetle", { page = "combat", category = "Bosses" })
-mkToggleRow(bossesCard, "Commando Chick", "commandoChick", { page = "combat", category = "Bosses" })
-mkSliderRow(bossesCard, "Min Honey Stock", "minHoneyStock", { min = 0, max = 100, default = 30, unit = "T", page = "combat", category = "Bosses" })
-
--- ============================================================
--- 23. QUESTS / PLANTERS / TOYS / HIVE / RBC
--- ============================================================
-
-local questContent = addPage("quest", "Quests")
-local questCard = mkCard(questContent, "Quest Settings")
-mkToggleRow(questCard, "Auto Accept Quests", "autoAcceptQuests", { page = "quest", category = "Quests" })
-mkToggleRow(questCard, "Craft required quest items", "craftQuestItems", { page = "quest", category = "Quests" })
-mkSelectRow(questCard, "Quest Priority", "questPriority", { "Fastest first", "Oldest first", "Giver order" }, nil, { page = "quest", category = "Quests" })
-local giversCard = mkCard(questContent, "Quest Givers")
-mkToggleRow(giversCard, "Polar Bear", "questPolarBear", { page = "quest", category = "Givers" })
-mkToggleRow(giversCard, "Black Bear", "questBlackBear", { page = "quest", category = "Givers" })
-mkToggleRow(giversCard, "Brown Bear", "questBrownBear", { page = "quest", category = "Givers" })
-mkToggleRow(giversCard, "Bucko Bee", "questBuckoBee", { page = "quest", category = "Givers" })
-mkToggleRow(giversCard, "Riley Bee", "questRileyBee", { page = "quest", category = "Givers" })
-mkToggleRow(giversCard, "Honey Bee", "questHoneyBee", { page = "quest", category = "Givers" })
-
-local plantContent = addPage("plant", "Planters")
-local planterCard = mkCard(plantContent, "Planters")
-mkToggleRow(planterCard, "Auto Plant", "autoPlant", { page = "plant", category = "Planters" })
-mkSelectRow(planterCard, "Planter Cycle", "planterCycle", { "Paper", "Plastic", "Candy", "Plenty" }, nil, { page = "plant", category = "Planters" })
-mkSliderRow(planterCard, "Harvest At", "harvestAt", { min = 50, max = 100, default = 100, unit = "%", page = "plant", category = "Planters" })
-mkToggleRow(planterCard, "Place Near Hive", "placeNearHive", { page = "plant", category = "Planters" })
-local nectarCard = mkCard(plantContent, "Nectar Targets")
-mkToggleRow(nectarCard, "Satisfying", "nectarSatisfying", { page = "plant", category = "Nectar" })
-mkToggleRow(nectarCard, "Motivating", "nectarMotivating", { page = "plant", category = "Nectar" })
-mkToggleRow(nectarCard, "Invigorating", "nectarInvigorating", { page = "plant", category = "Nectar" })
-mkToggleRow(nectarCard, "Refreshing", "nectarRefreshing", { page = "plant", category = "Nectar" })
-mkToggleRow(nectarCard, "Comforting", "nectarComforting", { page = "plant", category = "Nectar" })
-
-local toysContent = addPage("toys", "Toys")
-local blenderCard = mkCard(toysContent, "Blender Crafting")
-mkToggleRow(blenderCard, "Auto Blender Craft / Claim", "autoBlender", { page = "toys", category = "Blender" })
-mkToggleRow(blenderCard, "Spends Ingredients, Tickets when speed up is on", "spendIngredients", { page = "toys", category = "Blender" })
-mkToggleRow(blenderCard, "Craft missing ingredients", "craftMissing", { page = "toys", category = "Blender" })
-mkToggleRow(blenderCard, "Use tickets to speed up", "useTickets", { page = "toys", category = "Blender" })
-mkSelectRow(blenderCard, "Recipe", "recipe", { "Turpentine", "Purple Potion", "Super Smoothie" }, nil, { page = "toys", category = "Blender" })
-mkSliderRow(blenderCard, "Count", "recipeCount", { min = 1, max = 20, default = 4, page = "toys", category = "Blender" })
-local shopCard = mkCard(toysContent, "Dapper Bear Shop")
-mkToggleRow(shopCard, "Auto Beequip Shop", "autoBeequipShop", { page = "toys", category = "Shop" })
-mkSelectRow(shopCard, "Allowed Beequips", "allowedBeequips", { "3 / 22", "None", "All 22" }, nil, { page = "toys", category = "Shop" })
-mkSliderRow(shopCard, "Last shop slot", "lastShopSlot", { min = 1, max = 5, default = 5, page = "toys", category = "Shop" })
-mkToggleRow(shopCard, "Show Real Pot Beequip", "showRealPot", { page = "toys", category = "Shop" })
-local amuletCard = mkCard(toysContent, "Amulets")
-mkToggleRow(amuletCard, "Auto Moon Amulet", "autoMoonAmulet", { page = "toys", category = "Amulets" })
-mkToggleRow(amuletCard, "Auto Star Amulet", "autoStarAmulet", { page = "toys", category = "Amulets" })
-
-local hiveContent = addPage("hive", "Hive")
-local hiveCard = mkCard(hiveContent, "Hive")
-mkToggleRow(hiveCard, "Auto Claim Hive", "autoClaimHive", { page = "hive", category = "Hive" })
-mkSelectRow(hiveCard, "Hive Slot", "hiveSlot", { "Any", "1", "2", "3", "4", "5" }, nil, { page = "hive", category = "Hive" })
-mkToggleRow(hiveCard, "Auto Hatch Eggs", "autoHatchEggs", { page = "hive", category = "Hive" })
-mkSelectRow(hiveCard, "Egg Type", "eggType", { "Basic", "Silver", "Gold", "Diamond" }, nil, { page = "hive", category = "Hive" })
-mkSliderRow(hiveCard, "Eggs Per Run", "eggsPerRun", { min = 1, max = 50, default = 10, page = "hive", category = "Hive" })
-
-local rbcContent = addPage("rbc", "Robo Bear Challenge")
-local rbcCard = mkCard(rbcContent, "Robo Bear Challenge")
-mkToggleRow(rbcCard, "Auto RBC", "autoRBC", { page = "rbc", category = "RBC" })
-mkSelectRow(rbcCard, "Mode", "rbcMode", { "Safe", "Fast", "Greedy" }, nil, { page = "rbc", category = "RBC" })
-mkSliderRow(rbcCard, "Max Runtime", "rbcMaxRuntime", { min = 1, max = 60, default = 20, unit = " min", page = "rbc", category = "RBC" })
-
--- ============================================================
--- 24. WEBHOOK PAGE
--- ============================================================
-
-local webhookContent = addPage("webhook", "Webhook")
-local webhookCard = mkCard(webhookContent, "Webhook")
-
-mkToggleRow(webhookCard, "Enable webhook", "webhookEnabled", { page = "webhook", category = "Webhook" })
-mkSelectRow(webhookCard, "Format", "webhookFormat", { "Discord embed", "Plain text", "JSON" }, nil, { page = "webhook", category = "Webhook" })
-mkSliderRow(webhookCard, "Interval (seconds)", "webhookInterval", { min = 15, max = 600, default = 60, page = "webhook", category = "Webhook" })
-
-local urlRow = Instance.new("Frame")
-urlRow.Size = UDim2.new(1, 0, 0, 44); urlRow.BackgroundTransparency = 1; urlRow.Parent = webhookCard
-local urlLabel = Instance.new("TextLabel")
-urlLabel.Size = UDim2.new(1, 0, 0, 16); urlLabel.BackgroundTransparency = 1
-urlLabel.Text = "Webhook URL"; urlLabel.TextColor3 = theme().text; urlLabel.TextSize = 13
-urlLabel.Font = Enum.Font.Gotham; urlLabel.TextXAlignment = Enum.TextXAlignment.Left; urlLabel.Parent = urlRow
-local urlInput = Instance.new("TextBox")
-urlInput.Size = UDim2.new(1, 0, 0, 24); urlInput.Position = UDim2.fromOffset(0, 18)
-urlInput.BackgroundColor3 = theme().c1; urlInput.BorderSizePixel = 0
-urlInput.Text = CONFIG.webhookUrl or ""; urlInput.PlaceholderText = "https://discord.com/api/webhooks/..."
-urlInput.PlaceholderColor3 = theme().muted; urlInput.TextColor3 = theme().text
-urlInput.TextSize = 11; urlInput.Font = Enum.Font.Code; urlInput.TextXAlignment = Enum.TextXAlignment.Left; urlInput.Parent = urlRow
-local uic = Instance.new("UICorner"); uic.CornerRadius = UDim.new(0, 6); uic.Parent = urlInput
-urlInput:GetPropertyChangedSignal("Text"):Connect(function()
-    CONFIG.webhookUrl = urlInput.Text
-    saveConfig(CONFIG)
-end)
-registerSearchable(urlRow, "Webhook URL", "webhook", "Webhook", function() return CONFIG.webhookUrl ~= "" and "set" or "empty" end)
-
-mkButtonRow(webhookCard, "Test webhook now", "Send", function()
-    local ok = Webhook.send()
-    toast(ok and "Webhook sent" or ("Webhook failed: " .. Webhook.lastResult))
-end, { page = "webhook", category = "Webhook" })
-
-local hookPreview = Instance.new("Frame")
-hookPreview.Size = UDim2.new(1, 0, 0, 200); hookPreview.BackgroundColor3 = Color3.fromRGB(6, 4, 12)
-hookPreview.BorderSizePixel = 0; hookPreview.Parent = webhookCard
-local hpc = Instance.new("UICorner"); hpc.CornerRadius = UDim.new(0, 8); hpc.Parent = hookPreview
-local previewLabel = Instance.new("TextLabel")
-previewLabel.Size = UDim2.new(1, -16, 1, -16); previewLabel.Position = UDim2.fromOffset(8, 8)
-previewLabel.BackgroundTransparency = 1; previewLabel.Text = "Preview will appear here"
-previewLabel.TextColor3 = Color3.fromRGB(207, 199, 230); previewLabel.TextSize = 11
-previewLabel.Font = Enum.Font.Code; previewLabel.TextXAlignment = Enum.TextXAlignment.Left
-previewLabel.TextYAlignment = Enum.TextYAlignment.Top; previewLabel.TextWrapped = true; previewLabel.Parent = hookPreview
-
-local lastSentLabel = Instance.new("TextLabel")
-lastSentLabel.Size = UDim2.new(1, 0, 0, 16); lastSentLabel.BackgroundTransparency = 1
-lastSentLabel.Text = "Last sent: never"; lastSentLabel.TextColor3 = theme().muted
-lastSentLabel.TextSize = 11; lastSentLabel.Font = Enum.Font.Gotham
-lastSentLabel.TextXAlignment = Enum.TextXAlignment.Left; lastSentLabel.Parent = webhookCard
-
-local function refreshPreview()
-    previewLabel.Text = Webhook.buildPlainText()
-end
-
--- ============================================================
--- 25. CONFIG / PRIORITIES / DEBUG / CONSOLE
--- ============================================================
-
-local configContent = addPage("config", "Config")
-local themeCard = mkCard(configContent, "Theme")
-local themeSwatches = Instance.new("Frame")
-themeSwatches.Size = UDim2.new(1, 0, 0, 30); themeSwatches.BackgroundTransparency = 1; themeSwatches.Parent = themeCard
-for i, th in ipairs(Themes) do
-    local swatch = Instance.new("Frame")
-    swatch.Size = UDim2.fromOffset(26, 26); swatch.Position = UDim2.fromOffset((i - 1) * 32, 2)
-    swatch.BackgroundColor3 = th.accent; swatch.BorderSizePixel = 0; swatch.Active = true; swatch.Parent = themeSwatches
-    local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(1, 0); sc.Parent = swatch
-    if i == currentThemeIdx then
-        local stroke = Instance.new("UIStroke"); stroke.Thickness = 2; stroke.Color = Color3.fromRGB(255, 255, 255); stroke.Parent = swatch
-    end
-    swatch.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            currentThemeIdx = i; CONFIG.theme = i; saveConfig(CONFIG); toast("Theme: " .. th.name .. " (reload to repaint)")
-        end
-    end)
-end
-
-local logoCard = mkCard(configContent, "Logo")
-local logoGrid = Instance.new("Frame")
-logoGrid.Size = UDim2.new(1, 0, 0, 240); logoGrid.BackgroundTransparency = 1; logoGrid.Parent = logoCard
-local logoLayout = Instance.new("UIGridLayout")
-logoLayout.CellSize = UDim2.fromOffset(60, 70); logoLayout.CellPadding = UDim2.fromOffset(6, 6); logoLayout.Parent = logoGrid
-for i, name in ipairs(LogoList) do
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromOffset(60, 70); btn.BackgroundColor3 = i == currentLogoIdx and theme().accent or theme().c1
-    btn.BackgroundTransparency = i == currentLogoIdx and 0.7 or 0.85; btn.BorderSizePixel = 0
-    btn.Text = name; btn.TextColor3 = theme().text; btn.TextSize = 9; btn.Font = Enum.Font.Gotham; btn.Parent = logoGrid
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = btn
-    local logoIcon = Instance.new("Frame")
-    logoIcon.Size = UDim2.fromOffset(36, 36); logoIcon.Position = UDim2.new(0.5, -18, 0, 6)
-    logoIcon.BackgroundTransparency = 1; logoIcon.Parent = btn
-    buildLogo(logoIcon, 36, name)
-    btn.MouseButton1Click:Connect(function()
-        currentLogoIdx = i; CONFIG.logo = i; saveConfig(CONFIG); toast("Logo: " .. name)
-    end)
-end
-
-local sliderCard = mkCard(configContent, "Slider Style")
-local sliderGrid = Instance.new("Frame")
-sliderGrid.Size = UDim2.new(1, 0, 0, 100); sliderGrid.BackgroundTransparency = 1; sliderGrid.Parent = sliderCard
-local sliderLayout = Instance.new("UIGridLayout")
-sliderLayout.CellSize = UDim2.fromOffset(86, 40); sliderLayout.CellPadding = UDim2.fromOffset(4, 4); sliderLayout.Parent = sliderGrid
-for i, styleName in ipairs(SliderStyles) do
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromOffset(86, 40); btn.BackgroundColor3 = i == currentSliderIdx and theme().accent or theme().c1
-    btn.BackgroundTransparency = i == currentSliderIdx and 0.8 or 0.9; btn.BorderSizePixel = 0
-    btn.Text = i .. ". " .. styleName; btn.TextColor3 = theme().text; btn.TextSize = 9; btn.Font = Enum.Font.Gotham
-    btn.Parent = sliderGrid
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = btn
-    btn.MouseButton1Click:Connect(function()
-        currentSliderIdx = i; CONFIG.sliderStyle = i; saveConfig(CONFIG); toast("Slider: " .. styleName)
-    end)
-end
-
-local bgCard = mkCard(configContent, "Background")
-mkSelectRow(bgCard, "Background style", "background", { "hex", "aurora", "grid", "stars", "none" }, function(idx)
-    local names = { "hex", "aurora", "grid", "stars", "none" }
-    applyBackground(names[idx + 1]); toast("Background: " .. names[idx + 1])
-end, { page = "config", category = "Background" })
-mkToggleRow(bgCard, "Animated background", "animatedBackground", { page = "config", category = "Background" })
-
-local reloadCard = mkCard(configContent, "Auto-Reload")
-mkToggleRow(reloadCard, "Auto-reload after hop / rejoin", "autoReload", {
-    page = "config", category = "Auto-Reload",
-    onChange = function(on) AutoReload.setEnabled(on); toast(on and "Auto-reload ON" or "Auto-reload OFF") end,
-})
-mkButtonRow(reloadCard, "Write boot file now", "Write", function()
-    local ok, msg = AutoReload.writeBoot()
-    toast(ok and "Boot file written" or ("Boot write failed: " .. tostring(msg)))
-end, { page = "config", category = "Auto-Reload" })
-mkButtonRow(reloadCard, "Queue reload for next hop", "Queue", function()
-    if AutoReload.queueHop() then toast("Queued for next hop") else toast("queue_on_teleport unavailable") end
-end, { page = "config", category = "Auto-Reload" })
-
-local backupCard = mkCard(configContent, "Backup")
-local exportBox = Instance.new("TextBox")
-exportBox.Size = UDim2.new(1, 0, 0, 70); exportBox.BackgroundColor3 = theme().c1
-exportBox.BorderSizePixel = 0; exportBox.Text = ""; exportBox.PlaceholderText = "Config JSON"
-exportBox.PlaceholderColor3 = theme().muted; exportBox.TextColor3 = theme().text
-exportBox.TextSize = 11; exportBox.Font = Enum.Font.Code; exportBox.TextWrapped = true
-exportBox.TextXAlignment = Enum.TextXAlignment.Left; exportBox.TextYAlignment = Enum.TextYAlignment.Top
-exportBox.MultiLine = true; exportBox.Parent = backupCard
-local ebc = Instance.new("UICorner"); ebc.CornerRadius = UDim.new(0, 8); ebc.Parent = exportBox
-local backupButtons = Instance.new("Frame")
-backupButtons.Size = UDim2.new(1, 0, 0, 30); backupButtons.BackgroundTransparency = 1; backupButtons.Parent = backupCard
-local backupBL = Instance.new("UIListLayout"); backupBL.FillDirection = Enum.FillDirection.Horizontal; backupBL.Padding = UDim.new(0, 6); backupBL.Parent = backupButtons
-local exportBtn = Instance.new("TextButton")
-exportBtn.Size = UDim2.fromOffset(80, 26); exportBtn.BackgroundColor3 = theme().c3; exportBtn.BorderSizePixel = 0
-exportBtn.Text = "Export"; exportBtn.TextColor3 = theme().text; exportBtn.TextSize = 12; exportBtn.Font = Enum.Font.GothamMedium
-exportBtn.Parent = backupButtons
-local ebc2 = Instance.new("UICorner"); ebc2.CornerRadius = UDim.new(0, 8); ebc2.Parent = exportBtn
-exportBtn.MouseButton1Click:Connect(function()
-    local eok, encoded = pcall(function() return Services.HttpService:JSONEncode(CONFIG) end)
-    if eok then exportBox.Text = encoded; toast("Config exported") end
-end)
-local importBtn = Instance.new("TextButton")
-importBtn.Size = UDim2.fromOffset(80, 26); importBtn.BackgroundColor3 = theme().accent; importBtn.BorderSizePixel = 0
-importBtn.Text = "Import"; importBtn.TextColor3 = Color3.fromRGB(26, 16, 0); importBtn.TextSize = 12; importBtn.Font = Enum.Font.GothamMedium
-importBtn.Parent = backupButtons
-local ibc = Instance.new("UICorner"); ibc.CornerRadius = UDim.new(0, 8); ibc.Parent = importBtn
-importBtn.MouseButton1Click:Connect(function()
-    local dok, decoded = pcall(function() return Services.HttpService:JSONDecode(exportBox.Text) end)
-    if dok and type(decoded) == "table" then
-        CONFIG = mergeConfig(Defaults, decoded); saveConfig(CONFIG); toast("Config imported (reload to apply)")
-    else toast("Invalid JSON") end
-end)
-
--- Priorities
-local prioContent = addPage("prio", "Priorities")
-local TASK_LIST = { "Convert Pollen at Hive", "Collect Rare Tokens", "Ant Challenge", "Stick Bug Challenge", "Toys", "Planters", "Quests", "Puffshrooms", "Sprouts", "Combat" }
-local FIELD_LIST = { "Coconut Combo", "Collect Star Showers", "Collect Token Link", "Hit Precise Crosshairs", "Collect Smiley Tokens", "Collect Petal Drops", "Collect Duped Tokens", "Walk Through Flames", "Collect Field Tokens", "Play Puppy Ball", "Catch Falling Coconuts", "Collect Pollen Blooms" }
-local TOKEN_LIST = { "Token Link", "Bear Morph", "Inspire", "Baby Love", "Target Practice", "Inferno", "Red Boost", "Mind Hack", "Smile Token", "Map Corruption", "Red Pulse", "Glitch" }
-if #CONFIG.taskPriorities == 0 then CONFIG.taskPriorities = table.clone(TASK_LIST) end
-if #CONFIG.fieldPriorities == 0 then CONFIG.fieldPriorities = table.clone(FIELD_LIST) end
-if #CONFIG.tokenPriorities == 0 then CONFIG.tokenPriorities = table.clone(TOKEN_LIST) end
-
-local function mkPriorityList(parent, listTitle, listKey)
-    local card = mkCard(parent, listTitle)
-    local hint = Instance.new("TextLabel")
-    hint.Size = UDim2.new(1, 0, 0, 16); hint.BackgroundTransparency = 1
-    hint.Text = "First ready task starts first"; hint.TextColor3 = theme().muted
-    hint.TextSize = 11; hint.Font = Enum.Font.Gotham; hint.TextXAlignment = Enum.TextXAlignment.Left; hint.Parent = card
-    local filter = Instance.new("TextBox")
-    filter.Size = UDim2.new(1, 0, 0, 26); filter.BackgroundColor3 = theme().c1
-    filter.BorderSizePixel = 0; filter.PlaceholderText = "Filter..."
-    filter.PlaceholderColor3 = theme().muted; filter.Text = ""; filter.TextColor3 = theme().text
-    filter.TextSize = 12; filter.Font = Enum.Font.Gotham; filter.Parent = card
-    local fc = Instance.new("UICorner"); fc.CornerRadius = UDim.new(0, 8); fc.Parent = filter
-    local listFrame = Instance.new("Frame")
-    listFrame.Size = UDim2.new(1, 0, 0, 0); listFrame.AutomaticSize = Enum.AutomaticSize.Y
-    listFrame.BackgroundTransparency = 1; listFrame.Parent = card
-    local ll = Instance.new("UIListLayout"); ll.SortOrder = Enum.SortOrder.LayoutOrder; ll.Padding = UDim.new(0, 2); ll.Parent = listFrame
-    local function render()
-        for _, c in ipairs(listFrame:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
-        local q = filter.Text:lower()
-        local items = CONFIG[listKey]
-        for i, item in ipairs(items) do
-            if q == "" or item:lower():find(q, 1, true) then
-                local row = Instance.new("Frame")
-                row.Size = UDim2.new(1, 0, 0, 26); row.BackgroundTransparency = 1; row.Parent = listFrame
-                local idxLbl = Instance.new("TextLabel")
-                idxLbl.Size = UDim2.fromOffset(22, 26); idxLbl.BackgroundTransparency = 1
-                idxLbl.Text = tostring(i); idxLbl.TextColor3 = theme().muted; idxLbl.TextSize = 11
-                idxLbl.Font = Enum.Font.Gotham; idxLbl.Parent = row
-                local nameLbl = Instance.new("TextLabel")
-                nameLbl.Size = UDim2.new(1, -90, 1, 0); nameLbl.Position = UDim2.fromOffset(24, 0)
-                nameLbl.BackgroundTransparency = 1; nameLbl.Text = item; nameLbl.TextColor3 = theme().text
-                nameLbl.TextSize = 12; nameLbl.Font = Enum.Font.Gotham; nameLbl.TextXAlignment = Enum.TextXAlignment.Left; nameLbl.Parent = row
-                local upBtn = Instance.new("TextButton")
-                upBtn.Size = UDim2.fromOffset(24, 22); upBtn.Position = UDim2.new(1, -60, 0.5, -11)
-                upBtn.BackgroundColor3 = theme().c3; upBtn.BorderSizePixel = 0; upBtn.Text = "^"
-                upBtn.TextColor3 = theme().text; upBtn.TextSize = 12; upBtn.Parent = row
-                local upc = Instance.new("UICorner"); upc.CornerRadius = UDim.new(0, 6); upc.Parent = upBtn
-                local downBtn = Instance.new("TextButton")
-                downBtn.Size = UDim2.fromOffset(24, 22); downBtn.Position = UDim2.new(1, -30, 0.5, -11)
-                downBtn.BackgroundColor3 = theme().c3; downBtn.BorderSizePixel = 0; downBtn.Text = "v"
-                downBtn.TextColor3 = theme().text; downBtn.TextSize = 12; downBtn.Parent = row
-                local downc = Instance.new("UICorner"); downc.CornerRadius = UDim.new(0, 6); downc.Parent = downBtn
-                upBtn.MouseButton1Click:Connect(function()
-                    if i > 1 then items[i], items[i - 1] = items[i - 1], items[i]; saveConfig(CONFIG); render() end
-                end)
-                downBtn.MouseButton1Click:Connect(function()
-                    if i < #items then items[i], items[i + 1] = items[i + 1], items[i]; saveConfig(CONFIG); render() end
-                end)
-            end
-        end
-    end
-    filter:GetPropertyChangedSignal("Text"):Connect(render)
-    render()
-    return card
-end
-mkPriorityList(prioContent, "Task priorities", "taskPriorities")
-mkPriorityList(prioContent, "Field priorities", "fieldPriorities")
-mkPriorityList(prioContent, "Token priorities", "tokenPriorities")
-
--- Debug page with live FPS graph
-local debugContent = addPage("debug", "Debug")
-local debugCard = mkCard(debugContent, "Debug Tools")
-mkToggleRow(debugCard, "Verbose logging", "verboseLogging", { page = "debug", category = "Debug" })
-mkToggleRow(debugCard, "Draw path overlay", "drawPathOverlay", { page = "debug", category = "Debug" })
-mkToggleRow(debugCard, "Anti-AFK", "antiAFK", { page = "debug", category = "Debug" })
-
-local fpsCard = mkCard(debugContent, "Frame rate")
-local fpsLabel = Instance.new("TextLabel")
-fpsLabel.Size = UDim2.new(1, 0, 0, 20); fpsLabel.BackgroundTransparency = 1
-fpsLabel.Text = "FPS: 0"; fpsLabel.TextColor3 = theme().accent; fpsLabel.TextSize = 13
-fpsLabel.Font = Enum.Font.GothamMedium; fpsLabel.TextXAlignment = Enum.TextXAlignment.Left; fpsLabel.Parent = fpsCard
-local fpsCanvas = Instance.new("Frame")
-fpsCanvas.Size = UDim2.new(1, 0, 0, 70); fpsCanvas.BackgroundColor3 = Color3.fromRGB(6, 4, 12)
-fpsCanvas.BorderSizePixel = 0; fpsCanvas.Parent = fpsCard
-local fcc = Instance.new("UICorner"); fcc.CornerRadius = UDim.new(0, 8); fcc.Parent = fpsCanvas
-local fpsPoints = {}
-local maxPoints = 40
-local function updateFPSGraph(fps)
-    table.insert(fpsPoints, fps)
-    if #fpsPoints > maxPoints then table.remove(fpsPoints, 1) end
-    for _, c in ipairs(fpsCanvas:GetChildren()) do c:Destroy() end
-    local count = #fpsPoints
-    if count < 2 then return end
-    for i, v in ipairs(fpsPoints) do
-        local bar = Instance.new("Frame")
-        local h = math.clamp(v / 60 * 70, 1, 70)
-        bar.Size = UDim2.new(1 / maxPoints * 0.8, 0, 0, h)
-        bar.Position = UDim2.new((i - 1) / maxPoints, 0, 1, -h)
-        bar.BackgroundColor3 = v >= 50 and Color3.fromRGB(109, 255, 176) or (v >= 30 and theme().accent or Color3.fromRGB(255, 93, 108))
-        bar.BorderSizePixel = 0; bar.Parent = fpsCanvas
-    end
-end
-
-mkButtonRow(debugCard, "Dump state to console", "Dump", function()
-    log("dump", string.format("honey=%s hph=%s uptime=%s field=%s", fmtNum(Stats.honey), fmtNum(Stats.hph), fmtTime(Stats.uptime), Stats.fieldName))
-end, { page = "debug", category = "Debug" })
-
--- Console page
-local consoleContent = addPage("console", "Console")
-local consoleControls = Instance.new("Frame")
-consoleControls.Size = UDim2.new(1, -20, 0, 30); consoleControls.Position = UDim2.fromOffset(10, 10)
-consoleControls.BackgroundTransparency = 1; consoleControls.Parent = consoleContent
-
-local levelFilter = Instance.new("TextButton")
-levelFilter.Size = UDim2.fromOffset(80, 24); levelFilter.BackgroundColor3 = theme().c2
-levelFilter.BorderSizePixel = 0; levelFilter.Text = "All"
-levelFilter.TextColor3 = theme().text; levelFilter.TextSize = 12; levelFilter.Font = Enum.Font.Gotham
-levelFilter.Parent = consoleControls
-local lfc = Instance.new("UICorner"); lfc.CornerRadius = UDim.new(0, 6); lfc.Parent = levelFilter
-local filterLevels = { "All", "INFO", "TASK", "WARN" }
-local filterIdx = 1
-levelFilter.MouseButton1Click:Connect(function()
-    filterIdx = filterIdx % #filterLevels + 1
-    levelFilter.Text = filterLevels[filterIdx]
-    for _, lbl in ipairs(consoleFrame:GetChildren()) do
-        if lbl:IsA("TextLabel") then
-            local lvl = lbl:GetAttribute("level") or "INFO"
-            lbl.Visible = (filterIdx == 1) or (lvl == filterLevels[filterIdx])
-        end
-    end
-end)
-
-local clearBtn = Instance.new("TextButton")
-clearBtn.Size = UDim2.fromOffset(60, 24); clearBtn.Position = UDim2.fromOffset(88, 0)
-clearBtn.BackgroundColor3 = theme().c3; clearBtn.BorderSizePixel = 0
-clearBtn.Text = "Clear"; clearBtn.TextColor3 = theme().text; clearBtn.TextSize = 12; clearBtn.Font = Enum.Font.Gotham
-clearBtn.Parent = consoleControls
-local cbc = Instance.new("UICorner"); cbc.CornerRadius = UDim.new(0, 6); cbc.Parent = clearBtn
-clearBtn.MouseButton1Click:Connect(function()
-    for _, c in ipairs(consoleFrame:GetChildren()) do if c:IsA("TextLabel") then c:Destroy() end end
-end)
-
-local consoleFrame = Instance.new("ScrollingFrame")
-consoleFrame.Size = UDim2.new(1, -20, 0, 300); consoleFrame.Position = UDim2.fromOffset(10, 50)
-consoleFrame.BackgroundColor3 = Color3.fromRGB(6, 4, 12); consoleFrame.BorderSizePixel = 0
-consoleFrame.ScrollBarThickness = 3; consoleFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y; consoleFrame.Parent = consoleContent
-local cfc2 = Instance.new("UICorner"); cfc2.CornerRadius = UDim.new(0, 10); cfc2.Parent = consoleFrame
-local consoleLayout = Instance.new("UIListLayout"); consoleLayout.SortOrder = Enum.SortOrder.LayoutOrder; consoleLayout.Parent = consoleFrame
-
-local function consoleLog(level, msg)
-    local line = Instance.new("TextLabel")
-    line.Size = UDim2.new(1, -16, 0, 14); line.BackgroundTransparency = 1
-    line.Text = string.format("[%s] [%s] %s", os.date("%H:%M:%S"), level, msg)
-    line.TextColor3 = level == "WARN" and theme().accent or (level == "TASK" and Color3.fromRGB(143, 180, 255) or Color3.fromRGB(207, 199, 230))
-    line.TextSize = 11; line.Font = Enum.Font.Code; line.TextXAlignment = Enum.TextXAlignment.Left
-    line:SetAttribute("level", level)
-    line.Parent = consoleFrame
-    while #consoleFrame:GetChildren() > 60 do
-        for _, c in ipairs(consoleFrame:GetChildren()) do if c:IsA("TextLabel") then c:Destroy(); break end end
-    end
-    consoleFrame.CanvasPosition = Vector2.new(0, consoleFrame.AbsoluteCanvasSize.Y)
-end
-
--- ============================================================
--- 26. MAIN LOOPS
--- ============================================================
-
-task.spawn(function()
-    while true do
-        task.wait(0.5)
-        if Hub.running then
-            local taskName = Scheduler.pick()
-            if taskName == "farm" then
-                if not Farming.currentField then Farming.selectField(CONFIG.selectField or 0) end
-                if not Movement.tweening and not Movement.walking then Farming.goToCurrentField() end
-            elseif taskName == "combat" then
-                if CONFIG.autoStickBug then Combat.runStickBug() end
-                if CONFIG.autoAntChallenge then Combat.runAntChallenge() end
-                Combat.runMobs()
-            elseif taskName == "bosses" then Combat.runBosses()
-            elseif taskName == "convert" then tryConvert()
-            elseif taskName == "planters" then if not Planters.harvestReady() then Planters.plantNew() end
-            elseif taskName == "toys" then Toys.craftBlender()
-            elseif taskName == "hive" then Hive.claim()
-            elseif taskName == "rbc" then RBC.start() end
-        end
-    end
-end)
-
--- Stats + UI update loop
-local frameCount = 0
-local fpsTimer = os.clock()
-local currentFPS = 60
-Services.RunService.RenderStepped:Connect(function()
-    frameCount = frameCount + 1
-    local now = os.clock()
-    if now - fpsTimer >= 0.5 then
-        currentFPS = math.floor(frameCount / (now - fpsTimer))
-        frameCount = 0
-        fpsTimer = now
-    end
-end)
-
-task.spawn(function()
-    while true do
-        task.wait(1)
-        collectStats()
-        if sessHoneyLabel then sessHoneyLabel.Text = fmtNum(Stats.sessHoney) end
-        if hphLabel then hphLabel.Text = fmtNum(Stats.hph) end
-        if uptimeLabel then uptimeLabel.Text = fmtTime(Stats.uptime) end
-        if fieldLabel then fieldLabel.Text = Stats.fieldName end
-        if honeyLabel then honeyLabel.Text = "Session honey: " .. fmtNum(Stats.sessHoney) end
-        if fpsLabel then fpsLabel.Text = "FPS: " .. currentFPS end
-        updateFPSGraph(currentFPS)
-        refreshPreview()
-        if lastSentLabel then
-            lastSentLabel.Text = Webhook.lastSent > 0 and ("Last sent: " .. fmtTime(os.time() - Webhook.lastSent) .. " ago") or "Last sent: never"
-        end
-        -- webhook auto-send
-        if CONFIG.webhookEnabled and CONFIG.webhookUrl ~= "" and (os.time() - Webhook.lastSent) >= (CONFIG.webhookInterval or 60) then
-            task.spawn(function() Webhook.send() end)
-        end
-    end
-end)
-
--- Auto-reload boot
-if AutoReload.enabled then
-    local ok, msg = AutoReload.writeBoot()
-    if not ok then log("autoreload", "boot write failed:", msg) end
-end
-
--- Anti-AFK
-if CONFIG.antiAFK then
-    pcall(function()
-        Services.VirtualUser:CaptureController()
-    end)
-    Services.Players.LocalPlayer.Idled:Connect(function()
-        pcall(function()
-            Services.VirtualUser:CaptureController()
-            Services.VirtualUser:ClickButton2(Vector2.new())
-        end)
-    end)
-end
-
--- Ctrl+F search focus
-Services.UserInputService.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if input.KeyCode == Enum.KeyCode.F and Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-        searchInput:CaptureFocus()
-    end
-    if input.KeyCode == Enum.KeyCode.Escape and searchInput:IsFocused() then
-        searchInput:ReleaseFocus()
-        searchResults.Visible = false
-    end
-end)
-
--- Stop / Start
-stopBtn.MouseButton1Click:Connect(function()
-    Hub.running = not Hub.running
-    if Hub.running then
-        stopBtn.Text = "Stop all"; statusLabel.Text = "Farming"
-        statusDot.BackgroundColor3 = Color3.fromRGB(109, 255, 176); toast("Started")
-    else
-        stopBtn.Text = "Start all"; statusLabel.Text = "Stopped"
-        statusDot.BackgroundColor3 = Color3.fromRGB(255, 93, 108)
-        Movement.stop(); toast("Stopped")
-    end
-end)
-
--- ============================================================
--- 27. UNLOAD + INIT
--- ============================================================
-
-GENV[NAME] = {
-    version = VERSION,
-    config = CONFIG,
-    unload = unloadAll,
-    save = function() saveConfig(CONFIG) end,
-    moveTo = Movement.moveTo,
-    stop = Movement.stop,
-    autoReload = AutoReload,
-    webhook = Webhook,
-    stats = Stats,
-}
-
-applyBackground(CONFIG.background or "hex")
-showPage("home")
-statusLabel.Text = "Farming"
-consoleLog("INFO", "CRYVEX " .. VERSION .. " loaded")
-log("init", "CRYVEX " .. VERSION .. " loaded (steps 7&8)")
-toast(NAME .. " v" .. VERSION .. " — Step 7&8/8 (final)")
