@@ -1,5 +1,5 @@
 --[[
-CRYVEX | Stage 4: UI + detection + executor compatibility
+CRYVEX | Stage 5: UI + detection + automation + dynamic all-field support
 
 Purpose:
   Recreate the supplied Stinger Hub HTML interface in Roblox Luau, with the
@@ -7,11 +7,11 @@ Purpose:
   foundation and adds a redesigned 4.25-second animated boot sequence.
 
 Important status:
-  - This is NOT the complete BSS automation engine yet.
-  - A control changes saved configuration and reports when its automation
-    adapter has not been connected. It never pretends to farm or collect.
-  - Stage 4 adds executor capability discovery and a self-test report.
-  - BSS automation systems remain separate stages and are not faked.
+  - This is an incremental automation build, not the complete BSS automation engine yet.
+  - Implemented controls are wired to automation; unfinished controls remain
+    explicitly pending rather than pretending to work.
+  - Farming, Auto Dig, sprinklers and rare-token tweening are implemented here.
+  - Stage 5 adds live field discovery so every field zone exposed by BSS is selectable, including future/new zones.
 
 Run as a LocalScript in a Roblox client or in an executor that provides the
 normal Roblox client APIs. Executor file APIs and gethui are optional.
@@ -25,6 +25,7 @@ local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local Stats = game:GetService("Stats")
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
@@ -109,6 +110,40 @@ local LogoGlyphs = { "✦", "◈", "◉", "◇", "♨", "ϟ", "⚛", "ᛉ", "❖
 local SliderStyles = { "Solid glow", "Flow", "Stripes", "Segments", "Glass", "Pulse", "Hairline", "Bevel", "Bubbles", "Flicker", "Rainbow", "Ruler", "Dashed", "Chevron", "Liquid" }
 local BackgroundStyles = { "Hex swarm", "Aurora", "Grid", "Stars", "None" }
 local FieldNames = { "Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field", "Clover Field", "Spider Field", "Strawberry Field", "Bamboo Field", "Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch", "Pine Tree Forest", "Rose Field", "Mountain Top Field", "Coconut Field", "Pepper Patch" }
+
+-- Stage 5: discover every field exposed by the live BSS FlowerZones folder.
+-- The canonical list above is retained as a fallback; live zone names are added
+-- before the UI dropdowns are constructed, so no field is hard-coded as the only choice.
+local function getLiveFieldZoneFolder()
+    for _, folderName in ipairs({ "FlowerZones", "Flower Zones", "FieldZones" }) do
+        local folder = workspace:FindFirstChild(folderName)
+        if folder then return folder end
+    end
+    return nil
+end
+local function refreshFieldNames()
+    local seen = {}
+    for _, name in ipairs(FieldNames) do seen[string.lower(name)] = true end
+    local folder = getLiveFieldZoneFolder()
+    if folder then
+        for _, zone in ipairs(folder:GetChildren()) do
+            if (zone:IsA("BasePart") or zone:IsA("Model")) and not seen[string.lower(zone.Name)] then
+                seen[string.lower(zone.Name)] = true
+                table.insert(FieldNames, zone.Name)
+            end
+        end
+    end
+    table.sort(FieldNames, function(a, b)
+        local rank = {}
+        local canonical = { "Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field", "Clover Field", "Spider Field", "Strawberry Field", "Bamboo Field", "Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch", "Pine Tree Forest", "Rose Field", "Mountain Top Field", "Coconut Field", "Pepper Patch" }
+        for i, n in ipairs(canonical) do rank[n] = i end
+        if rank[a] and rank[b] then return rank[a] < rank[b] end
+        if rank[a] then return true end
+        if rank[b] then return false end
+        return a < b
+    end)
+end
+refreshFieldNames()
 local NectarNames = { "Satisfying", "Motivating", "Invigorating", "Refreshing", "Comforting" }
 local TokenNames = { "Token Link", "Bear Morph", "Inspire", "Baby Love", "Target Practice", "Inferno", "Red Boost", "Mind Hack", "Smile Token", "Map Corruption", "Red Pulse", "Glitch" }
 local TaskPriorities = { "Convert Pollen at Hive", "Collect Rare Tokens", "Ant Challenge", "Stick Bug Challenge", "Toys", "Planters", "Quests", "Puffshrooms", "Sprouts", "Combat" }
@@ -125,14 +160,14 @@ end
 local Pages = {
     farm = {
         { t = "Farming", r = {
-            row("sel", "Select Field", "Pepper Patch", { id = "field", o = FieldNames }),
+            row("sel", "Select Field", "Pepper Patch", { id = "field", o = { "All Fields", table.unpack(FieldNames) } }),
             row("tg", "Auto Farm", true, { id = "autofarm" }),
             row("tg", "Auto Sprinkler", true, { id = "autosprinkler" }),
             row("sel", "Sprinkler Position", "Center", { id = "sprinkler_position", o = { "Center", "Edge", "Corner" }, sub = true }),
             row("tg", "Auto Dig", true, { id = "autodig" }),
             row("tg", "Rotate Multiple Fields", false, { id = "rotate_fields" }),
-            row("sel", "Second Field", "Disabled", { id = "field2", o = { "Disabled", table.unpack(FieldNames) }, sub = true }),
-            row("sel", "Third Field", "Disabled", { id = "field3", o = { "Disabled", table.unpack(FieldNames) }, sub = true }),
+            row("sel", "Second Field", "Disabled", { id = "field2", o = { "Disabled", "All Fields", table.unpack(FieldNames) }, sub = true }),
+            row("sel", "Third Field", "Disabled", { id = "field3", o = { "Disabled", "All Fields", table.unpack(FieldNames) }, sub = true }),
             row("sl", "Field Interval (minutes)", 10, { id = "field_interval", a = 1, b = 30, u = " min", sub = true }),
         } },
         { t = "Tokens", r = {
@@ -233,7 +268,7 @@ local Pages = {
             row("tg", "Don't harvest smoking", false, { id = "planter_ignore_smoking" }),
             row("sel", "Planter preset", "Blue", { id = "planter_preset", o = { "Blue", "Red", "White", "Custom" } }),
             row("sel", "Allowed planters", "All", { id = "planter_allowed", o = { "All", "Paper", "Plastic", "Candy", "Red Clay", "Blue Clay", "Tacky", "Pesticide", "Petal", "Heat-Treated", "Hydroponic", "Planter of Plenty", "Ticket", "Sticker", "Festive" } }),
-            row("sel", "Allowed fields", "All", { id = "planter_fields", o = { "All", table.unpack(FieldNames) } }),
+            row("sel", "Allowed fields", "All", { id = "planter_fields", o = { "All", "All Fields", table.unpack(FieldNames) } }),
         } },
         { t = "Nectar Targets", r = {
             row("tg", "Satisfying", true, { id = "nectar_satisfying" }),
@@ -2001,19 +2036,11 @@ end
 
 -- Stage 3: portable capability report + conservative BSS world detection.
 -- Core logic uses ordinary Roblox client APIs; executor-specific helpers are optional.
-local function getExecutorFunction(name)
-    local candidate = ENV[name]
-    if type(candidate) == "function" then return candidate end
-    candidate = _G[name]
-    if type(candidate) == "function" then return candidate end
-    return nil
-end
-
 local function detectExecutorName()
     local probes = { "identifyexecutor", "getexecutorname" }
     for _, probe in ipairs(probes) do
-        local fn = getExecutorFunction(probe)
-        if fn then
+        local fn = ENV[probe] or _G[probe]
+        if type(fn) == "function" then
             local ok, result = pcall(fn)
             if ok and type(result) == "string" and result ~= "" then
                 return result
@@ -2023,31 +2050,16 @@ local function detectExecutorName()
     return "Unknown / standard client"
 end
 
-local function normalizeExecutor(name)
-    local value = string.lower(tostring(name or ""))
-    if string.find(value, "madium", 1, true) then return "Madium" end
-    if string.find(value, "delta", 1, true) then return "Delta" end
-    if string.find(value, "arceus", 1, true) then return "Arceus X" end
-    return "Other / unidentified"
-end
-
 local function getCapabilities()
-    local executor = detectExecutorName()
     return {
-        executor = executor,
-        executorFamily = normalizeExecutor(executor),
+        executor = detectExecutorName(),
         playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") ~= nil,
-        gethui = getExecutorFunction("gethui") ~= nil,
-        getgenv = getExecutorFunction("getgenv") ~= nil,
-        identifyexecutor = getExecutorFunction("identifyexecutor") ~= nil,
-        getexecutorname = getExecutorFunction("getexecutorname") ~= nil,
-        readFile = getExecutorFunction("readfile") ~= nil,
-        writeFile = getExecutorFunction("writefile") ~= nil,
-        makeFolder = getExecutorFunction("makefolder") ~= nil,
-        isFile = getExecutorFunction("isfile") ~= nil,
-        isFolder = getExecutorFunction("isfolder") ~= nil,
+        gethui = type(gethui) == "function",
+        readFile = type(readfile) == "function",
+        writeFile = type(writefile) == "function",
+        makeFolder = type(makefolder) == "function",
         normalRobloxApis = true,
-        note = "Executor identity is informational; feature support is determined by detected APIs, not the product name.",
+        note = "CRYVEX core uses standard client APIs; optional executor helpers are feature-detected.",
     }
 end
 
@@ -2187,50 +2199,6 @@ end
 function App.GetCapabilities()
     return getCapabilities()
 end
-
-function App.GetCompatibilityReport()
-    local caps = getCapabilities()
-    local checks = {
-        { name = "LocalPlayer", ok = LocalPlayer ~= nil },
-        { name = "PlayerGui", ok = caps.playerGui },
-        { name = "gethui", ok = caps.gethui, optional = true },
-        { name = "readfile", ok = caps.readFile, optional = true },
-        { name = "writefile", ok = caps.writeFile, optional = true },
-        { name = "makefolder", ok = caps.makeFolder, optional = true },
-        { name = "isfile", ok = caps.isFile, optional = true },
-        { name = "isfolder", ok = caps.isFolder, optional = true },
-        { name = "workspace", ok = workspace ~= nil },
-        { name = "RunService", ok = RunService ~= nil },
-    }
-    local requiredPassed, optionalFound = 0, 0
-    for _, check in ipairs(checks) do
-        if check.ok and not check.optional then requiredPassed += 1 end
-        if check.ok and check.optional then optionalFound += 1 end
-    end
-    return {
-        executor = caps.executor,
-        executorFamily = caps.executorFamily,
-        checks = checks,
-        requiredPassed = requiredPassed,
-        requiredTotal = 4,
-        optionalApisFound = optionalFound,
-        readyForUi = requiredPassed == 4,
-        persistenceAvailable = caps.readFile and caps.writeFile,
-        guiParentAvailable = caps.gethui or caps.playerGui,
-        warning = "Passing this self-test does not prove full executor or live BSS automation compatibility.",
-    }
-end
-
-function App.RunCompatibilitySelfTest()
-    local report = App.GetCompatibilityReport()
-    log("INFO", "Executor detected: " .. tostring(report.executor) .. " (" .. tostring(report.executorFamily) .. ")")
-    for _, check in ipairs(report.checks) do
-        local status = check.ok and "PASS" or (check.optional and "OPTIONAL / MISSING" or "FAIL")
-        log(check.ok and "INFO" or (check.optional and "WARN" or "ERROR"), status .. " - " .. check.name)
-    end
-    log("WARN", report.warning)
-    return report
-end
 function App.DetectField(position)
     return detectField(position)
 end
@@ -2258,11 +2226,580 @@ function App.GetDetectionSnapshot()
     }
 end
 
+--[[
+CRYVEX Stage 4: first live automation systems
+Adds cancellable field farming, Auto Dig, FrostHop-style sprinkler placement,
+rare-token recognition and optional fast tween collection. These systems use
+client-visible BSS instances and the game's existing Sprinkler Builder event.
+They remain conservative: missing game objects are reported, never guessed.
+]]
+
+local Automation = {
+    FarmGeneration = 0,
+    FarmRunning = false,
+    SprinklerField = nil,
+    RareGeneration = 0,
+    RareRunning = false,
+    ActiveMover = nil,
+}
+
+local function getCharacterParts()
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and (character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart)
+    if not character or not humanoid or humanoid.Health <= 0 or not root then return nil end
+    return character, humanoid, root
+end
+
+local function getFieldByName(name)
+    local zones = getLiveFieldZoneFolder()
+    local field = zones and zones:FindFirstChild(tostring(name))
+    if not field then return nil end
+    if field:IsA("BasePart") then return field end
+    if field:IsA("Model") then
+        return field.PrimaryPart or field:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return nil
+end
+
+local function getEquippedTool()
+    local character = LocalPlayer.Character
+    local tool = character and character:FindFirstChildOfClass("Tool")
+    if tool then return tool end
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    return backpack and backpack:FindFirstChildOfClass("Tool") or nil
+end
+
+local function activateTool()
+    local tool = getEquippedTool()
+    if not tool then return false, "No tool equipped" end
+    local character, humanoid = getCharacterParts()
+    if humanoid and tool.Parent ~= character then
+        pcall(function() humanoid:EquipTool(tool) end)
+    end
+    local ok = pcall(function() tool:Activate() end)
+    return ok, ok and "activated" or "tool activation failed"
+end
+
+local function getTokenIcon(token)
+    local decal = token and token:FindFirstChildWhichIsA("Decal")
+    if not decal then return "" end
+    return tostring(decal.Texture):match("%d+") or ""
+end
+
+local RareNames = {
+    "Red Extract", "Blue Extract", "Oil", "Enzymes", "Glue", "Glitter", "Star Jelly", "Magic Bean",
+    "Purple Potion", "Super Smoothie", "Atomic Treat", "Silver Egg", "Gold Egg", "Diamond Egg",
+    "Gifted Silver Egg", "Gifted Gold Egg", "Gifted Diamond Egg", "Star Egg", "Mythic Egg", "Gifted Mythic Egg",
+    "Choose-A-Mythic Egg", "Ticket", "Tropical Drink", "Smooth Dice", "Loaded Dice", "Moon Charm", "Gumdrops",
+    "Robo Pass", "Voucher", "Hard Wax", "Caustic Wax", "Swirled Wax",
+}
+local RareNameSet = {}
+for _, name in ipairs(RareNames) do RareNameSet[string.lower(name):gsub("[^%w]", "")] = true end
+local RareIconSet = {
+    ["2495936060"] = true, ["2495935291"] = true, ["2545746569"] = true, ["2584584968"] = true,
+    ["2504978518"] = true, ["2542899798"] = true, ["2319943273"] = true, ["2529092020"] = true,
+    ["4935580111"] = true, ["5144657109"] = true, ["1674871631"] = true, ["1674686518"] = true,
+    ["1471848094"] = true, ["1471849394"] = true, ["1471850677"] = true, ["1987255318"] = true,
+    ["1987257040"] = true, ["6134473023"] = true, ["2007771339"] = true, ["3835877932"] = true,
+    ["8055428094"] = true, ["1838129169"] = true, ["8277781666"] = true, ["8277783113"] = true,
+    ["8310376128"] = true, ["2652424740"] = true,
+}
+
+local function isRareToken(token)
+    if not token or not token.Parent then return false end
+    local icon = getTokenIcon(token)
+    if RareIconSet[icon] then return true end
+    local key = string.lower(tostring(token.Name)):gsub("[^%w]", "")
+    return RareNameSet[key] == true
+end
+
+local function getTrackedTokens()
+    local tokens, seen = {}, {}
+    for _, folderName in ipairs({ "Collectibles", "TreasureCollectibles" }) do
+        local folder = workspace:FindFirstChild(folderName)
+        if folder then
+            for _, token in ipairs(folder:GetChildren()) do
+                if token:IsA("BasePart") and not seen[token] then
+                    seen[token] = true
+                    tokens[#tokens + 1] = token
+                end
+            end
+        end
+    end
+    return tokens
+end
+
+local function rareAllowed(token)
+    local listMode = Config.rare_list or "All 28"
+    if listMode == "None" then return false end
+    if listMode == "6 / 28" then
+        local key = string.lower(tostring(token.Name)):gsub("[^%w]", "")
+        local firstSix = { redextract=true, blueextract=true, oil=true, enzymes=true, glue=true, glitter=true }
+        local firstSixIcons = { ["2495936060"]=true, ["2495935291"]=true, ["2545746569"]=true,
+            ["2584584968"]=true, ["2504978518"]=true, ["2542899798"]=true }
+        return firstSix[key] == true or firstSixIcons[getTokenIcon(token)] == true
+    end
+    return isRareToken(token)
+end
+
+local function clearRareMover()
+    local mover = Automation.ActiveMover
+    Automation.ActiveMover = nil
+    if mover then
+        for _, object in ipairs(mover.objects or {}) do pcall(function() object:Destroy() end) end
+        for part, wasCollidable in pairs(mover.collision or {}) do
+            if part and part.Parent then pcall(function() part.CanCollide = wasCollidable end) end
+        end
+        local character, humanoid, root = getCharacterParts()
+        if humanoid then pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
+        if root then root.AssemblyLinearVelocity = Vector3.zero end
+    end
+end
+
+local function cancelRareTween()
+    Automation.RareGeneration += 1
+    clearRareMover()
+    Automation.RareRunning = false
+end
+
+local function tweenToRare(token, generation)
+    local character, humanoid, root = getCharacterParts()
+    if not character or not token or not token.Parent then return false end
+    local speed = math.clamp(tonumber(Config.rare_tween_speed) or 400, 30, 400)
+    local target = token.Position + Vector3.new(0, 1.5, 0)
+    local collision = {}
+    for _, part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") then
+            collision[part] = part.CanCollide
+            part.CanCollide = false
+        end
+    end
+    local attachment = Instance.new("Attachment")
+    attachment.Name = "CRYVEX_RareAttachment"
+    attachment.Parent = root
+    local align = Instance.new("AlignPosition")
+    align.Name = "CRYVEX_RareTween"
+    align.Mode = Enum.PositionAlignmentMode.OneAttachment
+    align.Attachment0 = attachment
+    align.Position = target
+    align.MaxForce = math.huge
+    align.MaxVelocity = speed
+    align.Responsiveness = 25
+    align.Parent = root
+    local orientation = Instance.new("AlignOrientation")
+    orientation.Name = "CRYVEX_RareOrientation"
+    orientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+    orientation.Attachment0 = attachment
+    orientation.CFrame = root.CFrame.Rotation
+    orientation.MaxTorque = math.huge
+    orientation.Responsiveness = 20
+    orientation.Parent = root
+    Automation.ActiveMover = { objects = { align, orientation, attachment }, collision = collision }
+    humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+    local deadline = os.clock() + math.min(20, (root.Position - target).Magnitude / speed + 3)
+    while Automation.RareGeneration == generation and token.Parent and root.Parent and humanoid.Health > 0
+        and (root.Position - token.Position).Magnitude > 4 and os.clock() < deadline do
+        align.Position = token.Position + Vector3.new(0, 1.5, 0)
+        task.wait(0.04)
+    end
+    local reached = Automation.RareGeneration == generation and token.Parent ~= nil
+        and root.Parent ~= nil and (root.Position - token.Position).Magnitude <= 7
+    if Automation.RareGeneration == generation then
+        clearRareMover()
+    end
+    return reached
+end
+
+local function startRareCollector()
+    if Automation.RareRunning then return end
+    Automation.RareGeneration += 1
+    local generation = Automation.RareGeneration
+    Automation.RareRunning = true
+    task.spawn(function()
+        while Automation.RareGeneration == generation and Config.fast_rare == true
+            and Config.tween_rare ~= false do
+            local character, humanoid, root = getCharacterParts()
+            if character and root and not Automation.ActiveMover and not Automation.PlacingSprinklers then
+                local best, bestDistance
+                for _, token in ipairs(getTrackedTokens()) do
+                    if token.Parent and token.Transparency < 0.1 and rareAllowed(token) then
+                        local distance = (token.Position - root.Position).Magnitude
+                        if distance <= 600 and (not bestDistance or distance < bestDistance) then
+                            best, bestDistance = token, distance
+                        end
+                    end
+                end
+                if best then
+                    updateStatus("Tweening to rare: " .. tostring(best.Name), true)
+                    tweenToRare(best, generation)
+                end
+            end
+            task.wait(0.12)
+        end
+        if Automation.RareGeneration == generation then
+            cancelRareTween()
+        end
+    end)
+end
+
+local SPRINKLER_COUNTS = {
+    { "supremesaturator", 1 }, { "diamonddrencher", 4 }, { "goldengusher", 3 },
+    { "silversoaker", 2 }, { "basicsprinkler", 1 },
+}
+local function getSprinklerCount()
+    local candidates = {}
+    local function inspect(root)
+        if not root then return end
+        for _, object in ipairs(root:GetDescendants()) do
+            if object:IsA("StringValue") and object.Name == "EquippedSprinkler" then
+                table.insert(candidates, tostring(object.Value))
+            end
+        end
+        local ok, value = pcall(function() return root:GetAttribute("EquippedSprinkler") end)
+        if ok and type(value) == "string" then table.insert(candidates, value) end
+    end
+    inspect(LocalPlayer)
+    inspect(LocalPlayer.Character)
+    for _, object in ipairs(LocalPlayer:GetDescendants()) do
+        local ok, attributes = pcall(function() return object:GetAttributes() end)
+        if ok and type(attributes.EquippedSprinkler) == "string" then
+            table.insert(candidates, attributes.EquippedSprinkler)
+        end
+    end
+    for _, name in ipairs(candidates) do
+        local key = string.lower(name):gsub("%s", "")
+        for _, entry in ipairs(SPRINKLER_COUNTS) do
+            if key:find(entry[1], 1, true) then return entry[2], name end
+        end
+    end
+    local tool = getEquippedTool()
+    if tool then
+        local key = string.lower(tool.Name):gsub("%s", "")
+        for _, entry in ipairs(SPRINKLER_COUNTS) do
+            if key:find(entry[1], 1, true) then return entry[2], tool.Name end
+        end
+    end
+    return 1, "Unknown (single placement fallback)"
+end
+
+local function sprinklerSpots(field, count)
+    local center = field.Position + Vector3.new(0, 3, 0)
+    local ring = 10
+    local offsets
+    if count == 1 then offsets = { {0, 0} }
+    elseif count == 2 then offsets = { {ring, 0}, {-ring, 0} }
+    elseif count == 3 then offsets = { {0, ring}, {-ring * 0.866, -ring * 0.5}, {ring * 0.866, -ring * 0.5} }
+    else offsets = { {ring, 0}, {0, ring}, {-ring, 0}, {0, -ring} } end
+    local spots = {}
+    for i, offset in ipairs(offsets) do spots[i] = center + Vector3.new(offset[1], 0, offset[2]) end
+    return spots
+end
+
+local function placeSprinklerAtApex(big)
+    local character, humanoid = getCharacterParts()
+    if not character or not humanoid then return false end
+    local oldPower, oldHeight = humanoid.JumpPower, humanoid.JumpHeight
+    if big then
+        if humanoid.UseJumpPower then humanoid.JumpPower = 70 else humanoid.JumpHeight = 12.5 end
+    end
+    local gravity = workspace.Gravity
+    local velocity = humanoid.UseJumpPower and humanoid.JumpPower or math.sqrt(2 * gravity * humanoid.JumpHeight)
+    local apex = velocity / gravity
+    local fireAt = math.max(apex - 0.08, 0.05)
+    humanoid.Jump = true
+    pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Jumping) end)
+    local started, fired = os.clock(), false
+    while os.clock() - started < apex + 0.4 do
+        RunService.Heartbeat:Wait()
+        if os.clock() - started >= fireAt then
+            local events = ReplicatedStorage:FindFirstChild("Events")
+            local remote = events and events:FindFirstChild("PlayerActivesCommand")
+            if remote and remote:IsA("RemoteEvent") then
+                local ok = pcall(function() remote:FireServer({ Name = "Sprinkler Builder" }) end)
+                fired = ok
+            elseif remote and remote:IsA("RemoteFunction") then
+                local ok = pcall(function() remote:InvokeServer({ Name = "Sprinkler Builder" }) end)
+                fired = ok
+            end
+            break
+        end
+    end
+    if big then humanoid.JumpPower, humanoid.JumpHeight = oldPower, oldHeight end
+    return fired
+end
+
+local function placeSprinklers(field, generation)
+    if not Config.autosprinkler or not field or Automation.SprinklerField == field then return end
+    Automation.PlacingSprinklers = true
+    local count, sprinklerName = getSprinklerCount()
+    updateStatus("Placing " .. count .. " sprinkler(s) in " .. field.Name, true)
+    local placed = 0
+    for _, spot in ipairs(sprinklerSpots(field, count)) do
+        if Automation.FarmGeneration ~= generation or not Config.autosprinkler then break end
+        local _, _, root = getCharacterParts()
+        if not root then break end
+        local delta = Vector3.new(spot.X - root.Position.X, 0, spot.Z - root.Position.Z)
+        if delta.Magnitude > 5 then
+            local _, humanoid = getCharacterParts()
+            if humanoid then
+                humanoid:MoveTo(spot)
+                local deadline = os.clock() + math.min(8, delta.Magnitude / math.max(16, humanoid.WalkSpeed) + 2)
+                while Automation.FarmGeneration == generation and os.clock() < deadline do
+                    local _, _, currentRoot = getCharacterParts()
+                    if not currentRoot or Vector3.new(spot.X-currentRoot.Position.X, 0, spot.Z-currentRoot.Position.Z).Magnitude <= 5 then break end
+                    task.wait(0.1)
+                end
+            end
+        end
+        local _, _, currentRoot = getCharacterParts()
+        if currentRoot and Vector3.new(spot.X-currentRoot.Position.X, 0, spot.Z-currentRoot.Position.Z).Magnitude <= 8 then
+            if placeSprinklerAtApex(count > 1) then
+                placed += 1
+                task.wait(1)
+            end
+        end
+    end
+    Automation.PlacingSprinklers = false
+    if placed > 0 then
+        Automation.SprinklerField = field
+        log("INFO", ("Placed %d/%d sprinkler(s) using %s"):format(placed, count, sprinklerName))
+    else
+        log("WARN", "Sprinkler placement did not confirm; check equipped sprinkler and game event")
+    end
+end
+
+local function getFarmFields()
+    refreshFieldNames()
+    local names, seen = {}, {}
+    local function add(name)
+        if type(name) == "string" and name ~= "" and name ~= "Disabled" and not seen[string.lower(name)] then
+            seen[string.lower(name)] = true
+            names[#names + 1] = name
+        end
+    end
+    local selected = Config.field or "Sunflower Field"
+    if selected == "All Fields" then
+        for _, name in ipairs(FieldNames) do add(name) end
+    else
+        add(selected)
+    end
+    if Config.rotate_fields then
+        if Config.field2 == "All Fields" or Config.field3 == "All Fields" then
+            for _, name in ipairs(FieldNames) do add(name) end
+        else
+            add(Config.field2)
+            add(Config.field3)
+        end
+    end
+    local fields = {}
+    for _, name in ipairs(names) do
+        local field = getFieldByName(name)
+        if field then
+            fields[#fields + 1] = field
+        else
+            log("WARN", "Field zone unavailable: " .. tostring(name))
+        end
+    end
+    return fields
+end
+
+local function farmField(field, generation, fieldDuration)
+    local character, humanoid, root = getCharacterParts()
+    if not character then return false end
+    if Config.autosprinkler then placeSprinklers(field, generation) end
+    if Automation.FarmGeneration ~= generation then return false end
+    local localPoints = {
+        Vector3.new(-0.25, 3, -0.25), Vector3.new(0.25, 3, -0.25),
+        Vector3.new(0.25, 3, 0.25), Vector3.new(-0.25, 3, 0.25),
+        Vector3.new(0, 3, 0),
+    }
+    local index = 1
+    local fieldDeadline = os.clock() + (tonumber(fieldDuration) or 999999)
+    while Automation.FarmGeneration == generation and Config.autofarm and os.clock() < fieldDeadline do
+        if Config.fast_rare and Config.tween_rare ~= false and not Automation.ActiveMover then
+            -- Rare collector runs independently; normal farming yields while it moves.
+            local rareFound = false
+            for _, token in ipairs(getTrackedTokens()) do
+                if token.Parent and rareAllowed(token) then rareFound = true break end
+            end
+            if rareFound then task.wait(0.15) continue end
+        end
+        local _, currentHumanoid, currentRoot = getCharacterParts()
+        if not currentHumanoid or not currentRoot then task.wait(0.5) continue end
+        if Config.walkspeed_fixed then currentHumanoid.WalkSpeed = tonumber(Config.walkspeed_value) or 30 end
+        local relative = localPoints[index]
+        local x = math.clamp(relative.X * field.Size.X, -field.Size.X * 0.38, field.Size.X * 0.38)
+        local z = math.clamp(relative.Z * field.Size.Z, -field.Size.Z * 0.38, field.Size.Z * 0.38)
+        local destination = field.CFrame:PointToWorldSpace(Vector3.new(x, 3, z))
+        currentHumanoid:MoveTo(destination)
+        local moveDeadline = os.clock() + 2.2
+        while Automation.FarmGeneration == generation and os.clock() < moveDeadline do
+            if Config.autodig then activateTool() end
+            if Automation.ActiveMover then break end
+            task.wait(0.22)
+        end
+        index = index % #localPoints + 1
+        if Automation.ActiveMover then
+            repeat task.wait(0.1) until not Automation.ActiveMover or Automation.FarmGeneration ~= generation
+        end
+    end
+    return true
+end
+
+local function stopFarm()
+    Automation.FarmGeneration += 1
+    Automation.FarmRunning = false
+    cancelRareTween()
+    Movement.Cancel()
+    local _, humanoid = getCharacterParts()
+    if humanoid then pcall(function() humanoid:Move(Vector3.zero, false) end) end
+    updateStatus("Automation stopped", false)
+end
+
+local function startFarm()
+    if Automation.FarmRunning then return end
+    Automation.FarmGeneration += 1
+    local generation = Automation.FarmGeneration
+    Automation.FarmRunning = true
+    if Config.fast_rare and Config.tween_rare ~= false then startRareCollector() end
+    task.spawn(function()
+        local fields = getFarmFields()
+        if #fields == 0 then
+            log("ERROR", "No valid FlowerZones field found; farming was not started")
+            Automation.FarmRunning = false
+            updateStatus("Farm stopped • field unavailable", false)
+            return
+        end
+        local interval = math.max(1, tonumber(Config.field_interval) or 10) * 60
+        local fieldIndex, switchedAt = 1, os.clock()
+        while Automation.FarmGeneration == generation and Config.autofarm do
+            local field = fields[fieldIndex]
+            if not field then break end
+            updateStatus("Farming " .. field.Name, true)
+            farmField(field, generation, Config.rotate_fields and #fields > 1 and interval or 999999)
+            if not Config.rotate_fields or #fields == 1 then task.wait(0.25)
+            elseif os.clock() - switchedAt >= interval then
+                fieldIndex = fieldIndex % #fields + 1
+                switchedAt = os.clock()
+                Automation.SprinklerField = nil
+            else task.wait(0.1) end
+        end
+        if Automation.FarmGeneration == generation then
+            Automation.FarmRunning = false
+            updateStatus("Auto Farm idle", false)
+        end
+    end)
+end
+
+function App.IsRareDrop(token) return isRareToken(token) end
+function App.TweenToRare(token)
+    Automation.RareGeneration += 1
+    local generation = Automation.RareGeneration
+    local result = tweenToRare(token, generation)
+    if Automation.RareGeneration == generation then Automation.RareRunning = false end
+    return result
+end
+function App.ScanRareTokens(maxDistance)
+    local _, _, root = getCharacterParts()
+    if not root then return {}, "Character root unavailable" end
+    local results = {}
+    for _, token in ipairs(getTrackedTokens()) do
+        if token.Parent and token.Transparency < 0.1 and isRareToken(token) then
+            local distance = (token.Position - root.Position).Magnitude
+            if distance <= (tonumber(maxDistance) or 600) then
+                results[#results + 1] = { instance = token, name = token.Name, icon = getTokenIcon(token), position = token.Position, distance = distance }
+            end
+        end
+    end
+    table.sort(results, function(a, b) return a.distance < b.distance end)
+    return results, "ok"
+end
+function App.PlaceSprinklersNow()
+    local fieldName = Config.field or "Pepper Patch"
+    local field = getFieldByName(fieldName)
+    if not field then return false, "Selected field not found" end
+    local old = Config.autosprinkler
+    Config.autosprinkler = true
+    Automation.FarmGeneration += 1
+    placeSprinklers(field, Automation.FarmGeneration)
+    Config.autosprinkler = old
+    return Automation.SprinklerField == field
+end
+function App.StartFarm() Config.autofarm = true; startFarm() end
+function App.StopFarm() Config.autofarm = false; stopFarm() end
+
+Runtime.Adapters.autofarm = function(value)
+    if value then startFarm() else stopFarm() end
+end
+Runtime.Adapters.autodig = function(value)
+    log("INFO", value and "Auto Dig enabled" or "Auto Dig disabled")
+end
+Runtime.Adapters.autosprinkler = function(value)
+    if value and Automation.FarmRunning then Automation.SprinklerField = nil end
+    log("INFO", value and "Auto Sprinkler enabled" or "Auto Sprinkler disabled")
+end
+Runtime.Adapters.fast_rare = function(value)
+    if value and Config.tween_rare ~= false then startRareCollector() else cancelRareTween() end
+end
+Runtime.Adapters.tween_rare = function(value)
+    if value and Config.fast_rare then startRareCollector() else cancelRareTween() end
+end
+Runtime.Adapters.rare_tween_speed = function(value)
+    log("INFO", "Rare tween speed set to " .. tostring(value) .. " studs/s")
+end
+Runtime.Adapters.rare_list = function(value)
+    log("INFO", "Rare target list set to " .. tostring(value))
+end
+Runtime.Adapters.field = function(value)
+    FooterField.Text = "Selected field: " .. tostring(value)
+    Automation.SprinklerField = nil
+    if Automation.FarmRunning then stopFarm(); task.defer(startFarm) end
+end
+Runtime.Adapters.rotate_fields = function(value)
+    if Automation.FarmRunning then stopFarm(); if Config.autofarm then task.defer(startFarm) end end
+end
+Runtime.Adapters.field2 = Runtime.Adapters.field
+Runtime.Adapters.field3 = Runtime.Adapters.field
+Runtime.Adapters.field_interval = function(value) log("INFO", "Field rotation interval set to " .. tostring(value) .. " minutes") end
+
+local previousDestroy = App.Destroy
+function App.Destroy()
+    stopFarm()
+    cancelRareTween()
+    if previousDestroy then previousDestroy() end
+end
+
+-- Start only the feature that is enabled in the loaded profile; no fake status toggles.
+if Config.fast_rare and Config.tween_rare ~= false then startRareCollector() end
+if Config.autofarm then task.defer(startFarm) end
+
 -- Re-evaluate optional capabilities after UI initialization for diagnostics.
 local caps = getCapabilities()
 log("INFO", "Compatibility profile: " .. tostring(caps.executor))
-log("INFO", "Stage 4 executor compatibility layer registered")
-App.RunCompatibilitySelfTest()
+log("INFO", "Stage 4 automation modules registered; in-game validation still required")
 
 ENV[APP_KEY] = App
 return App
+
+
+--[[
+CRYVEX Stage 5 additions
+- Live discovery of every field zone under FlowerZones / supported aliases.
+- Adds an explicit All Fields selection and includes dynamically discovered zones.
+- Supports field zones represented by either BaseParts or Models with a BasePart.
+- Re-discovers field zones when farming starts, so fields streamed/loaded later are included.
+]]
+function App.GetAllFields()
+    refreshFieldNames()
+    local result = {}
+    for _, name in ipairs(FieldNames) do
+        local zone = getFieldByName(name)
+        if zone then table.insert(result, { name = name, position = zone.Position, size = zone.Size }) end
+    end
+    return result
+end
+function App.RefreshFields()
+    refreshFieldNames()
+    return FieldNames
+end
