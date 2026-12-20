@@ -842,4 +842,581 @@ pagesScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; pagesScroll.Parent = pag
 local bottom = Instance.new("Frame")
 bottom.Size = UDim2.new(1,-20,0,32); bottom.Position = UDim2.new(0,10,1,-40)
 bottom.BackgroundColor3 = T().p; bottom.BorderSizePixel = 0; bottom.Parent = root
-local botc = Instance.new("UICorner"); botc.CornerRadius = UDim.new
+local botc = Instance.new("UICorner"); botc.CornerRadius = UDim.new(0,8); botc.Parent = bottom
+local sDot = Instance.new("Frame")
+sDot.Size = UDim2.fromOffset(8,8); sDot.Position = UDim2.fromOffset(10,12)
+sDot.BackgroundColor3 = Color3.fromRGB(109,255,176); sDot.BorderSizePixel = 0; sDot.Parent = bottom
+local sdc = Instance.new("UICorner"); sdc.CornerRadius = UDim.new(1,0); sdc.Parent = sDot
+local sLbl = Instance.new("TextLabel")
+sLbl.Size = UDim2.fromOffset(120,20); sLbl.Position = UDim2.fromOffset(24,6); sLbl.BackgroundTransparency = 1
+sLbl.Text = "Farming"; sLbl.TextColor3 = T().t; sLbl.TextSize = 13; sLbl.Font = Enum.Font.GothamMedium
+sLbl.TextXAlignment = Enum.TextXAlignment.Left; sLbl.Parent = bottom
+local hLbl = Instance.new("TextLabel")
+hLbl.Size = UDim2.fromOffset(200,20); hLbl.Position = UDim2.fromOffset(160,6); hLbl.BackgroundTransparency = 1
+hLbl.Text = "Session honey: 0"; hLbl.TextColor3 = T().t; hLbl.TextSize = 12; hLbl.Font = Enum.Font.Gotham
+hLbl.TextXAlignment = Enum.TextXAlignment.Left; hLbl.Parent = bottom
+local stopBtn = Instance.new("TextButton")
+stopBtn.Size = UDim2.fromOffset(80,24); stopBtn.Position = UDim2.new(1,-90,0.5,-12)
+stopBtn.BackgroundColor3 = T().a; stopBtn.BorderSizePixel = 0; stopBtn.Text = "Stop all"
+stopBtn.TextColor3 = Color3.fromRGB(26,16,0); stopBtn.TextSize = 12; stopBtn.Font = Enum.Font.GothamMedium; stopBtn.Parent = bottom
+local stopc = Instance.new("UICorner"); stopc.CornerRadius = UDim.new(0,8); stopc.Parent = stopBtn
+
+local function addPage(nm, title)
+    local f = Instance.new("Frame")
+    f.Name = nm; f.Size = UDim2.new(1,0,0,0); f.AutomaticSize = Enum.AutomaticSize.Y
+    f.BackgroundTransparency = 1; f.Visible = false; f.Parent = pagesScroll
+    local tl = Instance.new("TextLabel")
+    tl.Size = UDim2.new(1,-20,0,30); tl.Position = UDim2.fromOffset(10,0); tl.BackgroundTransparency = 1
+    tl.Text = title; tl.TextColor3 = T().t; tl.TextSize = 22; tl.Font = Enum.Font.GothamMedium
+    tl.TextXAlignment = Enum.TextXAlignment.Left; tl.Parent = f
+    local content = Instance.new("Frame")
+    content.Size = UDim2.new(1,-20,0,0); content.Position = UDim2.fromOffset(10,34)
+    content.AutomaticSize = Enum.AutomaticSize.Y; content.BackgroundTransparency = 1; content.Parent = f
+    local ll = Instance.new("UIListLayout"); ll.SortOrder = Enum.SortOrder.LayoutOrder; ll.Padding = UDim.new(0,8); ll.Parent = content
+    Pages[nm] = { f = f, c = content }
+    return content
+end
+local function mkCard(par, title)
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1,0,0,0); card.AutomaticSize = Enum.AutomaticSize.Y
+    card.BackgroundColor3 = T().p; card.BorderSizePixel = 0; card.Parent = par
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0,11); cc.Parent = card
+    local hd = Instance.new("Frame"); hd.Size = UDim2.new(1,0,0,28); hd.BackgroundTransparency = 1; hd.Parent = card
+    local tl = Instance.new("TextLabel")
+    tl.Size = UDim2.new(1,-20,1,0); tl.Position = UDim2.fromOffset(10,0); tl.BackgroundTransparency = 1
+    tl.Text = title; tl.TextColor3 = T().t; tl.TextSize = 13; tl.Font = Enum.Font.GothamMedium
+    tl.TextXAlignment = Enum.TextXAlignment.Left; tl.Parent = hd
+    local body = Instance.new("Frame")
+    body.Size = UDim2.new(1,-20,0,0); body.Position = UDim2.fromOffset(10,28)
+    body.AutomaticSize = Enum.AutomaticSize.Y; body.BackgroundTransparency = 1; body.Parent = card
+    local bl = Instance.new("UIListLayout"); bl.SortOrder = Enum.SortOrder.LayoutOrder; bl.Padding = UDim.new(0,2); bl.Parent = body
+    return body
+end
+
+local NAV = {
+    {"home","Overview","Home"}, {"prio","Priorities","Priorities"}, {"farm","Farming","Farming"},
+    {"combat","Combat","Combat"}, {"quest","Quests","Quests"}, {"plant","Planters","Planters"},
+    {"toys","Toys","Toys"}, {"hive","Hive","Hive"}, {"rbc","Robo Bear","RBC"},
+    {"webhook","Webhook","Webhook"}, {"config","Config","Config"}, {"debug","Debug","Debug"},
+    {"console","Console","Console"},
+}
+for i, nv in ipairs(NAV) do
+    local b = Instance.new("TextButton")
+    b.Name = "nav_"..nv[1]; b.Size = UDim2.new(1,-4,0,26); b.Position = UDim2.fromOffset(2, (i-1)*28)
+    b.BackgroundColor3 = T().c1; b.BackgroundTransparency = 0.85; b.BorderSizePixel = 0
+    b.Text = "  "..nv[3]; b.TextColor3 = T().m; b.TextSize = 12; b.Font = Enum.Font.Gotham
+    b.TextXAlignment = Enum.TextXAlignment.Left; b.Parent = sidebar
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,6); bc.Parent = b
+    b.MouseButton1Click:Connect(function() showPage(nv[1]) end)
+end
+
+local homeC = addPage("home", "Overview")
+task.wait()
+local hero = Instance.new("Frame")
+hero.Size = UDim2.new(1,0,0,80); hero.BackgroundColor3 = T().p; hero.BorderSizePixel = 0; hero.Parent = homeC
+local hcc = Instance.new("UICorner"); hcc.CornerRadius = UDim.new(0,11); hcc.Parent = hero
+local function mkStat(par, pos, lbl, init)
+    local bx = Instance.new("Frame"); bx.Size = UDim2.fromOffset(140,60); bx.Position = pos; bx.BackgroundTransparency = 1; bx.Parent = par
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1,0,0,16); l.BackgroundTransparency = 1; l.Text = lbl; l.TextColor3 = T().m
+    l.TextSize = 11; l.Font = Enum.Font.Gotham; l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = bx
+    local v = Instance.new("TextLabel")
+    v.Size = UDim2.new(1,0,0,30); v.Position = UDim2.fromOffset(0,18); v.BackgroundTransparency = 1
+    v.Text = init; v.TextColor3 = T().t; v.TextSize = 22; v.Font = Enum.Font.GothamMedium
+    v.TextXAlignment = Enum.TextXAlignment.Left; v.Parent = bx
+    return v
+end
+local sLblHome = mkStat(hero, UDim2.fromOffset(14,12), "Session honey", "0")
+local hphHome = mkStat(hero, UDim2.fromOffset(170,12), "Honey / hour", "0")
+local upHome = mkStat(hero, UDim2.fromOffset(326,12), "Uptime", "00:00:00")
+local fldHome = mkStat(hero, UDim2.fromOffset(482,12), "Field", "N/A")
+
+local scCard = mkCard(homeC, "Session controls")
+mkToggle(scCard, "Status widget", "statusWidget", {page="home", cat="Session"})
+mkToggle(scCard, "FPS monitor", "fpsMonitor", {page="home", cat="Session"})
+mkToggle(scCard, "Auto rejoin", "autoRejoin", {page="home", cat="Session"})
+mkToggle(scCard, "Relaunch", "relaunch", {page="home", cat="Session"})
+mkSlider(scCard, "Relaunch delay", "relaunchDelay", {min=1, max=15, default=5, unit="s", page="home", cat="Session"})
+mkSlider(scCard, "Menu scale", "menuScale", {min=75, max=150, default=125, unit="%", page="home", cat="Session"})
+
+task.wait()
+local farmC = addPage("farm", "Farming")
+local fCard = mkCard(farmC, "Farming")
+mkSel(fCard, "Select field", "selectField", {"Pepper Patch","Clover Field","Sunflower Field","Dandelion Field","Mountain Top","Stump Field"}, nil, {page="farm", cat="Farming"})
+mkToggle(fCard, "Auto farm", "autoFarm", {page="farm", cat="Farming"})
+mkToggle(fCard, "Auto sprinkler", "autoSprinkler", {page="farm", cat="Farming"})
+mkSel(fCard, "Sprinkler position", "sprinklerPos", {"Center","Edge","Corner"}, nil, {page="farm", cat="Farming"})
+mkToggle(fCard, "Auto dig", "autoDig", {page="farm", cat="Farming"})
+mkToggle(fCard, "Rotate multiple fields", "rotateFields", {page="farm", cat="Farming"})
+mkSel(fCard, "Second field", "secondField", {"Disabled","Clover Field","Sunflower Field","Dandelion Field"}, nil, {page="farm", cat="Farming"})
+mkSel(fCard, "Third field", "thirdField", {"Disabled","Clover Field","Sunflower Field","Dandelion Field"}, nil, {page="farm", cat="Farming"})
+mkSlider(fCard, "Field interval", "fieldInterval", {min=1, max=30, default=10, unit=" min", page="farm", cat="Farming"})
+
+local tokC = mkCard(farmC, "Tokens")
+mkToggle(tokC, "Farm Digital Smiley", "farmSmiley", {page="farm", cat="Tokens"})
+mkToggle(tokC, "Farm Digital Duped Tokens", "farmDuped", {page="farm", cat="Tokens"})
+mkToggle(tokC, "Fast tween to rares", "fastRare", {page="farm", cat="Tokens"})
+mkSel(tokC, "Rares list", "raresList", {"None","6 / 28","All 28"}, nil, {page="farm", cat="Tokens"})
+
+local convC = mkCard(farmC, "Convert Settings")
+mkToggle(convC, "Auto convert", "autoConvert", {page="farm", cat="Convert"})
+mkToggle(convC, "Stand in precise crosshair", "standPreciseCrosshair", {page="farm", cat="Convert"})
+mkSlider(convC, "Stand in precise crosshair at", "standPreciseAt", {min=50, max=100, default=90, unit="%", page="farm", cat="Convert"})
+mkToggle(convC, "Farm precise crosshairs", "farmCrosshairs", {page="farm", cat="Convert"})
+
+local sprC = mkCard(farmC, "Sprout Settings")
+mkToggle(sprC, "Farm sprouts", "farmSprouts", {page="farm", cat="Sprouts"})
+mkSel(sprC, "Blocked sprout types", "blockedSprouts", {"None","0 / 17"}, nil, {page="farm", cat="Sprouts"})
+mkToggle(sprC, "Auto plant sprouts", "autoPlantSprouts", {page="farm", cat="Sprouts"})
+mkToggle(sprC, "Plant during day only", "plantDuringDay", {page="farm", cat="Sprouts"})
+mkToggle(sprC, "Plant during night only", "plantDuringNight", {page="farm", cat="Sprouts"})
+
+local pufC = mkCard(farmC, "Puffshrooms")
+mkToggle(pufC, "Farm puffshrooms", "farmPuffshrooms", {page="farm", cat="Puffs"})
+mkToggle(pufC, "High level priority", "highLevelPriority", {page="farm", cat="Puffs"})
+mkToggle(pufC, "Maintain 100x blessing", "maintainBlessing", {page="farm", cat="Puffs"})
+mkSlider(pufC, "Min level", "minPuffLevel", {min=1, max=15, default=1, page="farm", cat="Puffs"})
+mkSlider(pufC, "Max level", "maxPuffLevel", {min=1, max=15, default=15, page="farm", cat="Puffs"})
+
+local cocC = mkCard(farmC, "Coconuts & Showers")
+mkToggle(cocC, "Collect coconuts", "collectCoconuts", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Farm combo coconuts", "farmComboCoconuts", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Run without autofarm", "coconutWithoutAutofarm", {page="farm", cat="Coconuts"})
+mkSlider(cocC, "Max combo", "maxCombo", {min=1, max=30, default=20, page="farm", cat="Coconuts"})
+mkToggle(cocC, "Only extend coconut buff", "extendCoconutBuff", {page="farm", cat="Coconuts"})
+mkSlider(cocC, "Extend below", "extendBelow", {min=1, max=30, default=15, unit="s", page="farm", cat="Coconuts"})
+mkToggle(cocC, "Own combo only", "ownComboOnly", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Collect showers", "collectShowers", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Tween to shower", "tweenToShower", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Farm meteor showers", "farmMeteorShowers", {page="farm", cat="Coconuts"})
+
+task.wait()
+local combC = addPage("combat", "Combat")
+local sbC = mkCard(combC, "Stick Bug Challenge")
+mkToggle(sbC, "Auto Stick Bug", "autoStickBug", {page="combat", cat="Stick Bug"})
+mkSlider(sbC, "Max Level", "stickBugMaxLevel", {min=1, max=20, default=14, page="combat", cat="Stick Bug"})
+mkToggle(sbC, "Use Gumdrops", "stickBugGumdrops", {page="combat", cat="Stick Bug"})
+local antC = mkCard(combC, "Ant Challenge")
+mkToggle(antC, "Auto Ant Challenge", "autoAntChallenge", {page="combat", cat="Ant"})
+mkSel(antC, "Ant Pass Priority", "antPassPriority", {"Always","Never","Only if ready"}, nil, {page="combat", cat="Ant"})
+local mobC = mkCard(combC, "Mobs")
+mkToggle(mobC, "Farm Ladybugs", "farmLadybugs", {page="combat", cat="Mobs"})
+mkToggle(mobC, "Farm Rhino Beetles", "farmRhinoBeetles", {page="combat", cat="Mobs"})
+mkToggle(mobC, "Farm Spiders", "farmSpiders", {page="combat", cat="Mobs"})
+mkToggle(mobC, "Farm Werewolf", "farmWerewolf", {page="combat", cat="Mobs"})
+local bsC = mkCard(combC, "Bosses")
+mkToggle(bsC, "Tunnel Bear", "tunnelBear", {page="combat", cat="Bosses"})
+mkToggle(bsC, "King Beetle", "kingBeetle", {page="combat", cat="Bosses"})
+mkToggle(bsC, "Commando Chick", "commandoChick", {page="combat", cat="Bosses"})
+mkSlider(bsC, "Min Honey Stock", "minHoneyStock", {min=0, max=100, default=30, unit="T", page="combat", cat="Bosses"})
+
+task.wait()
+local qC = addPage("quest", "Quests")
+local qCard = mkCard(qC, "Quest Settings")
+mkToggle(qCard, "Auto Accept Quests", "autoAcceptQuests", {page="quest", cat="Quests"})
+mkToggle(qCard, "Craft required quest items", "craftQuestItems", {page="quest", cat="Quests"})
+mkSel(qCard, "Quest Priority", "questPriority", {"Fastest first","Oldest first","Giver order"}, nil, {page="quest", cat="Quests"})
+local gC = mkCard(qC, "Quest Givers")
+mkToggle(gC, "Polar Bear", "questPolarBear", {page="quest", cat="Givers"})
+mkToggle(gC, "Black Bear", "questBlackBear", {page="quest", cat="Givers"})
+mkToggle(gC, "Brown Bear", "questBrownBear", {page="quest", cat="Givers"})
+mkToggle(gC, "Bucko Bee", "questBuckoBee", {page="quest", cat="Givers"})
+mkToggle(gC, "Riley Bee", "questRileyBee", {page="quest", cat="Givers"})
+mkToggle(gC, "Honey Bee", "questHoneyBee", {page="quest", cat="Givers"})
+
+task.wait()
+local plC = addPage("plant", "Planters")
+local plCard = mkCard(plC, "Planters")
+mkToggle(plCard, "Auto Plant", "autoPlant", {page="plant", cat="Planters"})
+mkSel(plCard, "Planter Cycle", "planterCycle", {"Paper","Plastic","Candy","Plenty"}, nil, {page="plant", cat="Planters"})
+mkSlider(plCard, "Harvest At", "harvestAt", {min=50, max=100, default=100, unit="%", page="plant", cat="Planters"})
+mkToggle(plCard, "Place Near Hive", "placeNearHive", {page="plant", cat="Planters"})
+local necC = mkCard(plC, "Nectar Targets")
+mkToggle(necC, "Satisfying", "nectarSatisfying", {page="plant", cat="Nectar"})
+mkToggle(necC, "Motivating", "nectarMotivating", {page="plant", cat="Nectar"})
+mkToggle(necC, "Invigorating", "nectarInvigorating", {page="plant", cat="Nectar"})
+mkToggle(necC, "Refreshing", "nectarRefreshing", {page="plant", cat="Nectar"})
+mkToggle(necC, "Comforting", "nectarComforting", {page="plant", cat="Nectar"})
+
+task.wait()
+local tC = addPage("toys", "Toys")
+local blC = mkCard(tC, "Blender Crafting")
+mkToggle(blC, "Auto Blender Craft / Claim", "autoBlender", {page="toys", cat="Blender"})
+mkToggle(blC, "Spends Ingredients, Tickets when speed up is on", "spendIngredients", {page="toys", cat="Blender"})
+mkToggle(blC, "Craft missing ingredients", "craftMissing", {page="toys", cat="Blender"})
+mkToggle(blC, "Use tickets to speed up", "useTickets", {page="toys", cat="Blender"})
+mkSel(blC, "Recipe", "recipe", {"Turpentine","Purple Potion","Super Smoothie"}, nil, {page="toys", cat="Blender"})
+mkSlider(blC, "Count", "recipeCount", {min=1, max=20, default=4, page="toys", cat="Blender"})
+local shC = mkCard(tC, "Dapper Bear Shop")
+mkToggle(shC, "Auto Beequip Shop", "autoBeequipShop", {page="toys", cat="Shop"})
+mkSel(shC, "Allowed Beequips", "allowedBeequips", {"3 / 22","None","All 22"}, nil, {page="toys", cat="Shop"})
+mkSlider(shC, "Last shop slot", "lastShopSlot", {min=1, max=5, default=5, page="toys", cat="Shop"})
+mkToggle(shC, "Show Real Pot Beequip", "showRealPot", {page="toys", cat="Shop"})
+local amC = mkCard(tC, "Amulets")
+mkToggle(amC, "Auto Moon Amulet", "autoMoonAmulet", {page="toys", cat="Amulets"})
+mkToggle(amC, "Auto Star Amulet", "autoStarAmulet", {page="toys", cat="Amulets"})
+
+task.wait()
+local hiC = addPage("hive", "Hive")
+local hiCard = mkCard(hiC, "Hive")
+mkToggle(hiCard, "Auto Claim Hive", "autoClaimHive", {page="hive", cat="Hive"})
+mkSel(hiCard, "Hive Slot", "hiveSlot", {"Any","1","2","3","4","5"}, nil, {page="hive", cat="Hive"})
+mkToggle(hiCard, "Auto Hatch Eggs", "autoHatchEggs", {page="hive", cat="Hive"})
+mkSel(hiCard, "Egg Type", "eggType", {"Basic","Silver","Gold","Diamond"}, nil, {page="hive", cat="Hive"})
+mkSlider(hiCard, "Eggs Per Run", "eggsPerRun", {min=1, max=50, default=10, page="hive", cat="Hive"})
+
+task.wait()
+local rbC = addPage("rbc", "Robo Bear")
+local rbCard = mkCard(rbC, "Robo Bear Challenge")
+mkToggle(rbCard, "Auto RBC", "autoRBC", {page="rbc", cat="RBC"})
+mkSel(rbCard, "Mode", "rbcMode", {"Safe","Fast","Greedy"}, nil, {page="rbc", cat="RBC"})
+mkSlider(rbCard, "Max Runtime", "rbcMaxRuntime", {min=1, max=60, default=20, unit=" min", page="rbc", cat="RBC"})
+
+task.wait()
+local whC = addPage("webhook", "Webhook")
+local whCard = mkCard(whC, "Webhook")
+mkToggle(whCard, "Enable webhook", "webhookEnabled", {page="webhook", cat="Webhook"})
+mkSel(whCard, "Format", "webhookFormat", {"Discord embed","Plain text","JSON"}, nil, {page="webhook", cat="Webhook"})
+mkSlider(whCard, "Interval (seconds)", "webhookInterval", {min=15, max=600, default=60, page="webhook", cat="Webhook"})
+local urlRow = Instance.new("Frame")
+urlRow.Size = UDim2.new(1,0,0,44); urlRow.BackgroundTransparency = 1; urlRow.Parent = whCard
+local urlLbl = Instance.new("TextLabel")
+urlLbl.Size = UDim2.new(1,0,0,16); urlLbl.BackgroundTransparency = 1; urlLbl.Text = "Webhook URL"
+urlLbl.TextColor3 = T().t; urlLbl.TextSize = 13; urlLbl.Font = Enum.Font.Gotham
+urlLbl.TextXAlignment = Enum.TextXAlignment.Left; urlLbl.Parent = urlRow
+local urlIn = Instance.new("TextBox")
+urlIn.Size = UDim2.new(1,0,0,24); urlIn.Position = UDim2.fromOffset(0,18)
+urlIn.BackgroundColor3 = T().c1; urlIn.BorderSizePixel = 0; urlIn.Text = C.webhookUrl or ""
+urlIn.PlaceholderText = "https://discord.com/api/webhooks/..."; urlIn.PlaceholderColor3 = T().m
+urlIn.TextColor3 = T().t; urlIn.TextSize = 11; urlIn.Font = Enum.Font.Code
+urlIn.TextXAlignment = Enum.TextXAlignment.Left; urlIn.Parent = urlRow
+local uic = Instance.new("UICorner"); uic.CornerRadius = UDim.new(0,6); uic.Parent = urlIn
+urlIn:GetPropertyChangedSignal("Text"):Connect(function() C.webhookUrl = urlIn.Text; saveCfg(C) end)
+regSearch(urlRow, "Webhook URL", "webhook", "Webhook", function() return C.webhookUrl ~= "" and "set" or "empty" end)
+mkBtn(whCard, "Test webhook now", "Send", function()
+    local ok = Wh.send()
+    toast(ok and "Webhook sent" or ("Webhook failed: "..Wh.lastResult))
+end, {page="webhook", cat="Webhook"})
+local prevBox = Instance.new("Frame")
+prevBox.Size = UDim2.new(1,0,0,200); prevBox.BackgroundColor3 = Color3.fromRGB(6,4,12)
+prevBox.BorderSizePixel = 0; prevBox.Parent = whCard
+local pbc = Instance.new("UICorner"); pbc.CornerRadius = UDim.new(0,8); pbc.Parent = prevBox
+local prevLbl = Instance.new("TextLabel")
+prevLbl.Size = UDim2.new(1,-16,1,-16); prevLbl.Position = UDim2.fromOffset(8,8); prevLbl.BackgroundTransparency = 1
+prevLbl.Text = "Preview appears here"; prevLbl.TextColor3 = Color3.fromRGB(207,199,230); prevLbl.TextSize = 11
+prevLbl.Font = Enum.Font.Code; prevLbl.TextXAlignment = Enum.TextXAlignment.Left
+prevLbl.TextYAlignment = Enum.TextYAlignment.Top; prevLbl.TextWrapped = true; prevLbl.Parent = prevBox
+local lastLbl = Instance.new("TextLabel")
+lastLbl.Size = UDim2.new(1,0,0,16); lastLbl.BackgroundTransparency = 1; lastLbl.Text = "Last sent: never"
+lastLbl.TextColor3 = T().m; lastLbl.TextSize = 11; lastLbl.Font = Enum.Font.Gotham
+lastLbl.TextXAlignment = Enum.TextXAlignment.Left; lastLbl.Parent = whCard
+
+task.wait()
+local cfgC = addPage("config", "Config")
+local thCard = mkCard(cfgC, "Theme")
+local swatchF = Instance.new("Frame")
+swatchF.Size = UDim2.new(1,0,0,30); swatchF.BackgroundTransparency = 1; swatchF.Parent = thCard
+for i, th in ipairs(TH) do
+    local sw = Instance.new("Frame")
+    sw.Size = UDim2.fromOffset(26,26); sw.Position = UDim2.fromOffset((i-1)*32,2)
+    sw.BackgroundColor3 = th.a; sw.BorderSizePixel = 0; sw.Active = true; sw.Parent = swatchF
+    local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(1,0); sc.Parent = sw
+    if i == TI then local st = Instance.new("UIStroke"); st.Thickness = 2; st.Color = Color3.fromRGB(255,255,255); st.Parent = sw end
+    sw.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            TI = i; C.theme = i; saveCfg(C); toast("Theme: "..th.n.." (reload to repaint)")
+        end
+    end)
+end
+local lgCard = mkCard(cfgC, "Logo")
+local lgGrid = Instance.new("Frame")
+lgGrid.Size = UDim2.new(1,0,0,240); lgGrid.BackgroundTransparency = 1; lgGrid.Parent = lgCard
+local lgL = Instance.new("UIGridLayout")
+lgL.CellSize = UDim2.fromOffset(60,70); lgL.CellPadding = UDim2.fromOffset(6,6); lgL.Parent = lgGrid
+for i, nm in ipairs(LNames) do
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(60,70); b.BackgroundColor3 = i == LI and T().a or T().c1
+    b.BackgroundTransparency = i == LI and 0.7 or 0.85; b.BorderSizePixel = 0
+    b.Text = nm; b.TextColor3 = T().t; b.TextSize = 9; b.Font = Enum.Font.Gotham; b.Parent = lgGrid
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,8); bc.Parent = b
+    local ic = Instance.new("Frame"); ic.Size = UDim2.fromOffset(36,36); ic.Position = UDim2.new(0.5,-18,0,6)
+    ic.BackgroundTransparency = 1; ic.Parent = b
+    mkLogo(ic, 36, nm)
+    b.MouseButton1Click:Connect(function() LI = i; C.logo = i; saveCfg(C); toast("Logo: "..nm) end)
+end
+local slCard = mkCard(cfgC, "Slider Style")
+local slGrid = Instance.new("Frame")
+slGrid.Size = UDim2.new(1,0,0,100); slGrid.BackgroundTransparency = 1; slGrid.Parent = slCard
+local slL = Instance.new("UIGridLayout")
+slL.CellSize = UDim2.fromOffset(86,40); slL.CellPadding = UDim2.fromOffset(4,4); slL.Parent = slGrid
+for i, sn in ipairs(LStyles) do
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(86,40); b.BackgroundColor3 = i == SI and T().a or T().c1
+    b.BackgroundTransparency = i == SI and 0.8 or 0.9; b.BorderSizePixel = 0
+    b.Text = i..". "..sn; b.TextColor3 = T().t; b.TextSize = 9; b.Font = Enum.Font.Gotham; b.Parent = slGrid
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,6); bc.Parent = b
+    b.MouseButton1Click:Connect(function() SI = i; C.sliderStyle = i; saveCfg(C); toast("Slider: "..sn) end)
+end
+local bgC = mkCard(cfgC, "Background")
+mkSel(bgC, "Background style", "background", {"hex","aurora","grid","stars","none"}, function(idx)
+    local nm = ({"hex","aurora","grid","stars","none"})[idx+1]
+    buildBG(nm); toast("Background: "..nm)
+end, {page="config", cat="Background"})
+mkToggle(bgC, "Animated background", "animatedBackground", {page="config", cat="Background"})
+local arC = mkCard(cfgC, "Auto-Reload")
+mkToggle(arC, "Auto-reload after hop / rejoin", "autoReload", {
+    page="config", cat="Auto-Reload",
+    onChange = function(on) AR.setEnabled(on); toast(on and "Auto-reload ON" or "Auto-reload OFF") end,
+})
+mkBtn(arC, "Write boot file now", "Write", function()
+    local ok, msg = AR.writeBoot()
+    toast(ok and "Boot file written" or ("Boot write failed: "..tostring(msg)))
+end, {page="config", cat="Auto-Reload"})
+mkBtn(arC, "Queue reload for next hop", "Queue", function()
+    if AR.queueHop() then toast("Queued for next hop") else toast("queue_on_teleport unavailable") end
+end, {page="config", cat="Auto-Reload"})
+
+local bkCard = mkCard(cfgC, "Backup")
+local exBox = Instance.new("TextBox")
+exBox.Size = UDim2.new(1,0,0,70); exBox.BackgroundColor3 = T().c1; exBox.BorderSizePixel = 0
+exBox.Text = ""; exBox.PlaceholderText = "Config JSON"; exBox.PlaceholderColor3 = T().m
+exBox.TextColor3 = T().t; exBox.TextSize = 11; exBox.Font = Enum.Font.Code
+exBox.TextWrapped = true; exBox.TextXAlignment = Enum.TextXAlignment.Left; exBox.TextYAlignment = Enum.TextYAlignment.Top
+exBox.MultiLine = true; exBox.Parent = bkCard
+local ebc = Instance.new("UICorner"); ebc.CornerRadius = UDim.new(0,8); ebc.Parent = exBox
+local exBtn = Instance.new("TextButton")
+exBtn.Size = UDim2.fromOffset(80,26); exBtn.BackgroundColor3 = T().c3; exBtn.BorderSizePixel = 0
+exBtn.Text = "Export"; exBtn.TextColor3 = T().t; exBtn.TextSize = 12; exBtn.Font = Enum.Font.GothamMedium; exBtn.Parent = bkCard
+local exbc = Instance.new("UICorner"); exbc.CornerRadius = UDim.new(0,8); exbc.Parent = exBtn
+exBtn.MouseButton1Click:Connect(function()
+    local oke, e = pcall(function() return S.Http:JSONEncode(C) end)
+    if oke then exBox.Text = e; toast("Exported") end
+end)
+local imBtn = Instance.new("TextButton")
+imBtn.Size = UDim2.fromOffset(80,26); imBtn.BackgroundColor3 = T().a; imBtn.BorderSizePixel = 0
+imBtn.Text = "Import"; imBtn.TextColor3 = Color3.fromRGB(26,16,0); imBtn.TextSize = 12; imBtn.Font = Enum.Font.GothamMedium; imBtn.Parent = bkCard
+local imbc = Instance.new("UICorner"); imbc.CornerRadius = UDim.new(0,8); imbc.Parent = imBtn
+imBtn.MouseButton1Click:Connect(function()
+    local okd, dec = pcall(function() return S.Http:JSONDecode(exBox.Text) end)
+    if okd and type(dec) == "table" then C = merge(D, dec); saveCfg(C); toast("Imported (reload to apply)") else toast("Invalid JSON") end
+end)
+
+task.wait()
+local prC = addPage("prio", "Priorities")
+local function mkList(par, title, key, defaults)
+    if #C[key] == 0 then C[key] = table.clone(defaults) end
+    local card = mkCard(par, title)
+    local hint = Instance.new("TextLabel")
+    hint.Size = UDim2.new(1,0,0,16); hint.BackgroundTransparency = 1; hint.Text = "First ready task starts first"
+    hint.TextColor3 = T().m; hint.TextSize = 11; hint.Font = Enum.Font.Gotham; hint.TextXAlignment = Enum.TextXAlignment.Left; hint.Parent = card
+    local listF = Instance.new("Frame")
+    listF.Size = UDim2.new(1,0,0,0); listF.AutomaticSize = Enum.AutomaticSize.Y; listF.BackgroundTransparency = 1; listF.Parent = card
+    local ll = Instance.new("UIListLayout"); ll.SortOrder = Enum.SortOrder.LayoutOrder; ll.Padding = UDim.new(0,2); ll.Parent = listF
+    local function render()
+        for _, c in ipairs(listF:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+        local items = C[key]
+        for i, item in ipairs(items) do
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1,0,0,26); row.BackgroundTransparency = 1; row.Parent = listF
+            local idx = Instance.new("TextLabel")
+            idx.Size = UDim2.fromOffset(22,26); idx.BackgroundTransparency = 1; idx.Text = tostring(i)
+            idx.TextColor3 = T().m; idx.TextSize = 11; idx.Font = Enum.Font.Gotham; idx.Parent = row
+            local nm = Instance.new("TextLabel")
+            nm.Size = UDim2.new(1,-90,1,0); nm.Position = UDim2.fromOffset(24,0); nm.BackgroundTransparency = 1
+            nm.Text = item; nm.TextColor3 = T().t; nm.TextSize = 12; nm.Font = Enum.Font.Gotham
+            nm.TextXAlignment = Enum.TextXAlignment.Left; nm.Parent = row
+            local up = Instance.new("TextButton")
+            up.Size = UDim2.fromOffset(24,22); up.Position = UDim2.new(1,-60,0.5,-11)
+            up.BackgroundColor3 = T().c3; up.BorderSizePixel = 0; up.Text = "^"; up.TextColor3 = T().t; up.TextSize = 12; up.Parent = row
+            local upc = Instance.new("UICorner"); upc.CornerRadius = UDim.new(0,6); upc.Parent = up
+            local dn = Instance.new("TextButton")
+            dn.Size = UDim2.fromOffset(24,22); dn.Position = UDim2.new(1,-30,0.5,-11)
+            dn.BackgroundColor3 = T().c3; dn.BorderSizePixel = 0; dn.Text = "v"; dn.TextColor3 = T().t; dn.TextSize = 12; dn.Parent = row
+            local dnc = Instance.new("UICorner"); dnc.CornerRadius = UDim.new(0,6); dnc.Parent = dn
+            up.MouseButton1Click:Connect(function() if i > 1 then items[i], items[i-1] = items[i-1], items[i]; saveCfg(C); render() end end)
+            dn.MouseButton1Click:Connect(function() if i < #items then items[i], items[i+1] = items[i+1], items[i]; saveCfg(C); render() end end)
+        end
+    end
+    render()
+    return card
+end
+mkList(prC, "Task priorities", "taskPriorities", {"Convert Pollen at Hive","Collect Rare Tokens","Ant Challenge","Stick Bug Challenge","Toys","Planters","Quests","Puffshrooms","Sprouts","Combat"})
+mkList(prC, "Field priorities", "fieldPriorities", {"Coconut Combo","Collect Star Showers","Collect Token Link","Hit Precise Crosshairs","Collect Smiley Tokens","Collect Petal Drops","Collect Duped Tokens","Walk Through Flames","Collect Field Tokens","Play Puppy Ball","Catch Falling Coconuts","Collect Pollen Blooms"})
+mkList(prC, "Token priorities", "tokenPriorities", {"Token Link","Bear Morph","Inspire","Baby Love","Target Practice","Inferno","Red Boost","Mind Hack","Smile Token","Map Corruption","Red Pulse","Glitch"})
+
+task.wait()
+local dbC = addPage("debug", "Debug")
+local dbCard = mkCard(dbC, "Debug Tools")
+mkToggle(dbCard, "Verbose logging", "verboseLogging", {page="debug", cat="Debug"})
+mkToggle(dbCard, "Draw path overlay", "drawPathOverlay", {page="debug", cat="Debug"})
+mkToggle(dbCard, "Anti-AFK", "antiAFK", {page="debug", cat="Debug"})
+mkBtn(dbCard, "Dump state to console", "Dump", function()
+    print(string.format("[%s] honey=%s hph=%s uptime=%s field=%s", N, fmtN(Stats.honey), fmtN(Stats.hph), fmtT(Stats.uptime), Stats.field))
+end, {page="debug", cat="Debug"})
+
+local fpsCard = mkCard(dbC, "Frame rate")
+local fpsLbl = Instance.new("TextLabel")
+fpsLbl.Size = UDim2.new(1,0,0,20); fpsLbl.BackgroundTransparency = 1; fpsLbl.Text = "FPS: 0"
+fpsLbl.TextColor3 = T().a; fpsLbl.TextSize = 13; fpsLbl.Font = Enum.Font.GothamMedium
+fpsLbl.TextXAlignment = Enum.TextXAlignment.Left; fpsLbl.Parent = fpsCard
+local fpsCanvas = Instance.new("Frame")
+fpsCanvas.Size = UDim2.new(1,0,0,70); fpsCanvas.BackgroundColor3 = Color3.fromRGB(6,4,12)
+fpsCanvas.BorderSizePixel = 0; fpsCanvas.Parent = fpsCard
+local fcc = Instance.new("UICorner"); fcc.CornerRadius = UDim.new(0,8); fcc.Parent = fpsCanvas
+local fpsPts = {}
+local function updateGraph(fps)
+    fpsPts[#fpsPts+1] = fps
+    if #fpsPts > 40 then table.remove(fpsPts, 1) end
+    for _, c in ipairs(fpsCanvas:GetChildren()) do c:Destroy() end
+    for i, v in ipairs(fpsPts) do
+        local b = Instance.new("Frame")
+        local h = math.clamp(v / 60 * 70, 1, 70)
+        b.Size = UDim2.new(1/40*0.8, 0, 0, h)
+        b.Position = UDim2.new((i-1)/40, 0, 1, -h)
+        b.BackgroundColor3 = v >= 50 and Color3.fromRGB(109,255,176) or (v >= 30 and T().a or Color3.fromRGB(255,93,108))
+        b.BorderSizePixel = 0; b.Parent = fpsCanvas
+    end
+end
+
+task.wait()
+local cnC = addPage("console", "Console")
+local cnCtl = Instance.new("Frame")
+cnCtl.Size = UDim2.new(1,0,0,30); cnCtl.BackgroundTransparency = 1; cnCtl.Parent = cnC
+local lvlBtn = Instance.new("TextButton")
+lvlBtn.Size = UDim2.fromOffset(80,24); lvlBtn.BackgroundColor3 = T().c2; lvlBtn.BorderSizePixel = 0
+lvlBtn.Text = "All"; lvlBtn.TextColor3 = T().t; lvlBtn.TextSize = 12; lvlBtn.Font = Enum.Font.Gotham; lvlBtn.Parent = cnCtl
+local lvc = Instance.new("UICorner"); lvc.CornerRadius = UDim.new(0,6); lvc.Parent = lvlBtn
+local lvlList = {"All","INFO","TASK","WARN"}
+local lvlIdx = 1
+local cnFrame = Instance.new("ScrollingFrame")
+cnFrame.Size = UDim2.new(1,0,0,300); cnFrame.Position = UDim2.fromOffset(0,34)
+cnFrame.BackgroundColor3 = Color3.fromRGB(6,4,12); cnFrame.BorderSizePixel = 0
+cnFrame.ScrollBarThickness = 3; cnFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y; cnFrame.Parent = cnC
+local cfc2 = Instance.new("UICorner"); cfc2.CornerRadius = UDim.new(0,10); cfc2.Parent = cnFrame
+local cnL = Instance.new("UIListLayout"); cnL.SortOrder = Enum.SortOrder.LayoutOrder; cnL.Parent = cnFrame
+local function cnLog(lvl, msg)
+    local line = Instance.new("TextLabel")
+    line.Size = UDim2.new(1,-16,0,14); line.BackgroundTransparency = 1
+    line.Text = string.format("[%s] [%s] %s", os.date("%H:%M:%S"), lvl, msg)
+    line.TextColor3 = lvl == "WARN" and T().a or (lvl == "TASK" and Color3.fromRGB(143,180,255) or Color3.fromRGB(207,199,230))
+    line.TextSize = 11; line.Font = Enum.Font.Code; line.TextXAlignment = Enum.TextXAlignment.Left
+    line:SetAttribute("level", lvl); line.Parent = cnFrame
+    while #cnFrame:GetChildren() > 60 do
+        for _, c in ipairs(cnFrame:GetChildren()) do if c:IsA("TextLabel") then c:Destroy(); break end end
+    end
+end
+lvlBtn.MouseButton1Click:Connect(function()
+    lvlIdx = lvlIdx % #lvlList + 1
+    lvlBtn.Text = lvlList[lvlIdx]
+    for _, lbl in ipairs(cnFrame:GetChildren()) do
+        if lbl:IsA("TextLabel") then
+            lbl.Visible = (lvlIdx == 1) or (lbl:GetAttribute("level") == lvlList[lvlIdx])
+        end
+    end
+end)
+local clrBtn = Instance.new("TextButton")
+clrBtn.Size = UDim2.fromOffset(60,24); clrBtn.Position = UDim2.fromOffset(88,0)
+clrBtn.BackgroundColor3 = T().c3; clrBtn.BorderSizePixel = 0; clrBtn.Text = "Clear"
+clrBtn.TextColor3 = T().t; clrBtn.TextSize = 12; clrBtn.Font = Enum.Font.Gotham; clrBtn.Parent = cnCtl
+local clrc = Instance.new("UICorner"); clrc.CornerRadius = UDim.new(0,6); clrc.Parent = clrBtn
+clrBtn.MouseButton1Click:Connect(function()
+    for _, c in ipairs(cnFrame:GetChildren()) do if c:IsA("TextLabel") then c:Destroy() end end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if Hub.running then
+            local t = pickTask()
+            if t == "farm" then
+                if not Mov.tweening and not Mov.walking then goField() end
+            elseif t == "combat" then
+                doStickBug(); doAnt()
+                local ms = findMobs()
+                if #ms > 0 then attack(ms[1]) end
+            elseif t == "bosses" then doBosses()
+            elseif t == "convert" then doConvert()
+            elseif t == "planters" then doPlanters()
+            elseif t == "toys" then doBlender()
+            elseif t == "hive" then doHive()
+            elseif t == "rbc" then doRBC()
+            elseif t == "quests" then doQuests()
+            end
+        end
+    end
+end)
+
+local frameCount, fpsTimer, curFPS = 0, os.clock(), 60
+S.Run.RenderStepped:Connect(function()
+    frameCount = frameCount + 1
+    local nw = os.clock()
+    if nw - fpsTimer >= 0.5 then
+        curFPS = math.floor(frameCount / (nw - fpsTimer))
+        frameCount = 0; fpsTimer = nw
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(1)
+        collect()
+        sLblHome.Text = fmtN(Stats.sess)
+        hphHome.Text = fmtN(Stats.hph)
+        upHome.Text = fmtT(Stats.uptime)
+        fldHome.Text = Stats.field
+        hLbl.Text = "Session honey: "..fmtN(Stats.sess)
+        fpsLbl.Text = "FPS: "..curFPS
+        updateGraph(curFPS)
+        prevLbl.Text = Wh.buildText()
+        lastLbl.Text = Wh.lastSent > 0 and ("Last sent: "..fmtT(os.time() - Wh.lastSent).." ago") or "Last sent: never"
+        if C.webhookEnabled and C.webhookUrl ~= "" and (os.time() - Wh.lastSent) >= (C.webhookInterval or 60) then
+            task.spawn(function() Wh.send() end)
+        end
+    end
+end)
+
+if AR.enabled then local okb, msgb = AR.writeBoot(); if not okb then warn("["..N.."] boot: "..tostring(msgb)) end end
+
+if C.antiAFK then
+    pcall(function()
+        if S.VU then S.VU:CaptureController() end
+    end)
+    S.Players.LocalPlayer.Idled:Connect(function()
+        pcall(function()
+            if S.VU then S.VU:CaptureController(); S.VU:ClickButton2(Vector2.new()) end
+        end)
+    end)
+end
+
+S.UIS.InputBegan:Connect(function(inp, proc)
+    if proc then return end
+    if inp.KeyCode == Enum.KeyCode.F and S.UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+        sInput:CaptureFocus()
+    end
+    if inp.KeyCode == Enum.KeyCode.Escape and sInput:IsFocused() then
+        sInput:ReleaseFocus(); sRes.Visible = false
+    end
+end)
+
+stopBtn.MouseButton1Click:Connect(function()
+    Hub.running = not Hub.running
+    if Hub.running then
+        stopBtn.Text = "Stop all"; sLbl.Text = "Farming"
+        sDot.BackgroundColor3 = Color3.fromRGB(109,255,176); toast("Started")
+    else
+        stopBtn.Text = "Start all"; sLbl.Text = "Stopped"
+        sDot.BackgroundColor3 = Color3.fromRGB(255,93,108); Mov.stop(); toast("Stopped")
+    end
+end)
+
+buildBG(C.background or "hex")
+showPage("home")
+cnLog("INFO", "CRYVEX "..V.." loaded")
+toast("CRYVEX v"..V.." loaded")
+
+G[N] = {
+    version = V, config = C, unload = unloadAll,
+    save = function() saveCfg(C) end,
+    moveTo = Mov.moveTo, stop = Mov.stop,
+    autoReload = AR, webhook = Wh, stats = Stats,
+}
