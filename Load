@@ -1,362 +1,1425 @@
-local L0IjII1L=(getfenv and getfenv(1)) or _ENV or _G
-local ILII10lLi1i,i11LOO=string.byte,string.char
-local function ilIILOoOOi0(iLo0iO,I0O0Oi10ji)
-local iLiIlii=""
-local Lo0O1IioIOOOoL=#I0O0Oi10ji
-for IjOOI1I1ill=1,#iLo0iO do iLiIlii=iLiIlii..i11LOO((ILII10lLi1i(iLo0iO,IjOOI1I1ill)-ILII10lLi1i(I0O0Oi10ji,(IjOOI1I1ill-1)%Lo0O1IioIOOOoL+1))%256) end
-return iLiIlii
+local G = (getgenv and getgenv()) or _G
+local V = "1.0.0"
+local N = "CRYVEX"
+if G[N] and G[N].unload then pcall(G[N].unload) end
+
+local ok, err = pcall(function()
+
+local S = {
+    Players = game:GetService("Players"),
+    RS = game:GetService("ReplicatedStorage"),
+    Run = game:GetService("RunService"),
+    TS = game:GetService("TweenService"),
+    UIS = game:GetService("UserInputService"),
+    Http = game:GetService("HttpService"),
+    WS = game:GetService("Workspace"),
+    VU = game:GetService("VirtualUser"),
+}
+
+local W = writefile
+local R = readfile
+local IF = isfile
+local MF = makefolder
+local Req = request or http_request or (syn and syn.request) or (http and http.request)
+local QT = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+pcall(function() local SI = setthreadidentity or setidentity; if SI then SI(8) end end)
+
+local function safe(fn, ...)
+    local a = table.pack(...)
+    return xpcall(function() return fn(table.unpack(a, 1, a.n)) end, function(e) warn("["..N.."] "..tostring(e)) end)
 end
-local iIIllojl=L0IjII1L[ilIILOoOOi0("\202\193\015\188\191\023","W\\\163")]
-local IIOlLl00IljI=L0IjII1L[ilIILOoOOi0("\136\210\211\181\216\016","\021^aLj\169")][ilIILOoOOi0("\167\157>","4(\220")]
-local jjli0L=L0IjII1L[ilIILOoOOi0("\150\244\169P\208","\"\147G\228k\227")][ilIILOoOOi0("U\028q\1273F","\242\173\003\028\210\210@")]
-local LLOLLiILiL=L0IjII1L[ilIILOoOOi0("V\011\002\027","\233\170\142\179\247")][ilIILOoOOi0(">\143\234\136\128","\216#{\025\014;")]
-local l0II11oIlL0ji=L0IjII1L[ilIILOoOOi0("\255\243\192\004\248\230\183\001","\139\132R\143")]
-local iLLjLjOOOL=L0IjII1L[ilIILOoOOi0("\229D\241\246p","\128\210\127\135\254&")]
-local IjjLOO=L0IjII1L[ilIILOoOOi0("\027\1647l","\167+\199\007n@")]
-local IjIOOL01Ii=L0IjII1L[ilIILOoOOi0("=\212\029\163L\156?J\208\011\162L","\214o\1696\231(\222")]
-local LLljIj=L0IjII1L[ilIILOoOOi0("|\166\nq\170\007","\nE\147")]
-local jOOjj00oooIi=L0IjII1L[ilIILOoOOi0("\142\185_\148"," T\231")]
-local I0O1lll1jOjLoj,iiOlL0i1,lLIjIIl,iOjOl11j1OOo=ilIILOoOOi0("\175\029.w^",";\188\204\011\249\nx"),ilIILOoOOi0("\137\174\012\134\173\007\146\167","#9\158"),ilIILOoOOi0("\239\1352\139;\190","\144(\201\023\214L\206"),ilIILOoOOi0("\243{\185\195\142\000","\148\028Vb\"")
-local IIILIjiO1jLl=l0II11oIlL0ji("5897")*4+ILII10lLi1i(")")+(i11LOO(86,69)=="VE" and 4312 or 18)+iIIllojl("#",0,0,0,0)*23
-local IiOIjo1l=L0IjII1L[ilIILOoOOi0("\175\009K\167\r",";\168\233")][ilIILOoOOi0("\024\237\229c","\168\140\130\248")] or function(...) return {n=iIIllojl("#",...),...} end
-local ljI1olo0O0LL=L0IjII1L[ilIILOoOOi0("\174\166>\207P",":E\220c\235\185")][ilIILOoOOi0("\135\163K\132e\199","\0185\219#\002\\")] or L0IjII1L[ilIILOoOOi0("6\203i}\015,","\193]\249\028\172")]
-local jOlIIIjL="G6uKCMm8cYZdeUIPikFL+oXgslwV7y50EHbjvD32QqJfhNt/Bp9rnW4RaTAz1xSO"
-local function lLjoLlO1Loj1(iO0010l0l11OI)
-local llIiIjLj1I={}
-for j0iLOiIoio=1,64 do llIiIjLj1I[ILII10lLi1i(jOlIIIjL,j0iLOiIoio)]=j0iLOiIoio-1 end
-local l1lllOo1iijOLi,LLljj1ijloIO,IIljj1I1ioiL1,IOLil1iLL={},0,0,0
-for j0iLOiIoio=1,#iO0010l0l11OI do
-local LlLoOLlO=llIiIjLj1I[ILII10lLi1i(iO0010l0l11OI,j0iLOiIoio)]
-if LlLoOLlO then
-LLljj1ijloIO=LLljj1ijloIO*64+LlLoOLlO
-IIljj1I1ioiL1=IIljj1I1ioiL1+6
-if IIljj1I1ioiL1>=8 then IIljj1I1ioiL1=IIljj1I1ioiL1-8 IOLil1iLL=IOLil1iLL+1 l1lllOo1iijOLi[IOLil1iLL]=i11LOO(LLOLLiILiL(LLljj1ijloIO/(2^IIljj1I1ioiL1))%256) LLljj1ijloIO=LLljj1ijloIO%(2^IIljj1I1ioiL1) end
+
+local function clampN(v, fb, mn, mx)
+    local n = (type(v) == "number" or type(v) == "string") and tonumber(v)
+    if not n or n ~= n or math.abs(n) == math.huge then return fb end
+    return math.clamp(n, mn or -math.huge, mx or math.huge)
 end
+
+local D = {
+    theme=1, logo=1, sliderStyle=2, background="hex", animatedBackground=true,
+    movement="Tween", tweenSpeed=6, walkspeedon=true, walkspeed=50, walkdynamic=false, walkmult=1.5,
+    selectField=0, autoFarm=true, autoSprinkler=true, sprinklerPos=0, autoDig=true,
+    rotateFields=false, secondField=0, thirdField=0, fieldInterval=10,
+    farmSmiley=true, farmDuped=true, fastRare=false, raresList=0,
+    sproutpriority={}, raretween={},
+    autoConvert=true, standPreciseCrosshair=true, standPreciseAt=90, farmCrosshairs=false,
+    farmSprouts=false, blockedSprouts=0, autoPlantSprouts=false,
+    plantDuringDay=false, plantDuringNight=false,
+    farmPuffshrooms=true, highLevelPriority=false, maintainBlessing=true,
+    minPuffLevel=1, maxPuffLevel=15,
+    collectCoconuts=false, farmComboCoconuts=true, coconutWithoutAutofarm=false,
+    maxCombo=20, extendCoconutBuff=true, extendBelow=15, ownComboOnly=false,
+    collectShowers=true, tweenToShower=true, farmMeteorShowers=false,
+    autoStickBug=true, stickBugMaxLevel=14, stickBugGumdrops=false,
+    autoAntChallenge=false, antPassPriority=2,
+    farmLadybugs=true, farmRhinoBeetles=true, farmSpiders=false, farmWerewolf=false,
+    tunnelBear=true, kingBeetle=true, commandoChick=false, minHoneyStock=30,
+    autoAcceptQuests=true, craftQuestItems=false, questPriority=0,
+    questPolarBear=true, questBlackBear=true, questBrownBear=false,
+    questBuckoBee=true, questRileyBee=true, questHoneyBee=false,
+    autoPlant=true, planterCycle=2, harvestAt=100, placeNearHive=false,
+    nectarSatisfying=true, nectarMotivating=true, nectarInvigorating=false,
+    nectarRefreshing=false, nectarComforting=true,
+    autoBlender=true, spendIngredients=false, craftMissing=true, useTickets=true,
+    recipe=0, recipeCount=4,
+    autoBeequipShop=true, allowedBeequips=0, lastShopSlot=5, showRealPot=true,
+    autoMoonAmulet=false, autoStarAmulet=false,
+    autoClaimHive=true, hiveSlot=0, autoHatchEggs=false, eggType=2, eggsPerRun=10,
+    autoRBC=false, rbcMode=0, rbcMaxRuntime=20,
+    statusWidget=true, fpsMonitor=true, autoRejoin=false,
+    relaunch=true, relaunchDelay=5, menuScale=125,
+    verboseLogging=false, drawPathOverlay=false, antiAFK=true,
+    autoReload=true,
+    taskPriorities={}, fieldPriorities={}, tokenPriorities={},
+    webhookUrl="", webhookEnabled=false, webhookInterval=60, webhookFormat=0, webhookName="CRYVEX",
+}
+
+local function merge(d, s)
+    local r = table.clone(d)
+    if type(s) ~= "table" then return r end
+    for k, dv in pairs(d) do
+        local sv = s[k]
+        if type(sv) == "table" and type(dv) == "table" then r[k] = merge(dv, sv)
+        elseif type(dv) == "number" then r[k] = clampN(sv, dv, 0)
+        elseif type(sv) == type(dv) then r[k] = sv end
+    end
+    for k, sv in pairs(s) do if d[k] == nil then r[k] = sv end end
+    return r
 end
-return jjli0L(l1lllOo1iijOLi)
+
+local CP = "cryvex_config.json"
+local function loadCfg()
+    if not IF or not R then return table.clone(D) end
+    if not IF(CP) then return table.clone(D) end
+    local okr, c = pcall(R, CP)
+    if not okr or not c or c == "" then return table.clone(D) end
+    local okd, dec = pcall(function() return S.Http:JSONDecode(c) end)
+    if not okd or type(dec) ~= "table" then return table.clone(D) end
+    return merge(D, dec)
 end
-local il0llIO1lo1ij="4fECok6fOvFE7SSsekA4jfaqGBgIT0exDV4gZpqQckT47Z0vD6hHH4llryFM7/R8LKL3vDNc2o6dYRpgkBYgR/XwpW/4+eGDMvYsphw5xN+HBzyN+PE1KUg9ppzRxY2Nfo3cXp5L/nl90O4FSnGyalgnhd/PbnCWffMypq8iDT068m2AY8BjxT3gcsG0sAK5R0yR/urloxJ69O7yyBxTGyk6+DKMEKzEgWsXKdgT4JDxMr+RBxaxP7CpDALePojfHlwkodsK9xr5Vku8dGxjVvd6XayovCYaA6NwTCApRTvozizuY+yBIMFc1gtgHlTCfFsqdQDpynj2Ija6bZXc4p0Oom0JDG+dYTMLzcLjoZ1AL/Yvz88FTS3CG4qafpFyV6gG7l2ocfJMVINfEPs0pgxI5PHR6JSVWmFAp4srZCDcZN2HExw4GVNfyFFTbJMZdTNd9/+iyKnhDokABawHB3qRNbXOqQPtNSbpDU+U3k3v/P0c5ExMbZGJdz1wxFIE9JHZ6V9z9GxbSGaK28BhAH3mrxoOevYmX2NER8OLHtlFo4jYcCo4qme89GjMVDb2s37O3aqf/Gp5zQap2lsCAF//ULmg1Wl9bmmm2ocJ/EoIfB8ddSV3inhXdrt8ynQZQDmqOmGh5ykpr3dC2mN5gec2wRW6QXq3rNSadnEnd9EEZWAFezFP4EMlhmtYdEm1+mYSpNk0D8gSjKYiwGPXYcsxabqxR8ZFEE6G+bKFMv0oEyivukHLgZ9BglHd88Qvp6wEkI+x4bZyb0/c72UOQypYUXWKcDzYXnQ1k3/GiP7bUwrm9CLbKzr9xX1/Gk90ixT49xNcQrHwV+3f33oaPTdIbyN9APw+Ptjsq/jgcPUBbjHTUvbq88nxX0KRBq/VjcpIBBC6QIiYX0a7LoI0P2dZWOBjG2RUh/gygVJdywk7oaVo2Inp24jE848c9jvJbu6soO4fRjUmcJcm93c4ZmTj3reRVf6Gy/JImLH2yqsjqnuNgfnpBgONVCv9LmYl6TJ8qB8D1lYmPGzLaV+Vp/OZGpG3sht6Y3LxbljQF/eXHdjQ31r7UFY0hs6Ikja73uXrWpil86V1USNmVW1No1TCSBokWgvZ2VVeUyP9sedt+h2ZWkI9yzIPTMexSJ6LVrH/YI0+DADcvqMv1JUcsS1LMSnbhjw2zA6eHNBe6/vD7Y51iYCiSmGQF0bPUCijty80/dR8GaBWh+dtuQFaizyaKPnV12Sd3IXWaa6uK3qLd+cPI1rRCYIJp3WqKHghopGpFu5hLxeWqVVohXRycW49V9rdW4s93Qiev4WDLtQ3J0zOkM+KNwewG4Coes2BwHlVfH/CD1SeUHfgoMGJ02o9V7B4xIMvZWkaxB9qg8p1bSG2zvsrOzOvB5MPmZ/6Qp7hDZWFJVQDpsHjaJ8p2HrtnfSmbfDlMDHj9yQWhrm6xF33E/l4XVT477gKVtqgOyPYf1rOnEv="
-local Ij0liI1Iil=lLjoLlO1Loj1(il0llIO1lo1ij)
-il0llIO1lo1ij=nil
-if #Ij0liI1Iil~=1112 then iLLjLjOOOL("VM integrity check failed",0) end
-local function l1IIioi()
-local L1iI1IlijIIi=(698255397)+IIILIjiO1jLl
-local lLO0jjlj01oili=136
-local jOji11jolIL=0
-return function()
-jOji11jolIL=jOji11jolIL+1
-L1iI1IlijIIi=(L1iI1IlijIIi*37603+599385975)%4294967296
-local l00L0olO0iIiI=ILII10lLi1i(Ij0liI1Iil,jOji11jolIL)
-local l0j1LjOO=(LLOLLiILiL(L1iI1IlijIIi/65536)+lLO0jjlj01oili+(jOji11jolIL-1)*48)%256
-local jj0OjOlLjjol0O=(l00L0olO0iIiI-l0j1LjOO)%256
-lLO0jjlj01oili=(lLO0jjlj01oili*61+l00L0olO0iIiI+1)%251
-return jj0OjOlLjjol0O
+local function saveCfg(c)
+    if not W then return false end
+    local oke, e = pcall(function() return S.Http:JSONEncode(c) end)
+    if not oke then return false end
+    return pcall(W, CP, e)
 end
+local C = loadCfg()
+
+local AR = { enabled = C.autoReload == true }
+AR.boot = "local G=getgenv and getgenv()or _G local S='cryvex_main.lua' if not(isfile and isfile(S)and readfile)then return end local ok,src=pcall(readfile,S) if not ok or type(src)~='string'or src==''then return end local fn=loadstring(src) if fn then pcall(fn)end"
+function AR.writeBoot()
+    if not (W and IF) then return false, "no writefile" end
+    if MF then pcall(MF, "autoexec") end
+    local ok = pcall(W, "autoexec/cryvex_boot.lua", AR.boot)
+    return ok, ok and "ok" or "failed"
 end
-local joo0lLloL1=l1IIioi()
-local IjILLI,IliliI0lij0ill=1,0
-for L1jLiO1l0L=1,#Ij0liI1Iil do
-local jj0OjOlLjjol0O=joo0lLloL1()
-IjILLI=(IjILLI*257+jj0OjOlLjjol0O+1)%4294967291
-IliliI0lij0ill=(IliliI0lij0ill*65599+jj0OjOlLjjol0O+1)%4294967279
+function AR.queueHop()
+    if not AR.enabled or not QT then return false end
+    local stub = "local G=getgenv and getgenv()or _G if not(readfile and isfile)then return end if isfile('cryvex_main.lua')then local ok,src=pcall(readfile,'cryvex_main.lua')if ok and type(src)=='string'then local fn=loadstring(src)if fn then pcall(fn)end end end"
+    return pcall(QT, stub)
 end
-if IjILLI~=4171031840 or IliliI0lij0ill~=3900708651 then iLLjLjOOOL("VM integrity check failed",0) end
-joo0lLloL1=l1IIioi()
-local jOji11jolIL=1
-local function LlloiOijl00iO(L1jLiO1l0L)
-if L1jLiO1l0L<0 or jOji11jolIL+L1jLiO1l0L-1>#Ij0liI1Iil then iLLjLjOOOL("VM payload is truncated",0) end
+function AR.setEnabled(on)
+    AR.enabled = on
+    C.autoReload = on
+    if on then local ok, msg = AR.writeBoot(); if not ok then warn("["..N.."] boot: "..tostring(msg)) end end
+    saveCfg(C)
 end
-local function ioL01o0i1iOii()
-LlloiOijl00iO(1)
-local L1jLiO1l0L=joo0lLloL1()
-jOji11jolIL=jOji11jolIL+1
-return L1jLiO1l0L
+
+local TH = {
+    {n="Honey",  a=Color3.fromRGB(255,194,61),  a2=Color3.fromRGB(255,138,31), v=Color3.fromRGB(155,92,255), b=Color3.fromRGB(10,7,16),  p=Color3.fromRGB(22,16,34), l=Color3.fromRGB(255,190,70), t=Color3.fromRGB(247,239,224), m=Color3.fromRGB(154,143,174), c1=Color3.fromRGB(26,19,48), c2=Color3.fromRGB(36,27,58), c3=Color3.fromRGB(42,33,64)},
+    {n="Frost",  a=Color3.fromRGB(77,227,255),  a2=Color3.fromRGB(43,123,255), v=Color3.fromRGB(124,140,255),b=Color3.fromRGB(6,11,20),  p=Color3.fromRGB(10,18,34), l=Color3.fromRGB(77,227,255), t=Color3.fromRGB(240,246,255), m=Color3.fromRGB(130,148,178), c1=Color3.fromRGB(15,26,46), c2=Color3.fromRGB(22,37,63), c3=Color3.fromRGB(29,48,80)},
+    {n="Orchid", a=Color3.fromRGB(255,93,177),  a2=Color3.fromRGB(192,38,211), v=Color3.fromRGB(139,92,246), b=Color3.fromRGB(14,6,20),  p=Color3.fromRGB(26,12,38), l=Color3.fromRGB(255,93,177), t=Color3.fromRGB(250,240,255), m=Color3.fromRGB(178,150,200), c1=Color3.fromRGB(31,16,48), c2=Color3.fromRGB(43,23,65), c3=Color3.fromRGB(52,32,79)},
+    {n="Matrix", a=Color3.fromRGB(109,255,176), a2=Color3.fromRGB(16,185,129), v=Color3.fromRGB(34,211,238), b=Color3.fromRGB(4,10,7),   p=Color3.fromRGB(8,20,14),  l=Color3.fromRGB(109,255,176),t=Color3.fromRGB(230,255,240), m=Color3.fromRGB(120,168,142), c1=Color3.fromRGB(11,26,18), c2=Color3.fromRGB(17,38,26), c3=Color3.fromRGB(23,51,31)},
+    {n="Ember",  a=Color3.fromRGB(255,106,77),  a2=Color3.fromRGB(225,29,72),  v=Color3.fromRGB(245,158,11), b=Color3.fromRGB(16,6,6),   p=Color3.fromRGB(30,12,12), l=Color3.fromRGB(255,106,77), t=Color3.fromRGB(255,240,235), m=Color3.fromRGB(190,150,150), c1=Color3.fromRGB(35,15,16), c2=Color3.fromRGB(46,21,22), c3=Color3.fromRGB(58,27,28)},
+    {n="Void",   a=Color3.fromRGB(229,229,229), a2=Color3.fromRGB(156,163,175),v=Color3.fromRGB(107,114,128),b=Color3.fromRGB(7,7,7),    p=Color3.fromRGB(16,16,16), l=Color3.fromRGB(255,255,255),t=Color3.fromRGB(245,245,245), m=Color3.fromRGB(150,150,150), c1=Color3.fromRGB(20,20,20), c2=Color3.fromRGB(28,28,28), c3=Color3.fromRGB(38,38,38)},
+    {n="Sunset", a=Color3.fromRGB(255,179,71),  a2=Color3.fromRGB(255,94,98),  v=Color3.fromRGB(196,113,237),b=Color3.fromRGB(18,8,21),  p=Color3.fromRGB(30,14,32), l=Color3.fromRGB(255,179,71), t=Color3.fromRGB(255,245,235), m=Color3.fromRGB(190,160,180), c1=Color3.fromRGB(36,16,40), c2=Color3.fromRGB(47,22,52), c3=Color3.fromRGB(59,29,64)},
+    {n="Ocean",  a=Color3.fromRGB(94,234,212),  a2=Color3.fromRGB(14,165,233), v=Color3.fromRGB(129,140,248),b=Color3.fromRGB(4,16,26),  p=Color3.fromRGB(8,24,36),  l=Color3.fromRGB(94,234,212), t=Color3.fromRGB(230,250,255), m=Color3.fromRGB(120,158,178), c1=Color3.fromRGB(10,31,48), c2=Color3.fromRGB(16,42,64), c3=Color3.fromRGB(22,54,80)},
+}
+local TI = math.clamp(tonumber(C.theme) or 1, 1, #TH)
+local function T() return TH[TI] end
+
+local Hub = { conns = {}, running = true, startTime = os.time() }
+local function unloadAll()
+    for _, c in ipairs(Hub.conns) do pcall(function() c:Disconnect() end) end
+    Hub.conns = {}
 end
-local function j1oiIIOjl0il()
-LlloiOijl00iO(2)
-local L1jLiO1l0L=joo0lLloL1()
-local jj0OjOlLjjol0O=joo0lLloL1()
-jOji11jolIL=jOji11jolIL+2
-return L1jLiO1l0L+jj0OjOlLjjol0O*256
+
+local LP = S.Players.LocalPlayer
+local function chr() return LP and LP.Character end
+local function hrp() local c = chr(); return c and c:FindFirstChild("HumanoidRootPart") end
+local function hum() local c = chr(); return c and c:FindFirstChildOfClass("Humanoid") end
+local function ppos() local r = hrp(); return r and r.Position or Vector3.new(0,0,0) end
+
+local Mov = { walking = false, tweening = false }
+function Mov.stop()
+    Mov.walking = false; Mov.tweening = false
+    local h = hum(); if h then pcall(function() h:MoveTo(ppos()) end) end
 end
-local function io0Oi01iiOoo()
-LlloiOijl00iO(4)
-local L1jLiO1l0L=joo0lLloL1()
-local jj0OjOlLjjol0O=joo0lLloL1()
-local l00L0olO0iIiI=joo0lLloL1()
-local L0IlIj1iojI=joo0lLloL1()
-jOji11jolIL=jOji11jolIL+4
-return L1jLiO1l0L+jj0OjOlLjjol0O*256+l00L0olO0iIiI*65536+L0IlIj1iojI*16777216
+function Mov.tweenTo(pos, dur)
+    local r = hrp()
+    if not r then return false end
+    Mov.stop()
+    Mov.tweening = true
+    local d = (pos - r.Position).Magnitude
+    local sp = math.max(1, C.tweenSpeed)
+    dur = dur or (d / sp)
+    local dir = pos - r.Position
+    if dir.Magnitude < 0.01 then dir = Vector3.new(0,0,1) end
+    local goal = CFrame.new(pos, pos + dir.Unit)
+    local tw = S.TS:Create(r, TweenInfo.new(dur, Enum.EasingStyle.Linear), { CFrame = goal })
+    local done = false
+    tw.Completed:Connect(function() done = true end)
+    tw:Play()
+    local st = tick()
+    while not done and Mov.tweening and tick() - st < dur + 2 do task.wait(0.05) end
+    Mov.tweening = false
+    return true
 end
-local function lo1OlIoOo0()
-local L1jLiO1l0L=io0Oi01iiOoo()
-LlloiOijl00iO(L1jLiO1l0L)
-local jj0OjOlLjjol0O={}
-for l00L0olO0iIiI=1,L1jLiO1l0L do jj0OjOlLjjol0O[l00L0olO0iIiI]=i11LOO(joo0lLloL1()) end
-jOji11jolIL=jOji11jolIL+L1jLiO1l0L
-return jjli0L(jj0OjOlLjjol0O)
+function Mov.walkTo(pos, timeout)
+    local r = hrp(); local h = hum()
+    if not r or not h then return false end
+    Mov.stop()
+    Mov.walking = true
+    local sp = C.walkspeedon and C.walkspeed or 16
+    if h.WalkSpeed ~= sp then h.WalkSpeed = sp end
+    h:MoveTo(pos)
+    local st = tick(); local mt = timeout or 30; local stuck = 0; local lp = r.Position
+    while Mov.walking and tick() - st < mt do
+        task.wait(0.15)
+        local cur = r.Position
+        if (cur - pos).Magnitude < 4 then Mov.walking = false; return true end
+        if (cur - lp).Magnitude < 0.5 then stuck = stuck + 1; if stuck > 8 then h:MoveTo(pos); stuck = 0 end else stuck = 0 end
+        lp = cur
+    end
+    Mov.walking = false
+    return false
 end
-local function L10LoIi()
-local L1jLiO1l0L=ioL01o0i1iOii()
-local jj0OjOlLjjol0O=lo1OlIoOo0()
-if L1jLiO1l0L==0 then return l0II11oIlL0ji(jj0OjOlLjjol0O)
-elseif L1jLiO1l0L==1 then return jj0OjOlLjjol0O
-elseif L1jLiO1l0L==2 then return 1/0
-elseif L1jLiO1l0L==3 then return -1/0
-else return 0/0 end
+function Mov.moveTo(pos)
+    if C.movement == "Walk" then return Mov.walkTo(pos) else return Mov.tweenTo(pos) end
 end
-local function i000Lj001iI()
-local iL10lojl={}
-return function(llL1LIo,L01ooloj1o)
-if L01ooloj1o~=nil then
-iL10lojl[llL1LIo]=(L01ooloj1o+(llL1LIo[8]%65536)*57755+(IIILIjiO1jLl%65536))%65536
+
+local Stats = { honey=0, prev=0, hph=0, sess=0, uptime=0, start=os.time(), nectar={}, planterPct=0, balloonP=0, balloonB=0, buffs={}, bossK=0, vicK=0, bugK=0, questD=0, field="N/A" }
+local function readNum(par, names)
+    for _, n in ipairs(names) do
+        local c = par and par:FindFirstChild(n)
+        if c and (c:IsA("NumberValue") or c:IsA("IntValue") or c:IsA("StringValue")) then
+            local v = tonumber(c.Value); if v then return v end
+        end
+    end
+    return nil
+end
+local function collect()
+    pcall(function()
+        local pd = S.RS:FindFirstChild("PlayerData")
+        local lpd = pd and pd:FindFirstChild(LP.Name)
+        if not lpd then Stats.field = "N/A"; return end
+        local h = readNum(lpd, {"Honey"}) or 0
+        Stats.prev = Stats.honey; Stats.honey = h
+        Stats.sess = Stats.sess + math.max(0, h - Stats.prev)
+        C.sessionHoney = Stats.sess
+        local f = lpd:FindFirstChild("Field")
+        Stats.field = f and tostring(f.Value) or "N/A"
+        Stats.uptime = os.time() - Stats.start
+        local nf = lpd:FindFirstChild("Nectars") or lpd
+        for _, nm in ipairs({"Comforting","Motivating","Satisfying","Refreshing","Invigorating"}) do
+            local v = readNum(nf, {nm}); if v then Stats.nectar[nm] = v end
+        end
+        local pf = S.WS:FindFirstChild("Planters")
+        if pf then
+            local tot, rdy = 0, 0
+            for _, m in ipairs(pf:GetChildren()) do if m:IsA("Model") then tot = tot + 1; if m:FindFirstChild("Ready") then rdy = rdy + 1 end end end
+            Stats.planterPct = tot > 0 and math.floor(rdy / tot * 100) or 0
+        end
+        local bp = lpd:FindFirstChild("Balloon")
+        if bp then Stats.balloonP = readNum(bp, {"Pollen"}) or 0; Stats.balloonB = readNum(bp, {"Blessing"}) or 0 end
+        local bf = lpd:FindFirstChild("Buffs")
+        if bf then for _, cc in ipairs(bf:GetChildren()) do Stats.buffs[cc.Name] = tonumber(cc.Value) or 0 end end
+        local sf = lpd:FindFirstChild("Stats")
+        if sf then
+            Stats.bossK = readNum(sf, {"BossKills","Bosses"}) or Stats.bossK
+            Stats.vicK = readNum(sf, {"ViciousBeeKills","VicKills"}) or Stats.vicK
+            Stats.bugK = readNum(sf, {"BugKills","Bugs"}) or Stats.bugK
+            Stats.questD = readNum(sf, {"QuestsCompleted","Quests"}) or Stats.questD
+        end
+        local hrs = math.max(1/3600, Stats.uptime / 3600)
+        Stats.hph = Stats.sess / hrs
+    end)
+end
+
+local Wh = { lastSent = 0, lastResult = "", sending = false }
+local function fmtT(s) s = math.floor(s or 0); return string.format("%02d:%02d:%02d", math.floor(s/3600), math.floor((s%3600)/60), s%60) end
+local function fmtN(n)
+    n = tonumber(n) or 0
+    if n >= 1e12 then return string.format("%.2fT", n/1e12) end
+    if n >= 1e9 then return string.format("%.2fB", n/1e9) end
+    if n >= 1e6 then return string.format("%.2fM", n/1e6) end
+    if n >= 1e3 then return string.format("%.1fK", n/1e3) end
+    return tostring(math.floor(n))
+end
+function Wh.buildText()
+    local L = {}
+    L[#L+1]="Honey Per Hour:"; L[#L+1]=fmtN(Stats.hph); L[#L+1]=""
+    L[#L+1]="Session Honey:"; L[#L+1]=fmtN(Stats.sess); L[#L+1]=""
+    L[#L+1]="Uptime:"; L[#L+1]=fmtT(Stats.uptime); L[#L+1]=""
+    L[#L+1]="Nectars:"
+    for _, nm in ipairs({"Motivating","Comforting","Satisfying","Refreshing","Invigorating"}) do
+        L[#L+1] = string.format("%s %s", nm, fmtT(Stats.nectar[nm] or 0))
+    end
+    L[#L+1]=""; L[#L+1]="Planters:"; L[#L+1]=string.format("%d%%", Stats.planterPct); L[#L+1]=""
+    L[#L+1]="Balloon:"; L[#L+1]="Pollen: "..fmtN(Stats.balloonP); L[#L+1]="Blessing: x"..tostring(Stats.balloonB)
+    return table.concat(L, "\n")
+end
+function Wh.buildDiscord()
+    local fs = {}
+    local function F(n, v) fs[#fs+1] = { name=n, value=tostring(v), inline=true } end
+    F("Honey/hr", fmtN(Stats.hph)); F("Session Honey", fmtN(Stats.sess)); F("Uptime", fmtT(Stats.uptime))
+    F("Field", Stats.field); F("Boss Kills", Stats.bossK); F("Vic Kills", Stats.vicK)
+    F("Bug Kills", Stats.bugK); F("Quests", Stats.questD); F("Planters", Stats.planterPct.."%")
+    F("Balloon Pollen", fmtN(Stats.balloonP)); F("Blessing", "x"..Stats.balloonB)
+    return { username=C.webhookName or "CRYVEX", embeds={{ title="CRYVEX Stats", color=16755200, fields=fs, footer={text="CRYVEX v"..V}, timestamp=os.date("!%Y-%m-%dT%H:%M:%SZ") }} }
+end
+function Wh.buildJSON()
+    return { honeyPerHour=Stats.hph, sessionHoney=Stats.sess, uptime=Stats.uptime, field=Stats.field, nectars=Stats.nectar, planterPercent=Stats.planterPct, balloonPollen=Stats.balloonP, balloonBlessing=Stats.balloonB, buffs=Stats.buffs, bossKills=Stats.bossK, vicKills=Stats.vicK, bugKills=Stats.bugK, questsDone=Stats.questD, timestamp=os.time() }
+end
+function Wh.send()
+    if not C.webhookEnabled or not C.webhookUrl or C.webhookUrl == "" then return false end
+    if Wh.sending or not Req then Wh.lastResult = "no HTTP"; return false end
+    Wh.sending = true
+    local fmt = C.webhookFormat or 0
+    local body = fmt == 0 and Wh.buildDiscord() or (fmt == 1 and { content = Wh.buildText() } or Wh.buildJSON())
+    local oke, e = pcall(function() return S.Http:JSONEncode(body) end)
+    if not oke then Wh.sending = false; return false end
+    local ok = pcall(function() Req({ Url=C.webhookUrl, Method="POST", Headers={["Content-Type"]="application/json"}, Body=e }) end)
+    Wh.lastResult = ok and "sent" or "failed"
+    Wh.lastSent = os.time()
+    Wh.sending = false
+    return ok
+end
+
+local FIELDS = {
+    {n="Pepper Patch", p=Vector3.new(108,4,278)},
+    {n="Clover Field", p=Vector3.new(48,4,172)},
+    {n="Sunflower Field", p=Vector3.new(-175,4,130)},
+    {n="Dandelion Field", p=Vector3.new(125,4,145)},
+    {n="Mountain Top Field", p=Vector3.new(22,131,512)},
+    {n="Stump Field", p=Vector3.new(22,36,44)},
+}
+local function goField()
+    local f = FIELDS[(C.selectField or 0) + 1]
+    if not f then return false end
+    return Mov.moveTo(f.p)
+end
+
+local function findMobs()
+    local found = {}
+    local okm, mods = pcall(function()
+        local mf = S.WS:FindFirstChild("Mobs")
+        return mf and mf:GetChildren() or {}
+    end)
+    if not okm then return found end
+    for _, m in ipairs(mods) do
+        if m:IsA("Model") then
+            local l = m.Name:lower()
+            local ok = (C.farmLadybugs and l:find("ladybug")) or (C.farmRhinoBeetles and l:find("rhino")) or (C.farmSpiders and l:find("spider")) or (C.farmWerewolf and l:find("werewolf"))
+            if ok then
+                local r = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Torso")
+                local h = m:FindFirstChildOfClass("Humanoid")
+                if r and h and h.Health > 0 then found[#found+1] = {r=r, h=h.Health} end
+            end
+        end
+    end
+    table.sort(found, function(a, b) return (a.r.Position - ppos()).Magnitude < (b.r.Position - ppos()).Magnitude end)
+    return found
+end
+local function attack(m)
+    if not m or not m.r then return false end
+    if (m.r.Position - ppos()).Magnitude > 12 then Mov.moveTo(m.r.Position) end
+    local t = chr() and chr():FindFirstChildOfClass("Tool")
+    if t then pcall(function() t:Activate() end) end
+    return true
+end
+local function findBoss(nm)
+    local okb, found = pcall(function()
+        local r = {}
+        for _, d in ipairs(S.WS:GetDescendants()) do
+            if d:IsA("Model") and d.Name:lower():find(nm:lower()) then r[#r+1] = d end
+        end
+        return r
+    end)
+    if okb and found and #found > 0 then return found[1] end
+    return nil
+end
+local function doBosses()
+    if C.tunnelBear then local b = findBoss("Tunnel Bear"); if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end end
+    if C.kingBeetle then local b = findBoss("King Beetle"); if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end end
+    if C.commandoChick then local b = findBoss("Commando"); if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end end
+    return false
+end
+local function doStickBug()
+    if not C.autoStickBug then return false end
+    local b = findBoss("Stick Bug")
+    if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end
+    return false
+end
+local function doAnt()
+    if not C.autoAntChallenge then return false end
+    local b = findBoss("Ant")
+    if b then local r = b:FindFirstChild("HumanoidRootPart"); if r then attack({r=r}); return true end end
+    return false
+end
+
+local function fireRemote(path, ...)
+    local o, r = pcall(function()
+        local cur = S.RS
+        for _, seg in ipairs(path) do
+            cur = cur and cur:FindFirstChild(seg)
+        end
+        return cur
+    end)
+    if o and r then pcall(function() r:FireServer(...) end); return true end
+    return false
+end
+
+local function doConvert()
+    if not C.autoConvert then return false end
+    return fireRemote({"Convert"})
+end
+local function doQuests()
+    if not C.autoAcceptQuests then return false end
+    return fireRemote({"Quests"}, "AcceptAll")
+end
+local function doBlender()
+    if not C.autoBlender then return false end
+    return fireRemote({"Blender"}, "Craft", C.recipe or 0)
+end
+local function doHive()
+    if not C.autoClaimHive then return false end
+    return fireRemote({"Hive"}, "Claim")
+end
+local function doRBC()
+    if not C.autoRBC then return false end
+    return fireRemote({"RoboBearChallenge"}, "Start", C.rbcMode or 0)
+end
+local function doPlanters()
+    if not C.autoPlant then return false end
+    local pf = S.WS:FindFirstChild("Planters")
+    if not pf then return false end
+    for _, m in ipairs(pf:GetChildren()) do
+        if m:IsA("Model") and m:FindFirstChild("Ready") then
+            local r = m:FindFirstChild("HumanoidRootPart")
+            if r then
+                if (r.Position - ppos()).Magnitude > 8 then Mov.moveTo(r.Position) end
+                local t = chr() and chr():FindFirstChildOfClass("Tool")
+                if t then pcall(function() t:Activate() end) end
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function pickTask()
+    if not Hub.running then return "idle" end
+    if C.autoFarm then return "farm" end
+    if C.autoStickBug or C.autoAntChallenge then return "combat" end
+    if C.tunnelBear or C.kingBeetle or C.commandoChick then return "bosses" end
+    if C.autoConvert then return "convert" end
+    if C.autoPlant then return "planters" end
+    if C.autoBlender then return "toys" end
+    if C.autoClaimHive then return "hive" end
+    if C.autoRBC then return "rbc" end
+    if C.autoAcceptQuests then return "quests" end
+    return "idle"
+end
+
+local PG = LP and LP:WaitForChild("PlayerGui")
+if not PG then return end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = N.."_UI"
+sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.DisplayOrder = 9999
+sg.Parent = PG
+
+local root = Instance.new("Frame")
+root.Name = "Root"
+root.Size = UDim2.fromOffset(980, 640)
+root.Position = UDim2.new(0.5, -490, 0.5, -320)
+root.BackgroundColor3 = T().b
+root.BorderSizePixel = 0
+root.ClipsDescendants = true
+root.Active = true
+root.Draggable = true
+root.Parent = sg
+local rc = Instance.new("UICorner"); rc.CornerRadius = UDim.new(0,14); rc.Parent = root
+local rs = Instance.new("UIStroke"); rs.Thickness = 1; rs.Color = T().l; rs.Transparency = 0.7; rs.Parent = root
+
+local bg = Instance.new("Frame")
+bg.Size = UDim2.fromScale(1,1); bg.BackgroundTransparency = 1; bg.ZIndex = 0; bg.ClipsDescendants = true; bg.Parent = root
+local bgLayer = nil
+local function clearBG() if bgLayer then pcall(function() bgLayer:Destroy() end); bgLayer = nil end end
+local function buildBG(name)
+    clearBG()
+    if name == "hex" then
+        local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1,1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bg
+        bgLayer = layer
+        task.spawn(function()
+            while bgLayer == layer do
+                local h = Instance.new("Frame")
+                h.Size = UDim2.fromOffset(16,18); h.BackgroundColor3 = T().a; h.BackgroundTransparency = 0.7
+                h.BorderSizePixel = 0; h.Rotation = 30; h.Position = UDim2.new(math.random(), 0, 1.1, 0); h.ZIndex = 0; h.Parent = layer
+                local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0.5,0); cc.Parent = h
+                local tw = S.TS:Create(h, TweenInfo.new(8 + math.random()*4, Enum.EasingStyle.Linear), { Position = UDim2.new(h.Position.X.Scale, 0, -0.1, 0), Rotation = 270 })
+                tw:Play(); tw.Completed:Connect(function() if h then h:Destroy() end end)
+                task.wait(0.7)
+            end
+        end)
+    elseif name == "aurora" then
+        local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1,1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bg
+        bgLayer = layer
+        local function blob(c, sz, pos)
+            local b = Instance.new("Frame"); b.Size = UDim2.fromOffset(sz, sz); b.Position = pos
+            b.BackgroundColor3 = c; b.BackgroundTransparency = 0.7; b.BorderSizePixel = 0; b.ZIndex = 0; b.Parent = layer
+            local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1,0); cc.Parent = b
+            return b
+        end
+        local b1 = blob(T().a, 420, UDim2.new(-0.1,0,-0.1,0))
+        local b2 = blob(T().v, 480, UDim2.new(0.6,0,0.5,0))
+        S.TS:Create(b1, TweenInfo.new(12, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.new(0.1,0,0.05,0) }):Play()
+        S.TS:Create(b2, TweenInfo.new(14, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.new(0.5,0,0.65,0) }):Play()
+    elseif name == "grid" then
+        local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1,1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bg
+        bgLayer = layer
+        for i = 0, 30 do
+            local l = Instance.new("Frame"); l.Size = UDim2.new(0,1,1,0); l.Position = UDim2.new(i/30,0,0,0)
+            l.BackgroundColor3 = T().l; l.BackgroundTransparency = 0.85; l.BorderSizePixel = 0; l.Parent = layer
+        end
+        for i = 0, 20 do
+            local l = Instance.new("Frame"); l.Size = UDim2.new(1,0,0,1); l.Position = UDim2.new(0,0,i/20,0)
+            l.BackgroundColor3 = T().l; l.BackgroundTransparency = 0.85; l.BorderSizePixel = 0; l.Parent = layer
+        end
+    elseif name == "stars" then
+        local layer = Instance.new("Frame"); layer.Size = UDim2.fromScale(1,1); layer.BackgroundTransparency = 1; layer.ZIndex = 0; layer.Parent = bg
+        bgLayer = layer
+        local stars = {}
+        for i = 1, 60 do
+            local s = Instance.new("Frame"); local sz = math.random(2,4)
+            s.Size = UDim2.fromOffset(sz, sz); s.Position = UDim2.new(math.random(), 0, math.random(), 0)
+            s.BackgroundColor3 = i % 5 == 0 and T().a or Color3.fromRGB(255,255,255)
+            s.BackgroundTransparency = math.random(3,7)/10; s.BorderSizePixel = 0; s.Parent = layer
+            local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1,0); cc.Parent = s
+            stars[#stars+1] = s
+        end
+        task.spawn(function()
+            while bgLayer == layer do
+                for _, s in ipairs(stars) do
+                    S.TS:Create(s, TweenInfo.new(1.5 + math.random(), Enum.EasingStyle.Sine), { BackgroundTransparency = 0.2 + math.random()*0.6 }):Play()
+                end
+                task.wait(2)
+            end
+        end)
+    end
+end
+
+local toastFrame = Instance.new("Frame")
+toastFrame.Size = UDim2.fromOffset(280, 34); toastFrame.Position = UDim2.new(0.5, -140, 1, -70)
+toastFrame.BackgroundColor3 = T().p; toastFrame.BorderSizePixel = 0; toastFrame.Visible = false; toastFrame.ZIndex = 60; toastFrame.Parent = root
+local tc = Instance.new("UICorner"); tc.CornerRadius = UDim.new(1,0); tc.Parent = toastFrame
+local toastLbl = Instance.new("TextLabel")
+toastLbl.Size = UDim2.new(1,-16,1,0); toastLbl.Position = UDim2.fromOffset(8,0)
+toastLbl.BackgroundTransparency = 1; toastLbl.TextColor3 = T().t; toastLbl.TextSize = 13; toastLbl.Font = Enum.Font.Gotham; toastLbl.Text = ""; toastLbl.Parent = toastFrame
+local toastTok = 0
+local function toast(m)
+    toastTok = toastTok + 1
+    local my = toastTok
+    toastLbl.Text = m; toastFrame.Visible = true
+    task.delay(1.8, function() if my == toastTok then toastFrame.Visible = false end end)
+end
+
+local LNames = { "Hornet", "Fang", "Eclipse", "Crystal", "Flame", "Bolt", "Atom", "Rune", "Wings", "Compass", "Gear", "Crosshair", "Honey Drop", "Crown", "Eye" }
+local LI = math.clamp(tonumber(C.logo) or 1, 1, #LNames)
+local function mkLogo(par, size, kind)
+    local t = T()
+    local f = Instance.new("Frame"); f.Size = UDim2.fromOffset(size, size); f.BackgroundTransparency = 1; f.BorderSizePixel = 0; f.Parent = par
+    local function part(props, shape)
+        local x = Instance.new("Frame")
+        for k, v in pairs(props) do x[k] = v end
+        x.BorderSizePixel = 0; x.Parent = f
+        if shape == "c" then local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1,0); cc.Parent = x
+        elseif shape == "d" then local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0,3); cc.Parent = x; x.Rotation = 45
+        elseif shape == "r" then local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0.25,0); cc.Parent = x end
+        return x
+    end
+    local s = size
+    if kind == "Hornet" then
+        part({Size=UDim2.fromOffset(s*0.4,s*0.55), Position=UDim2.fromOffset(s*0.3,s*0.1), BackgroundColor3=t.a}, "r")
+        for i=1,3 do part({Size=UDim2.fromOffset(s*0.4,2), Position=UDim2.fromOffset(s*0.3,s*(0.28+i*0.1)), BackgroundColor3=T().b}) end
+    elseif kind == "Fang" then
+        part({Size=UDim2.fromOffset(s*0.3,s*0.5), Position=UDim2.fromOffset(s*0.15,s*0.15), BackgroundColor3=t.a}, "d")
+        local x = part({Size=UDim2.fromOffset(s*0.3,s*0.5), Position=UDim2.fromOffset(s*0.55,s*0.15), BackgroundColor3=t.a}, "d"); x.BackgroundTransparency = 0.3
+    elseif kind == "Eclipse" then
+        part({Size=UDim2.fromOffset(s*0.75,s*0.75), Position=UDim2.fromOffset(s*0.125,s*0.125), BackgroundColor3=t.a}, "c")
+        part({Size=UDim2.fromOffset(s*0.55,s*0.55), Position=UDim2.fromOffset(s*0.3,s*0.2), BackgroundColor3=T().b}, "c")
+    elseif kind == "Crystal" then
+        part({Size=UDim2.fromOffset(s*0.55,s*0.85), Position=UDim2.fromOffset(s*0.22,s*0.05), BackgroundColor3=t.a}, "r").Rotation = 45
+    elseif kind == "Flame" then
+        part({Size=UDim2.fromOffset(s*0.5,s*0.65), Position=UDim2.fromOffset(s*0.25,s*0.15), BackgroundColor3=t.a}, "c")
+        local x = part({Size=UDim2.fromOffset(s*0.3,s*0.4), Position=UDim2.fromOffset(s*0.35,s*0.35), BackgroundColor3=T().b}, "c"); x.BackgroundTransparency = 0.5
+    elseif kind == "Bolt" then
+        part({Size=UDim2.fromOffset(s*0.5,s*0.85), Position=UDim2.fromOffset(s*0.25,s*0.08), BackgroundColor3=t.a}, "r").Rotation = 20
+    elseif kind == "Atom" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.25), Position=UDim2.fromOffset(s*0.075,s*0.4), BackgroundColor3=t.a}, "c").BackgroundTransparency = 0.5
+        part({Size=UDim2.fromOffset(s*0.85,s*0.25), Position=UDim2.fromOffset(s*0.075,s*0.4), BackgroundColor3=t.a}, "c").Rotation = 60
+        part({Size=UDim2.fromOffset(s*0.85,s*0.25), Position=UDim2.fromOffset(s*0.075,s*0.4), BackgroundColor3=t.a}, "c").Rotation = -60
+        part({Size=UDim2.fromOffset(s*0.25,s*0.25), Position=UDim2.fromOffset(s*0.375,s*0.375), BackgroundColor3=t.a}, "c")
+    elseif kind == "Rune" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.85), Position=UDim2.fromOffset(s*0.075,s*0.075), BackgroundColor3=t.a, BackgroundTransparency=0.7}, "d")
+        part({Size=UDim2.fromOffset(s*0.5,s*0.08), Position=UDim2.fromOffset(s*0.25,s*0.28), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.5,s*0.08), Position=UDim2.fromOffset(s*0.25,s*0.46), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.5,s*0.08), Position=UDim2.fromOffset(s*0.25,s*0.64), BackgroundColor3=t.a})
+    elseif kind == "Wings" then
+        part({Size=UDim2.fromOffset(s*0.45,s*0.35), Position=UDim2.fromOffset(s*0.05,s*0.25), BackgroundColor3=t.a}, "r").Rotation = -15
+        part({Size=UDim2.fromOffset(s*0.45,s*0.35), Position=UDim2.fromOffset(s*0.5,s*0.25), BackgroundColor3=t.a}, "r").Rotation = 15
+        part({Size=UDim2.fromOffset(s*0.25,s*0.25), Position=UDim2.fromOffset(s*0.375,s*0.5), BackgroundColor3=t.a2}, "c")
+    elseif kind == "Compass" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.85), Position=UDim2.fromOffset(s*0.075,s*0.075), BackgroundColor3=t.a, BackgroundTransparency=0.85}, "c")
+        part({Size=UDim2.fromOffset(s*0.08,s*0.7), Position=UDim2.fromOffset(s*0.46,s*0.15), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.7,s*0.08), Position=UDim2.fromOffset(s*0.15,s*0.46), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.15,s*0.15), Position=UDim2.fromOffset(s*0.425,s*0.425), BackgroundColor3=t.a}, "c")
+    elseif kind == "Gear" then
+        for i=0,5 do
+            local rad = math.rad(i*60)
+            part({Size=UDim2.fromOffset(s*0.3,s*0.3), Position=UDim2.fromOffset(s*0.5+math.cos(rad)*s*0.35-s*0.15, s*0.5+math.sin(rad)*s*0.35-s*0.15), BackgroundColor3=t.a}, "c")
+        end
+        part({Size=UDim2.fromOffset(s*0.5,s*0.5), Position=UDim2.fromOffset(s*0.25,s*0.25), BackgroundColor3=t.a}, "c")
+        part({Size=UDim2.fromOffset(s*0.25,s*0.25), Position=UDim2.fromOffset(s*0.375,s*0.375), BackgroundColor3=T().b}, "c")
+    elseif kind == "Crosshair" then
+        part({Size=UDim2.fromOffset(s*0.06,s*0.85), Position=UDim2.fromOffset(s*0.47,s*0.075), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.85,s*0.06), Position=UDim2.fromOffset(s*0.075,s*0.47), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.15,s*0.15), Position=UDim2.fromOffset(s*0.425,s*0.425), BackgroundColor3=t.a}, "c")
+    elseif kind == "Honey Drop" then
+        part({Size=UDim2.fromOffset(s*0.6,s*0.7), Position=UDim2.fromOffset(s*0.2,s*0.25), BackgroundColor3=t.a}, "r")
+        local x = part({Size=UDim2.fromOffset(s*0.15,s*0.25), Position=UDim2.fromOffset(s*0.3,s*0.4), BackgroundColor3=Color3.fromRGB(255,255,255)}, "c"); x.BackgroundTransparency = 0.5
+    elseif kind == "Crown" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.25), Position=UDim2.fromOffset(s*0.075,s*0.65), BackgroundColor3=t.a})
+        part({Size=UDim2.fromOffset(s*0.2,s*0.5), Position=UDim2.fromOffset(s*0.1,s*0.2), BackgroundColor3=t.a}, "r").Rotation = 15
+        part({Size=UDim2.fromOffset(s*0.2,s*0.5), Position=UDim2.fromOffset(s*0.4,s*0.2), BackgroundColor3=t.a}, "r")
+        part({Size=UDim2.fromOffset(s*0.2,s*0.5), Position=UDim2.fromOffset(s*0.7,s*0.2), BackgroundColor3=t.a}, "r").Rotation = -15
+    elseif kind == "Eye" then
+        part({Size=UDim2.fromOffset(s*0.85,s*0.5), Position=UDim2.fromOffset(s*0.075,s*0.25), BackgroundColor3=t.a}, "c")
+        part({Size=UDim2.fromOffset(s*0.4,s*0.4), Position=UDim2.fromOffset(s*0.3,s*0.3), BackgroundColor3=T().b}, "c")
+        part({Size=UDim2.fromOffset(s*0.15,s*0.15), Position=UDim2.fromOffset(s*0.425,s*0.425), BackgroundColor3=t.a}, "c")
+    end
+    return f
+end
+
+local LStyles = { "Solid glow", "Flow", "Stripes", "Segments", "Glass", "Pulse", "Hairline", "Bevel", "Bubbles", "Flicker", "Rainbow", "Ruler", "Dashed", "Chevron", "Liquid" }
+local SI = math.clamp(tonumber(C.sliderStyle) or 2, 1, #LStyles)
+
+local SearchIdx = {}
+local function regSearch(row, label, pg, cat, getV)
+    SearchIdx[#SearchIdx+1] = { row=row, label=label, page=pg, cat=cat, getV=getV }
+end
+local function flash(row)
+    local o = row.BackgroundTransparency
+    row.BackgroundTransparency = 0.6
+    task.delay(0.4, function() row.BackgroundTransparency = o end)
+end
+
+local function mkToggle(par, label, key, opts)
+    opts = opts or {}
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1,0,0,32); row.BackgroundTransparency = 1; row.Parent = par
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(1,-50,1,0); lb.Position = UDim2.fromOffset(8,0)
+    lb.BackgroundTransparency = 1; lb.Text = label; lb.TextColor3 = T().t; lb.TextSize = 13
+    lb.Font = Enum.Font.Gotham; lb.TextXAlignment = Enum.TextXAlignment.Left; lb.Parent = row
+    local sw = Instance.new("Frame")
+    sw.Size = UDim2.fromOffset(34,18); sw.Position = UDim2.new(1,-42,0.5,-9)
+    sw.BackgroundColor3 = C[key] and T().a2 or T().c3; sw.BorderSizePixel = 0; sw.Parent = row
+    local swc = Instance.new("UICorner"); swc.CornerRadius = UDim.new(1,0); swc.Parent = sw
+    local kn = Instance.new("Frame")
+    kn.Size = UDim2.fromOffset(14,14); kn.Position = C[key] and UDim2.new(1,-16,0.5,-7) or UDim2.fromOffset(2,2)
+    kn.BackgroundColor3 = C[key] and Color3.fromRGB(255,255,255) or T().m
+    kn.BorderSizePixel = 0; kn.Parent = sw
+    local knc = Instance.new("UICorner"); knc.CornerRadius = UDim.new(1,0); knc.Parent = kn
+    local function setS(on)
+        C[key] = on
+        sw.BackgroundColor3 = on and T().a2 or T().c3
+        kn.Position = on and UDim2.new(1,-16,0.5,-7) or UDim2.fromOffset(2,2)
+        kn.BackgroundColor3 = on and Color3.fromRGB(255,255,255) or T().m
+        saveCfg(C)
+        if opts.onChange then safe(opts.onChange, on) end
+    end
+    sw.Active = true
+    sw.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            setS(not C[key])
+        end
+    end)
+    regSearch(row, label, opts.page or "", opts.cat or "", function() return C[key] and "On" or "Off" end)
+    return row
+end
+
+local function mkSlider(par, label, key, opts)
+    opts = opts or {}
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1,0,0,46); row.BackgroundTransparency = 1; row.Parent = par
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(1,-60,0,16); lb.Position = UDim2.fromOffset(8,0)
+    lb.BackgroundTransparency = 1; lb.Text = label; lb.TextColor3 = T().t; lb.TextSize = 13
+    lb.Font = Enum.Font.Gotham; lb.TextXAlignment = Enum.TextXAlignment.Left; lb.Parent = row
+    local vl = Instance.new("TextLabel")
+    vl.Size = UDim2.fromOffset(50,16); vl.Position = UDim2.new(1,-58,0,0)
+    vl.BackgroundTransparency = 1; vl.Text = tostring(C[key] or 0)..(opts.unit or "")
+    vl.TextColor3 = T().a; vl.TextSize = 12; vl.Font = Enum.Font.GothamMedium
+    vl.TextXAlignment = Enum.TextXAlignment.Right; vl.Parent = row
+    local trk = Instance.new("Frame")
+    trk.Size = UDim2.new(1,-16,0,14); trk.Position = UDim2.fromOffset(8,24)
+    trk.BackgroundColor3 = T().c3; trk.BorderSizePixel = 0; trk.Parent = row
+    local trkc = Instance.new("UICorner"); trkc.CornerRadius = UDim.new(1,0); trkc.Parent = trk
+    local fil = Instance.new("Frame")
+    local mn, mx = opts.min or 0, opts.max or 100
+    local cur = clampN(C[key], opts.default or mn, mn, mx)
+    fil.Size = UDim2.new((cur-mn)/(mx-mn), 0, 1, 0); fil.BackgroundColor3 = T().a; fil.BorderSizePixel = 0; fil.Parent = trk
+    local filc = Instance.new("UICorner"); filc.CornerRadius = UDim.new(1,0); filc.Parent = fil
+    local drag = false
+    trk.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then drag = true end
+    end)
+    S.UIS.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then drag = false end
+    end)
+    S.UIS.InputChanged:Connect(function(inp)
+        if drag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            local ap = trk.AbsolutePosition; local as = trk.AbsoluteSize
+            local mp = S.UIS:GetMouseLocation()
+            local p = math.clamp((mp.X - ap.X) / as.X, 0, 1)
+            local v = math.floor(mn + p*(mx-mn) + 0.5)
+            C[key] = v; fil.Size = UDim2.new(p,0,1,0); vl.Text = tostring(v)..(opts.unit or "")
+            if opts.onChange then safe(opts.onChange, v) end
+        end
+    end)
+    regSearch(row, label, opts.page or "", opts.cat or "", function() return vl.Text end)
+    return row
+end
+
+local function mkBtn(par, label, btnTxt, onClick, opts)
+    opts = opts or {}
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1,0,0,32); row.BackgroundTransparency = 1; row.Parent = par
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(1,-100,1,0); lb.Position = UDim2.fromOffset(8,0)
+    lb.BackgroundTransparency = 1; lb.Text = label; lb.TextColor3 = T().t; lb.TextSize = 13
+    lb.Font = Enum.Font.Gotham; lb.TextXAlignment = Enum.TextXAlignment.Left; lb.Parent = row
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.fromOffset(80,24); btn.Position = UDim2.new(1,-88,0.5,-12)
+    btn.BackgroundColor3 = T().c3; btn.BorderSizePixel = 0; btn.Text = btnTxt
+    btn.TextColor3 = T().t; btn.TextSize = 12; btn.Font = Enum.Font.GothamMedium; btn.Parent = row
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,8); bc.Parent = btn
+    btn.MouseButton1Click:Connect(function() if onClick then safe(onClick) end end)
+    regSearch(row, label, opts.page or "", opts.cat or "", function() return "" end)
+    return row
+end
+
+local function mkSel(par, label, key, opts_list, onChange, opts)
+    opts = opts or {}
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1,0,0,32); row.BackgroundTransparency = 1; row.Parent = par
+    local lb = Instance.new("TextLabel")
+    lb.Size = UDim2.new(1,-140,1,0); lb.Position = UDim2.fromOffset(8,0)
+    lb.BackgroundTransparency = 1; lb.Text = label; lb.TextColor3 = T().t; lb.TextSize = 13
+    lb.Font = Enum.Font.Gotham; lb.TextXAlignment = Enum.TextXAlignment.Left; lb.Parent = row
+    local cur = opts_list[(C[key] or 0) + 1] or opts_list[1] or ""
+    local sb = Instance.new("TextButton")
+    sb.Size = UDim2.fromOffset(120,24); sb.Position = UDim2.new(1,-128,0.5,-12)
+    sb.BackgroundColor3 = T().c2; sb.BorderSizePixel = 0; sb.Text = cur
+    sb.TextColor3 = T().t; sb.TextSize = 12; sb.Font = Enum.Font.Gotham; sb.Parent = row
+    local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(0,8); sc.Parent = sb
+    sb.MouseButton1Click:Connect(function()
+        local i = (C[key] or 0) + 1
+        i = i % #opts_list + 1
+        C[key] = i - 1; sb.Text = opts_list[i]; saveCfg(C)
+        if onChange then safe(onChange, i - 1) end
+    end)
+    regSearch(row, label, opts.page or "", opts.cat or "", function() return sb.Text end)
+    return row
+end
+
+local layout = Instance.new("Frame")
+layout.Size = UDim2.new(1,-20,1,-80); layout.Position = UDim2.fromOffset(10,40); layout.BackgroundTransparency = 1; layout.Parent = root
+
+local hdr = Instance.new("Frame")
+hdr.Size = UDim2.new(1,-20,0,30); hdr.Position = UDim2.fromOffset(10,8); hdr.BackgroundTransparency = 1; hdr.Parent = root
+local hdrTitle = Instance.new("TextLabel")
+hdrTitle.Size = UDim2.fromOffset(180,24); hdrTitle.BackgroundTransparency = 1; hdrTitle.Text = "STINGER"
+hdrTitle.TextColor3 = T().t; hdrTitle.TextSize = 16; hdrTitle.Font = Enum.Font.GothamMedium
+hdrTitle.TextXAlignment = Enum.TextXAlignment.Left; hdrTitle.Parent = hdr
+local logoC = Instance.new("Frame"); logoC.Size = UDim2.fromOffset(26,26); logoC.Position = UDim2.fromOffset(160,0); logoC.BackgroundTransparency = 1; logoC.Parent = hdr
+mkLogo(logoC, 26, LNames[LI])
+
+local sBox = Instance.new("Frame")
+sBox.Size = UDim2.fromOffset(210,30); sBox.Position = UDim2.new(1,-215,0,0)
+sBox.BackgroundColor3 = T().c1; sBox.BorderSizePixel = 0; sBox.Parent = hdr
+local sbc = Instance.new("UICorner"); sbc.CornerRadius = UDim.new(1,0); sbc.Parent = sBox
+local sInput = Instance.new("TextBox")
+sInput.Size = UDim2.new(1,-30,1,0); sInput.Position = UDim2.fromOffset(10,0)
+sInput.BackgroundTransparency = 1; sInput.PlaceholderText = "Search settings"; sInput.PlaceholderColor3 = T().m
+sInput.Text = ""; sInput.TextColor3 = T().t; sInput.TextSize = 12; sInput.Font = Enum.Font.Gotham
+sInput.TextXAlignment = Enum.TextXAlignment.Left; sInput.Parent = sBox
+local sHint = Instance.new("TextLabel")
+sHint.Size = UDim2.fromOffset(30,30); sHint.Position = UDim2.new(1,-34,0,0); sHint.BackgroundTransparency = 1
+sHint.Text = "Ctrl F"; sHint.TextColor3 = T().m; sHint.TextSize = 9; sHint.Font = Enum.Font.Gotham; sHint.Parent = sBox
+
+local sRes = Instance.new("Frame")
+sRes.Size = UDim2.fromOffset(300,0); sRes.AutomaticSize = Enum.AutomaticSize.Y
+sRes.Position = UDim2.new(1,-215,0,34); sRes.BackgroundColor3 = Color3.fromRGB(21,15,38)
+sRes.BorderSizePixel = 0; sRes.Visible = false; sRes.ZIndex = 100; sRes.Parent = hdr
+local src = Instance.new("UICorner"); src.CornerRadius = UDim.new(0,10); src.Parent = sRes
+local srL = Instance.new("UIListLayout"); srL.Padding = UDim.new(0,4); srL.Parent = sRes
+local srP = Instance.new("UIPadding"); srP.PaddingTop = UDim.new(0,6); srP.PaddingBottom = UDim.new(0,6); srP.PaddingLeft = UDim.new(0,6); srP.PaddingRight = UDim.new(0,6); srP.Parent = sRes
+
+local Pages = {}
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.fromOffset(128,1); sidebar.BackgroundTransparency = 1; sidebar.Parent = layout
+
+local function showPage(nm)
+    for k, p in pairs(Pages) do p.f.Visible = (k == nm) end
+    for _, b in ipairs(sidebar:GetChildren()) do
+        if b:IsA("TextButton") then
+            b.BackgroundTransparency = (b.Name == "nav_"..nm) and 0 or 0.85
+            b.TextColor3 = (b.Name == "nav_"..nm) and T().a or T().m
+        end
+    end
+end
+local function clearSR()
+    for _, c in ipairs(sRes:GetChildren()) do if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end end
+end
+local function doSearch()
+    local q = sInput.Text:lower()
+    clearSR()
+    if q == "" then sRes.Visible = false; return end
+    local cnt = 0
+    for _, it in ipairs(SearchIdx) do
+        if it.label:lower():find(q, 1, true) then
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(1,0,0,32); btn.BackgroundColor3 = T().c2; btn.BorderSizePixel = 0; btn.Text = ""; btn.Parent = sRes
+            local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,6); bc.Parent = btn
+            local nl = Instance.new("TextLabel")
+            nl.Size = UDim2.new(1,-40,0,16); nl.Position = UDim2.fromOffset(8,2); nl.BackgroundTransparency = 1
+            nl.Text = it.label; nl.TextColor3 = T().t; nl.TextSize = 12; nl.Font = Enum.Font.Gotham
+            nl.TextXAlignment = Enum.TextXAlignment.Left; nl.Parent = btn
+            local sl = Instance.new("TextLabel")
+            sl.Size = UDim2.new(1,-40,0,12); sl.Position = UDim2.fromOffset(8,18); sl.BackgroundTransparency = 1
+            sl.Text = (it.page or "").." > "..(it.cat or ""); sl.TextColor3 = T().m; sl.TextSize = 9
+            sl.Font = Enum.Font.Gotham; sl.TextXAlignment = Enum.TextXAlignment.Left; sl.Parent = btn
+            local vl = Instance.new("TextLabel")
+            vl.Size = UDim2.fromOffset(50,32); vl.Position = UDim2.new(1,-56,0,0); vl.BackgroundTransparency = 1
+            vl.Text = it.getV and it.getV() or ""; vl.TextColor3 = T().a; vl.TextSize = 11
+            vl.Font = Enum.Font.GothamMedium; vl.TextXAlignment = Enum.TextXAlignment.Right; vl.Parent = btn
+            btn.MouseButton1Click:Connect(function()
+                sRes.Visible = false; sInput.Text = ""
+                if it.page and Pages[it.page] then showPage(it.page) end
+                flash(it.row)
+            end)
+            cnt = cnt + 1
+            if cnt >= 6 then break end
+        end
+    end
+    if cnt == 0 then
+        local lb = Instance.new("TextLabel")
+        lb.Size = UDim2.new(1,0,0,26); lb.BackgroundTransparency = 1; lb.Text = "No matches"
+        lb.TextColor3 = T().m; lb.TextSize = 12; lb.Font = Enum.Font.Gotham; lb.Parent = sRes
+    end
+    sRes.Visible = true
+end
+sInput:GetPropertyChangedSignal("Text"):Connect(doSearch)
+
+local pagesC = Instance.new("Frame")
+pagesC.Size = UDim2.new(1,-128,1,0); pagesC.Position = UDim2.fromOffset(128,0); pagesC.BackgroundTransparency = 1; pagesC.Parent = layout
+
+local pagesScroll = Instance.new("ScrollingFrame")
+pagesScroll.Size = UDim2.new(1,-8,1,-40); pagesScroll.Position = UDim2.fromOffset(4,4)
+pagesScroll.BackgroundTransparency = 1; pagesScroll.BorderSizePixel = 0; pagesScroll.ScrollBarThickness = 3
+pagesScroll.ScrollBarImageColor3 = T().m; pagesScroll.CanvasSize = UDim2.new(0,0,0,0)
+pagesScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; pagesScroll.Parent = pagesC
+
+local bottom = Instance.new("Frame")
+bottom.Size = UDim2.new(1,-20,0,32); bottom.Position = UDim2.new(0,10,1,-40)
+bottom.BackgroundColor3 = T().p; bottom.BorderSizePixel = 0; bottom.Parent = root
+local botc = Instance.new("UICorner"); botc.CornerRadius = UDim.new(0,8); botc.Parent = bottom
+local sDot = Instance.new("Frame")
+sDot.Size = UDim2.fromOffset(8,8); sDot.Position = UDim2.fromOffset(10,12)
+sDot.BackgroundColor3 = Color3.fromRGB(109,255,176); sDot.BorderSizePixel = 0; sDot.Parent = bottom
+local sdc = Instance.new("UICorner"); sdc.CornerRadius = UDim.new(1,0); sdc.Parent = sDot
+local sLbl = Instance.new("TextLabel")
+sLbl.Size = UDim2.fromOffset(120,20); sLbl.Position = UDim2.fromOffset(24,6); sLbl.BackgroundTransparency = 1
+sLbl.Text = "Farming"; sLbl.TextColor3 = T().t; sLbl.TextSize = 13; sLbl.Font = Enum.Font.GothamMedium
+sLbl.TextXAlignment = Enum.TextXAlignment.Left; sLbl.Parent = bottom
+local hLbl = Instance.new("TextLabel")
+hLbl.Size = UDim2.fromOffset(200,20); hLbl.Position = UDim2.fromOffset(160,6); hLbl.BackgroundTransparency = 1
+hLbl.Text = "Session honey: 0"; hLbl.TextColor3 = T().t; hLbl.TextSize = 12; hLbl.Font = Enum.Font.Gotham
+hLbl.TextXAlignment = Enum.TextXAlignment.Left; hLbl.Parent = bottom
+local stopBtn = Instance.new("TextButton")
+stopBtn.Size = UDim2.fromOffset(80,24); stopBtn.Position = UDim2.new(1,-90,0.5,-12)
+stopBtn.BackgroundColor3 = T().a; stopBtn.BorderSizePixel = 0; stopBtn.Text = "Stop all"
+stopBtn.TextColor3 = Color3.fromRGB(26,16,0); stopBtn.TextSize = 12; stopBtn.Font = Enum.Font.GothamMedium; stopBtn.Parent = bottom
+local stopc = Instance.new("UICorner"); stopc.CornerRadius = UDim.new(0,8); stopc.Parent = stopBtn
+
+local function addPage(nm, title)
+    local f = Instance.new("Frame")
+    f.Name = nm; f.Size = UDim2.new(1,0,0,0); f.AutomaticSize = Enum.AutomaticSize.Y
+    f.BackgroundTransparency = 1; f.Visible = false; f.Parent = pagesScroll
+    local tl = Instance.new("TextLabel")
+    tl.Size = UDim2.new(1,-20,0,30); tl.Position = UDim2.fromOffset(10,0); tl.BackgroundTransparency = 1
+    tl.Text = title; tl.TextColor3 = T().t; tl.TextSize = 22; tl.Font = Enum.Font.GothamMedium
+    tl.TextXAlignment = Enum.TextXAlignment.Left; tl.Parent = f
+    local content = Instance.new("Frame")
+    content.Size = UDim2.new(1,-20,0,0); content.Position = UDim2.fromOffset(10,34)
+    content.AutomaticSize = Enum.AutomaticSize.Y; content.BackgroundTransparency = 1; content.Parent = f
+    local ll = Instance.new("UIListLayout"); ll.SortOrder = Enum.SortOrder.LayoutOrder; ll.Padding = UDim.new(0,8); ll.Parent = content
+    Pages[nm] = { f = f, c = content }
+    return content
+end
+local function mkCard(par, title)
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1,0,0,0); card.AutomaticSize = Enum.AutomaticSize.Y
+    card.BackgroundColor3 = T().p; card.BorderSizePixel = 0; card.Parent = par
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0,11); cc.Parent = card
+    local hd = Instance.new("Frame"); hd.Size = UDim2.new(1,0,0,28); hd.BackgroundTransparency = 1; hd.Parent = card
+    local tl = Instance.new("TextLabel")
+    tl.Size = UDim2.new(1,-20,1,0); tl.Position = UDim2.fromOffset(10,0); tl.BackgroundTransparency = 1
+    tl.Text = title; tl.TextColor3 = T().t; tl.TextSize = 13; tl.Font = Enum.Font.GothamMedium
+    tl.TextXAlignment = Enum.TextXAlignment.Left; tl.Parent = hd
+    local body = Instance.new("Frame")
+    body.Size = UDim2.new(1,-20,0,0); body.Position = UDim2.fromOffset(10,28)
+    body.AutomaticSize = Enum.AutomaticSize.Y; body.BackgroundTransparency = 1; body.Parent = card
+    local bl = Instance.new("UIListLayout"); bl.SortOrder = Enum.SortOrder.LayoutOrder; bl.Padding = UDim.new(0,2); bl.Parent = body
+    return body
+end
+
+local NAV = {
+    {"home","Overview","Home"}, {"prio","Priorities","Priorities"}, {"farm","Farming","Farming"},
+    {"combat","Combat","Combat"}, {"quest","Quests","Quests"}, {"plant","Planters","Planters"},
+    {"toys","Toys","Toys"}, {"hive","Hive","Hive"}, {"rbc","Robo Bear","RBC"},
+    {"webhook","Webhook","Webhook"}, {"config","Config","Config"}, {"debug","Debug","Debug"},
+    {"console","Console","Console"},
+}
+for i, nv in ipairs(NAV) do
+    local b = Instance.new("TextButton")
+    b.Name = "nav_"..nv[1]; b.Size = UDim2.new(1,-4,0,26); b.Position = UDim2.fromOffset(2, (i-1)*28)
+    b.BackgroundColor3 = T().c1; b.BackgroundTransparency = 0.85; b.BorderSizePixel = 0
+    b.Text = "  "..nv[3]; b.TextColor3 = T().m; b.TextSize = 12; b.Font = Enum.Font.Gotham
+    b.TextXAlignment = Enum.TextXAlignment.Left; b.Parent = sidebar
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,6); bc.Parent = b
+    b.MouseButton1Click:Connect(function() showPage(nv[1]) end)
+end
+
+local homeC = addPage("home", "Overview")
+local hero = Instance.new("Frame")
+hero.Size = UDim2.new(1,0,0,80); hero.BackgroundColor3 = T().p; hero.BorderSizePixel = 0; hero.Parent = homeC
+local hcc = Instance.new("UICorner"); hcc.CornerRadius = UDim.new(0,11); hcc.Parent = hero
+local function mkStat(par, pos, lbl, init)
+    local bx = Instance.new("Frame"); bx.Size = UDim2.fromOffset(140,60); bx.Position = pos; bx.BackgroundTransparency = 1; bx.Parent = par
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1,0,0,16); l.BackgroundTransparency = 1; l.Text = lbl; l.TextColor3 = T().m
+    l.TextSize = 11; l.Font = Enum.Font.Gotham; l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = bx
+    local v = Instance.new("TextLabel")
+    v.Size = UDim2.new(1,0,0,30); v.Position = UDim2.fromOffset(0,18); v.BackgroundTransparency = 1
+    v.Text = init; v.TextColor3 = T().t; v.TextSize = 22; v.Font = Enum.Font.GothamMedium
+    v.TextXAlignment = Enum.TextXAlignment.Left; v.Parent = bx
+    return v
+end
+local sLblHome = mkStat(hero, UDim2.fromOffset(14,12), "Session honey", "0")
+local hphHome = mkStat(hero, UDim2.fromOffset(170,12), "Honey / hour", "0")
+local upHome = mkStat(hero, UDim2.fromOffset(326,12), "Uptime", "00:00:00")
+local fldHome = mkStat(hero, UDim2.fromOffset(482,12), "Field", "N/A")
+
+local scCard = mkCard(homeC, "Session controls")
+mkToggle(scCard, "Status widget", "statusWidget", {page="home", cat="Session"})
+mkToggle(scCard, "FPS monitor", "fpsMonitor", {page="home", cat="Session"})
+mkToggle(scCard, "Auto rejoin", "autoRejoin", {page="home", cat="Session"})
+mkToggle(scCard, "Relaunch", "relaunch", {page="home", cat="Session"})
+mkSlider(scCard, "Relaunch delay", "relaunchDelay", {min=1, max=15, default=5, unit="s", page="home", cat="Session"})
+mkSlider(scCard, "Menu scale", "menuScale", {min=75, max=150, default=125, unit="%", page="home", cat="Session"})
+
+local farmC = addPage("farm", "Farming")
+local fCard = mkCard(farmC, "Farming")
+mkSel(fCard, "Select field", "selectField", {"Pepper Patch","Clover Field","Sunflower Field","Dandelion Field","Mountain Top","Stump Field"}, nil, {page="farm", cat="Farming"})
+mkToggle(fCard, "Auto farm", "autoFarm", {page="farm", cat="Farming"})
+mkToggle(fCard, "Auto sprinkler", "autoSprinkler", {page="farm", cat="Farming"})
+mkSel(fCard, "Sprinkler position", "sprinklerPos", {"Center","Edge","Corner"}, nil, {page="farm", cat="Farming"})
+mkToggle(fCard, "Auto dig", "autoDig", {page="farm", cat="Farming"})
+mkToggle(fCard, "Rotate multiple fields", "rotateFields", {page="farm", cat="Farming"})
+mkSel(fCard, "Second field", "secondField", {"Disabled","Clover Field","Sunflower Field","Dandelion Field"}, nil, {page="farm", cat="Farming"})
+mkSel(fCard, "Third field", "thirdField", {"Disabled","Clover Field","Sunflower Field","Dandelion Field"}, nil, {page="farm", cat="Farming"})
+mkSlider(fCard, "Field interval", "fieldInterval", {min=1, max=30, default=10, unit=" min", page="farm", cat="Farming"})
+
+local tokC = mkCard(farmC, "Tokens")
+mkToggle(tokC, "Farm Digital Smiley", "farmSmiley", {page="farm", cat="Tokens"})
+mkToggle(tokC, "Farm Digital Duped Tokens", "farmDuped", {page="farm", cat="Tokens"})
+mkToggle(tokC, "Fast tween to rares", "fastRare", {page="farm", cat="Tokens"})
+mkSel(tokC, "Rares list", "raresList", {"None","6 / 28","All 28"}, nil, {page="farm", cat="Tokens"})
+
+local convC = mkCard(farmC, "Convert Settings")
+mkToggle(convC, "Auto convert", "autoConvert", {page="farm", cat="Convert"})
+mkToggle(convC, "Stand in precise crosshair", "standPreciseCrosshair", {page="farm", cat="Convert"})
+mkSlider(convC, "Stand in precise crosshair at", "standPreciseAt", {min=50, max=100, default=90, unit="%", page="farm", cat="Convert"})
+mkToggle(convC, "Farm precise crosshairs", "farmCrosshairs", {page="farm", cat="Convert"})
+
+local sprC = mkCard(farmC, "Sprout Settings")
+mkToggle(sprC, "Farm sprouts", "farmSprouts", {page="farm", cat="Sprouts"})
+mkSel(sprC, "Blocked sprout types", "blockedSprouts", {"None","0 / 17"}, nil, {page="farm", cat="Sprouts"})
+mkToggle(sprC, "Auto plant sprouts", "autoPlantSprouts", {page="farm", cat="Sprouts"})
+mkToggle(sprC, "Plant during day only", "plantDuringDay", {page="farm", cat="Sprouts"})
+mkToggle(sprC, "Plant during night only", "plantDuringNight", {page="farm", cat="Sprouts"})
+
+local pufC = mkCard(farmC, "Puffshrooms")
+mkToggle(pufC, "Farm puffshrooms", "farmPuffshrooms", {page="farm", cat="Puffs"})
+mkToggle(pufC, "High level priority", "highLevelPriority", {page="farm", cat="Puffs"})
+mkToggle(pufC, "Maintain 100x blessing", "maintainBlessing", {page="farm", cat="Puffs"})
+mkSlider(pufC, "Min level", "minPuffLevel", {min=1, max=15, default=1, page="farm", cat="Puffs"})
+mkSlider(pufC, "Max level", "maxPuffLevel", {min=1, max=15, default=15, page="farm", cat="Puffs"})
+
+local cocC = mkCard(farmC, "Coconuts & Showers")
+mkToggle(cocC, "Collect coconuts", "collectCoconuts", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Farm combo coconuts", "farmComboCoconuts", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Run without autofarm", "coconutWithoutAutofarm", {page="farm", cat="Coconuts"})
+mkSlider(cocC, "Max combo", "maxCombo", {min=1, max=30, default=20, page="farm", cat="Coconuts"})
+mkToggle(cocC, "Only extend coconut buff", "extendCoconutBuff", {page="farm", cat="Coconuts"})
+mkSlider(cocC, "Extend below", "extendBelow", {min=1, max=30, default=15, unit="s", page="farm", cat="Coconuts"})
+mkToggle(cocC, "Own combo only", "ownComboOnly", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Collect showers", "collectShowers", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Tween to shower", "tweenToShower", {page="farm", cat="Coconuts"})
+mkToggle(cocC, "Farm meteor showers", "farmMeteorShowers", {page="farm", cat="Coconuts"})
+
+local combC = addPage("combat", "Combat")
+local sbC = mkCard(combC, "Stick Bug Challenge")
+mkToggle(sbC, "Auto Stick Bug", "autoStickBug", {page="combat", cat="Stick Bug"})
+mkSlider(sbC, "Max Level", "stickBugMaxLevel", {min=1, max=20, default=14, page="combat", cat="Stick Bug"})
+mkToggle(sbC, "Use Gumdrops", "stickBugGumdrops", {page="combat", cat="Stick Bug"})
+local antC = mkCard(combC, "Ant Challenge")
+mkToggle(antC, "Auto Ant Challenge", "autoAntChallenge", {page="combat", cat="Ant"})
+mkSel(antC, "Ant Pass Priority", "antPassPriority", {"Always","Never","Only if ready"}, nil, {page="combat", cat="Ant"})
+local mobC = mkCard(combC, "Mobs")
+mkToggle(mobC, "Farm Ladybugs", "farmLadybugs", {page="combat", cat="Mobs"})
+mkToggle(mobC, "Farm Rhino Beetles", "farmRhinoBeetles", {page="combat", cat="Mobs"})
+mkToggle(mobC, "Farm Spiders", "farmSpiders", {page="combat", cat="Mobs"})
+mkToggle(mobC, "Farm Werewolf", "farmWerewolf", {page="combat", cat="Mobs"})
+local bsC = mkCard(combC, "Bosses")
+mkToggle(bsC, "Tunnel Bear", "tunnelBear", {page="combat", cat="Bosses"})
+mkToggle(bsC, "King Beetle", "kingBeetle", {page="combat", cat="Bosses"})
+mkToggle(bsC, "Commando Chick", "commandoChick", {page="combat", cat="Bosses"})
+mkSlider(bsC, "Min Honey Stock", "minHoneyStock", {min=0, max=100, default=30, unit="T", page="combat", cat="Bosses"})
+
+local qC = addPage("quest", "Quests")
+local qCard = mkCard(qC, "Quest Settings")
+mkToggle(qCard, "Auto Accept Quests", "autoAcceptQuests", {page="quest", cat="Quests"})
+mkToggle(qCard, "Craft required quest items", "craftQuestItems", {page="quest", cat="Quests"})
+mkSel(qCard, "Quest Priority", "questPriority", {"Fastest first","Oldest first","Giver order"}, nil, {page="quest", cat="Quests"})
+local gC = mkCard(qC, "Quest Givers")
+mkToggle(gC, "Polar Bear", "questPolarBear", {page="quest", cat="Givers"})
+mkToggle(gC, "Black Bear", "questBlackBear", {page="quest", cat="Givers"})
+mkToggle(gC, "Brown Bear", "questBrownBear", {page="quest", cat="Givers"})
+mkToggle(gC, "Bucko Bee", "questBuckoBee", {page="quest", cat="Givers"})
+mkToggle(gC, "Riley Bee", "questRileyBee", {page="quest", cat="Givers"})
+mkToggle(gC, "Honey Bee", "questHoneyBee", {page="quest", cat="Givers"})
+
+local plC = addPage("plant", "Planters")
+local plCard = mkCard(plC, "Planters")
+mkToggle(plCard, "Auto Plant", "autoPlant", {page="plant", cat="Planters"})
+mkSel(plCard, "Planter Cycle", "planterCycle", {"Paper","Plastic","Candy","Plenty"}, nil, {page="plant", cat="Planters"})
+mkSlider(plCard, "Harvest At", "harvestAt", {min=50, max=100, default=100, unit="%", page="plant", cat="Planters"})
+mkToggle(plCard, "Place Near Hive", "placeNearHive", {page="plant", cat="Planters"})
+local necC = mkCard(plC, "Nectar Targets")
+mkToggle(necC, "Satisfying", "nectarSatisfying", {page="plant", cat="Nectar"})
+mkToggle(necC, "Motivating", "nectarMotivating", {page="plant", cat="Nectar"})
+mkToggle(necC, "Invigorating", "nectarInvigorating", {page="plant", cat="Nectar"})
+mkToggle(necC, "Refreshing", "nectarRefreshing", {page="plant", cat="Nectar"})
+mkToggle(necC, "Comforting", "nectarComforting", {page="plant", cat="Nectar"})
+
+local tC = addPage("toys", "Toys")
+local blC = mkCard(tC, "Blender Crafting")
+mkToggle(blC, "Auto Blender Craft / Claim", "autoBlender", {page="toys", cat="Blender"})
+mkToggle(blC, "Spends Ingredients, Tickets when speed up is on", "spendIngredients", {page="toys", cat="Blender"})
+mkToggle(blC, "Craft missing ingredients", "craftMissing", {page="toys", cat="Blender"})
+mkToggle(blC, "Use tickets to speed up", "useTickets", {page="toys", cat="Blender"})
+mkSel(blC, "Recipe", "recipe", {"Turpentine","Purple Potion","Super Smoothie"}, nil, {page="toys", cat="Blender"})
+mkSlider(blC, "Count", "recipeCount", {min=1, max=20, default=4, page="toys", cat="Blender"})
+local shC = mkCard(tC, "Dapper Bear Shop")
+mkToggle(shC, "Auto Beequip Shop", "autoBeequipShop", {page="toys", cat="Shop"})
+mkSel(shC, "Allowed Beequips", "allowedBeequips", {"3 / 22","None","All 22"}, nil, {page="toys", cat="Shop"})
+mkSlider(shC, "Last shop slot", "lastShopSlot", {min=1, max=5, default=5, page="toys", cat="Shop"})
+mkToggle(shC, "Show Real Pot Beequip", "showRealPot", {page="toys", cat="Shop"})
+local amC = mkCard(tC, "Amulets")
+mkToggle(amC, "Auto Moon Amulet", "autoMoonAmulet", {page="toys", cat="Amulets"})
+mkToggle(amC, "Auto Star Amulet", "autoStarAmulet", {page="toys", cat="Amulets"})
+
+local hiC = addPage("hive", "Hive")
+local hiCard = mkCard(hiC, "Hive")
+mkToggle(hiCard, "Auto Claim Hive", "autoClaimHive", {page="hive", cat="Hive"})
+mkSel(hiCard, "Hive Slot", "hiveSlot", {"Any","1","2","3","4","5"}, nil, {page="hive", cat="Hive"})
+mkToggle(hiCard, "Auto Hatch Eggs", "autoHatchEggs", {page="hive", cat="Hive"})
+mkSel(hiCard, "Egg Type", "eggType", {"Basic","Silver","Gold","Diamond"}, nil, {page="hive", cat="Hive"})
+mkSlider(hiCard, "Eggs Per Run", "eggsPerRun", {min=1, max=50, default=10, page="hive", cat="Hive"})
+
+local rbC = addPage("rbc", "Robo Bear")
+local rbCard = mkCard(rbC, "Robo Bear Challenge")
+mkToggle(rbCard, "Auto RBC", "autoRBC", {page="rbc", cat="RBC"})
+mkSel(rbCard, "Mode", "rbcMode", {"Safe","Fast","Greedy"}, nil, {page="rbc", cat="RBC"})
+mkSlider(rbCard, "Max Runtime", "rbcMaxRuntime", {min=1, max=60, default=20, unit=" min", page="rbc", cat="RBC"})
+
+local whC = addPage("webhook", "Webhook")
+local whCard = mkCard(whC, "Webhook")
+mkToggle(whCard, "Enable webhook", "webhookEnabled", {page="webhook", cat="Webhook"})
+mkSel(whCard, "Format", "webhookFormat", {"Discord embed","Plain text","JSON"}, nil, {page="webhook", cat="Webhook"})
+mkSlider(whCard, "Interval (seconds)", "webhookInterval", {min=15, max=600, default=60, page="webhook", cat="Webhook"})
+local urlRow = Instance.new("Frame")
+urlRow.Size = UDim2.new(1,0,0,44); urlRow.BackgroundTransparency = 1; urlRow.Parent = whCard
+local urlLbl = Instance.new("TextLabel")
+urlLbl.Size = UDim2.new(1,0,0,16); urlLbl.BackgroundTransparency = 1; urlLbl.Text = "Webhook URL"
+urlLbl.TextColor3 = T().t; urlLbl.TextSize = 13; urlLbl.Font = Enum.Font.Gotham
+urlLbl.TextXAlignment = Enum.TextXAlignment.Left; urlLbl.Parent = urlRow
+local urlIn = Instance.new("TextBox")
+urlIn.Size = UDim2.new(1,0,0,24); urlIn.Position = UDim2.fromOffset(0,18)
+urlIn.BackgroundColor3 = T().c1; urlIn.BorderSizePixel = 0; urlIn.Text = C.webhookUrl or ""
+urlIn.PlaceholderText = "https://discord.com/api/webhooks/..."; urlIn.PlaceholderColor3 = T().m
+urlIn.TextColor3 = T().t; urlIn.TextSize = 11; urlIn.Font = Enum.Font.Code
+urlIn.TextXAlignment = Enum.TextXAlignment.Left; urlIn.Parent = urlRow
+local uic = Instance.new("UICorner"); uic.CornerRadius = UDim.new(0,6); uic.Parent = urlIn
+urlIn:GetPropertyChangedSignal("Text"):Connect(function() C.webhookUrl = urlIn.Text; saveCfg(C) end)
+regSearch(urlRow, "Webhook URL", "webhook", "Webhook", function() return C.webhookUrl ~= "" and "set" or "empty" end)
+mkBtn(whCard, "Test webhook now", "Send", function()
+    local ok = Wh.send()
+    toast(ok and "Webhook sent" or ("Webhook failed: "..Wh.lastResult))
+end, {page="webhook", cat="Webhook"})
+local prevBox = Instance.new("Frame")
+prevBox.Size = UDim2.new(1,0,0,200); prevBox.BackgroundColor3 = Color3.fromRGB(6,4,12)
+prevBox.BorderSizePixel = 0; prevBox.Parent = whCard
+local pbc = Instance.new("UICorner"); pbc.CornerRadius = UDim.new(0,8); pbc.Parent = prevBox
+local prevLbl = Instance.new("TextLabel")
+prevLbl.Size = UDim2.new(1,-16,1,-16); prevLbl.Position = UDim2.fromOffset(8,8); prevLbl.BackgroundTransparency = 1
+prevLbl.Text = "Preview appears here"; prevLbl.TextColor3 = Color3.fromRGB(207,199,230); prevLbl.TextSize = 11
+prevLbl.Font = Enum.Font.Code; prevLbl.TextXAlignment = Enum.TextXAlignment.Left
+prevLbl.TextYAlignment = Enum.TextYAlignment.Top; prevLbl.TextWrapped = true; prevLbl.Parent = prevBox
+local lastLbl = Instance.new("TextLabel")
+lastLbl.Size = UDim2.new(1,0,0,16); lastLbl.BackgroundTransparency = 1; lastLbl.Text = "Last sent: never"
+lastLbl.TextColor3 = T().m; lastLbl.TextSize = 11; lastLbl.Font = Enum.Font.Gotham
+lastLbl.TextXAlignment = Enum.TextXAlignment.Left; lastLbl.Parent = whCard
+
+local cfgC = addPage("config", "Config")
+local thCard = mkCard(cfgC, "Theme")
+local swatchF = Instance.new("Frame")
+swatchF.Size = UDim2.new(1,0,0,30); swatchF.BackgroundTransparency = 1; swatchF.Parent = thCard
+for i, th in ipairs(TH) do
+    local sw = Instance.new("Frame")
+    sw.Size = UDim2.fromOffset(26,26); sw.Position = UDim2.fromOffset((i-1)*32,2)
+    sw.BackgroundColor3 = th.a; sw.BorderSizePixel = 0; sw.Active = true; sw.Parent = swatchF
+    local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(1,0); sc.Parent = sw
+    if i == TI then local st = Instance.new("UIStroke"); st.Thickness = 2; st.Color = Color3.fromRGB(255,255,255); st.Parent = sw end
+    sw.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            TI = i; C.theme = i; saveCfg(C); toast("Theme: "..th.n.." (reload to repaint)")
+        end
+    end)
+end
+local lgCard = mkCard(cfgC, "Logo")
+local lgGrid = Instance.new("Frame")
+lgGrid.Size = UDim2.new(1,0,0,240); lgGrid.BackgroundTransparency = 1; lgGrid.Parent = lgCard
+local lgL = Instance.new("UIGridLayout")
+lgL.CellSize = UDim2.fromOffset(60,70); lgL.CellPadding = UDim2.fromOffset(6,6); lgL.Parent = lgGrid
+for i, nm in ipairs(LNames) do
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(60,70); b.BackgroundColor3 = i == LI and T().a or T().c1
+    b.BackgroundTransparency = i == LI and 0.7 or 0.85; b.BorderSizePixel = 0
+    b.Text = nm; b.TextColor3 = T().t; b.TextSize = 9; b.Font = Enum.Font.Gotham; b.Parent = lgGrid
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,8); bc.Parent = b
+    local ic = Instance.new("Frame"); ic.Size = UDim2.fromOffset(36,36); ic.Position = UDim2.new(0.5,-18,0,6)
+    ic.BackgroundTransparency = 1; ic.Parent = b
+    mkLogo(ic, 36, nm)
+    b.MouseButton1Click:Connect(function() LI = i; C.logo = i; saveCfg(C); toast("Logo: "..nm) end)
+end
+local slCard = mkCard(cfgC, "Slider Style")
+local slGrid = Instance.new("Frame")
+slGrid.Size = UDim2.new(1,0,0,100); slGrid.BackgroundTransparency = 1; slGrid.Parent = slCard
+local slL = Instance.new("UIGridLayout")
+slL.CellSize = UDim2.fromOffset(86,40); slL.CellPadding = UDim2.fromOffset(4,4); slL.Parent = slGrid
+for i, sn in ipairs(LStyles) do
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(86,40); b.BackgroundColor3 = i == SI and T().a or T().c1
+    b.BackgroundTransparency = i == SI and 0.8 or 0.9; b.BorderSizePixel = 0
+    b.Text = i..". "..sn; b.TextColor3 = T().t; b.TextSize = 9; b.Font = Enum.Font.Gotham; b.Parent = slGrid
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,6); bc.Parent = b
+    b.MouseButton1Click:Connect(function() SI = i; C.sliderStyle = i; saveCfg(C); toast("Slider: "..sn) end)
+end
+local bgC = mkCard(cfgC, "Background")
+mkSel(bgC, "Background style", "background", {"hex","aurora","grid","stars","none"}, function(idx)
+    local nm = ({"hex","aurora","grid","stars","none"})[idx+1]
+    buildBG(nm); toast("Background: "..nm)
+end, {page="config", cat="Background"})
+mkToggle(bgC, "Animated background", "animatedBackground", {page="config", cat="Background"})
+local arC = mkCard(cfgC, "Auto-Reload")
+mkToggle(arC, "Auto-reload after hop / rejoin", "autoReload", {
+    page="config", cat="Auto-Reload",
+    onChange = function(on) AR.setEnabled(on); toast(on and "Auto-reload ON" or "Auto-reload OFF") end,
+})
+mkBtn(arC, "Write boot file now", "Write", function()
+    local ok, msg = AR.writeBoot()
+    toast(ok and "Boot file written" or ("Boot write failed: "..tostring(msg)))
+end, {page="config", cat="Auto-Reload"})
+mkBtn(arC, "Queue reload for next hop", "Queue", function()
+    if AR.queueHop() then toast("Queued for next hop") else toast("queue_on_teleport unavailable") end
+end, {page="config", cat="Auto-Reload"})
+
+local bkCard = mkCard(cfgC, "Backup")
+local exBox = Instance.new("TextBox")
+exBox.Size = UDim2.new(1,0,0,70); exBox.BackgroundColor3 = T().c1; exBox.BorderSizePixel = 0
+exBox.Text = ""; exBox.PlaceholderText = "Config JSON"; exBox.PlaceholderColor3 = T().m
+exBox.TextColor3 = T().t; exBox.TextSize = 11; exBox.Font = Enum.Font.Code
+exBox.TextWrapped = true; exBox.TextXAlignment = Enum.TextXAlignment.Left; exBox.TextYAlignment = Enum.TextYAlignment.Top
+exBox.MultiLine = true; exBox.Parent = bkCard
+local ebc = Instance.new("UICorner"); ebc.CornerRadius = UDim.new(0,8); ebc.Parent = exBox
+local exBtn = Instance.new("TextButton")
+exBtn.Size = UDim2.fromOffset(80,26); exBtn.BackgroundColor3 = T().c3; exBtn.BorderSizePixel = 0
+exBtn.Text = "Export"; exBtn.TextColor3 = T().t; exBtn.TextSize = 12; exBtn.Font = Enum.Font.GothamMedium; exBtn.Parent = bkCard
+local exbc = Instance.new("UICorner"); exbc.CornerRadius = UDim.new(0,8); exbc.Parent = exBtn
+exBtn.MouseButton1Click:Connect(function()
+    local oke, e = pcall(function() return S.Http:JSONEncode(C) end)
+    if oke then exBox.Text = e; toast("Exported") end
+end)
+local imBtn = Instance.new("TextButton")
+imBtn.Size = UDim2.fromOffset(80,26); imBtn.BackgroundColor3 = T().a; imBtn.BorderSizePixel = 0
+imBtn.Text = "Import"; imBtn.TextColor3 = Color3.fromRGB(26,16,0); imBtn.TextSize = 12; imBtn.Font = Enum.Font.GothamMedium; imBtn.Parent = bkCard
+local imbc = Instance.new("UICorner"); imbc.CornerRadius = UDim.new(0,8); imbc.Parent = imBtn
+imBtn.MouseButton1Click:Connect(function()
+    local okd, dec = pcall(function() return S.Http:JSONDecode(exBox.Text) end)
+    if okd and type(dec) == "table" then C = merge(D, dec); saveCfg(C); toast("Imported (reload to apply)") else toast("Invalid JSON") end
+end)
+
+local prC = addPage("prio", "Priorities")
+local function mkList(par, title, key, defaults)
+    if #C[key] == 0 then C[key] = table.clone(defaults) end
+    local card = mkCard(par, title)
+    local hint = Instance.new("TextLabel")
+    hint.Size = UDim2.new(1,0,0,16); hint.BackgroundTransparency = 1; hint.Text = "First ready task starts first"
+    hint.TextColor3 = T().m; hint.TextSize = 11; hint.Font = Enum.Font.Gotham; hint.TextXAlignment = Enum.TextXAlignment.Left; hint.Parent = card
+    local listF = Instance.new("Frame")
+    listF.Size = UDim2.new(1,0,0,0); listF.AutomaticSize = Enum.AutomaticSize.Y; listF.BackgroundTransparency = 1; listF.Parent = card
+    local ll = Instance.new("UIListLayout"); ll.SortOrder = Enum.SortOrder.LayoutOrder; ll.Padding = UDim.new(0,2); ll.Parent = listF
+    local function render()
+        for _, c in ipairs(listF:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+        local items = C[key]
+        for i, item in ipairs(items) do
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1,0,0,26); row.BackgroundTransparency = 1; row.Parent = listF
+            local idx = Instance.new("TextLabel")
+            idx.Size = UDim2.fromOffset(22,26); idx.BackgroundTransparency = 1; idx.Text = tostring(i)
+            idx.TextColor3 = T().m; idx.TextSize = 11; idx.Font = Enum.Font.Gotham; idx.Parent = row
+            local nm = Instance.new("TextLabel")
+            nm.Size = UDim2.new(1,-90,1,0); nm.Position = UDim2.fromOffset(24,0); nm.BackgroundTransparency = 1
+            nm.Text = item; nm.TextColor3 = T().t; nm.TextSize = 12; nm.Font = Enum.Font.Gotham
+            nm.TextXAlignment = Enum.TextXAlignment.Left; nm.Parent = row
+            local up = Instance.new("TextButton")
+            up.Size = UDim2.fromOffset(24,22); up.Position = UDim2.new(1,-60,0.5,-11)
+            up.BackgroundColor3 = T().c3; up.BorderSizePixel = 0; up.Text = "^"; up.TextColor3 = T().t; up.TextSize = 12; up.Parent = row
+            local upc = Instance.new("UICorner"); upc.CornerRadius = UDim.new(0,6); upc.Parent = up
+            local dn = Instance.new("TextButton")
+            dn.Size = UDim2.fromOffset(24,22); dn.Position = UDim2.new(1,-30,0.5,-11)
+            dn.BackgroundColor3 = T().c3; dn.BorderSizePixel = 0; dn.Text = "v"; dn.TextColor3 = T().t; dn.TextSize = 12; dn.Parent = row
+            local dnc = Instance.new("UICorner"); dnc.CornerRadius = UDim.new(0,6); dnc.Parent = dn
+            up.MouseButton1Click:Connect(function() if i > 1 then items[i], items[i-1] = items[i-1], items[i]; saveCfg(C); render() end end)
+            dn.MouseButton1Click:Connect(function() if i < #items then items[i], items[i+1] = items[i+1], items[i]; saveCfg(C); render() end end)
+        end
+    end
+    render()
+    return card
+end
+mkList(prC, "Task priorities", "taskPriorities", {"Convert Pollen at Hive","Collect Rare Tokens","Ant Challenge","Stick Bug Challenge","Toys","Planters","Quests","Puffshrooms","Sprouts","Combat"})
+mkList(prC, "Field priorities", "fieldPriorities", {"Coconut Combo","Collect Star Showers","Collect Token Link","Hit Precise Crosshairs","Collect Smiley Tokens","Collect Petal Drops","Collect Duped Tokens","Walk Through Flames","Collect Field Tokens","Play Puppy Ball","Catch Falling Coconuts","Collect Pollen Blooms"})
+mkList(prC, "Token priorities", "tokenPriorities", {"Token Link","Bear Morph","Inspire","Baby Love","Target Practice","Inferno","Red Boost","Mind Hack","Smile Token","Map Corruption","Red Pulse","Glitch"})
+
+local dbC = addPage("debug", "Debug")
+local dbCard = mkCard(dbC, "Debug Tools")
+mkToggle(dbCard, "Verbose logging", "verboseLogging", {page="debug", cat="Debug"})
+mkToggle(dbCard, "Draw path overlay", "drawPathOverlay", {page="debug", cat="Debug"})
+mkToggle(dbCard, "Anti-AFK", "antiAFK", {page="debug", cat="Debug"})
+mkBtn(dbCard, "Dump state to console", "Dump", function()
+    print(string.format("[%s] honey=%s hph=%s uptime=%s field=%s", N, fmtN(Stats.honey), fmtN(Stats.hph), fmtT(Stats.uptime), Stats.field))
+end, {page="debug", cat="Debug"})
+
+local fpsCard = mkCard(dbC, "Frame rate")
+local fpsLbl = Instance.new("TextLabel")
+fpsLbl.Size = UDim2.new(1,0,0,20); fpsLbl.BackgroundTransparency = 1; fpsLbl.Text = "FPS: 0"
+fpsLbl.TextColor3 = T().a; fpsLbl.TextSize = 13; fpsLbl.Font = Enum.Font.GothamMedium
+fpsLbl.TextXAlignment = Enum.TextXAlignment.Left; fpsLbl.Parent = fpsCard
+local fpsCanvas = Instance.new("Frame")
+fpsCanvas.Size = UDim2.new(1,0,0,70); fpsCanvas.BackgroundColor3 = Color3.fromRGB(6,4,12)
+fpsCanvas.BorderSizePixel = 0; fpsCanvas.Parent = fpsCard
+local fcc = Instance.new("UICorner"); fcc.CornerRadius = UDim.new(0,8); fcc.Parent = fpsCanvas
+local fpsPts = {}
+local function updateGraph(fps)
+    fpsPts[#fpsPts+1] = fps
+    if #fpsPts > 40 then table.remove(fpsPts, 1) end
+    for _, c in ipairs(fpsCanvas:GetChildren()) do c:Destroy() end
+    for i, v in ipairs(fpsPts) do
+        local b = Instance.new("Frame")
+        local h = math.clamp(v / 60 * 70, 1, 70)
+        b.Size = UDim2.new(1/40*0.8, 0, 0, h)
+        b.Position = UDim2.new((i-1)/40, 0, 1, -h)
+        b.BackgroundColor3 = v >= 50 and Color3.fromRGB(109,255,176) or (v >= 30 and T().a or Color3.fromRGB(255,93,108))
+        b.BorderSizePixel = 0; b.Parent = fpsCanvas
+    end
+end
+
+local cnC = addPage("console", "Console")
+local cnCtl = Instance.new("Frame")
+cnCtl.Size = UDim2.new(1,0,0,30); cnCtl.BackgroundTransparency = 1; cnCtl.Parent = cnC
+local lvlBtn = Instance.new("TextButton")
+lvlBtn.Size = UDim2.fromOffset(80,24); lvlBtn.BackgroundColor3 = T().c2; lvlBtn.BorderSizePixel = 0
+lvlBtn.Text = "All"; lvlBtn.TextColor3 = T().t; lvlBtn.TextSize = 12; lvlBtn.Font = Enum.Font.Gotham; lvlBtn.Parent = cnCtl
+local lvc = Instance.new("UICorner"); lvc.CornerRadius = UDim.new(0,6); lvc.Parent = lvlBtn
+local lvlList = {"All","INFO","TASK","WARN"}
+local lvlIdx = 1
+local cnFrame = Instance.new("ScrollingFrame")
+cnFrame.Size = UDim2.new(1,0,0,300); cnFrame.Position = UDim2.fromOffset(0,34)
+cnFrame.BackgroundColor3 = Color3.fromRGB(6,4,12); cnFrame.BorderSizePixel = 0
+cnFrame.ScrollBarThickness = 3; cnFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y; cnFrame.Parent = cnC
+local cfc2 = Instance.new("UICorner"); cfc2.CornerRadius = UDim.new(0,10); cfc2.Parent = cnFrame
+local cnL = Instance.new("UIListLayout"); cnL.SortOrder = Enum.SortOrder.LayoutOrder; cnL.Parent = cnFrame
+local function cnLog(lvl, msg)
+    local line = Instance.new("TextLabel")
+    line.Size = UDim2.new(1,-16,0,14); line.BackgroundTransparency = 1
+    line.Text = string.format("[%s] [%s] %s", os.date("%H:%M:%S"), lvl, msg)
+    line.TextColor3 = lvl == "WARN" and T().a or (lvl == "TASK" and Color3.fromRGB(143,180,255) or Color3.fromRGB(207,199,230))
+    line.TextSize = 11; line.Font = Enum.Font.Code; line.TextXAlignment = Enum.TextXAlignment.Left
+    line:SetAttribute("level", lvl); line.Parent = cnFrame
+    while #cnFrame:GetChildren() > 60 do
+        for _, c in ipairs(cnFrame:GetChildren()) do if c:IsA("TextLabel") then c:Destroy(); break end end
+    end
+end
+lvlBtn.MouseButton1Click:Connect(function()
+    lvlIdx = lvlIdx % #lvlList + 1
+    lvlBtn.Text = lvlList[lvlIdx]
+    for _, lbl in ipairs(cnFrame:GetChildren()) do
+        if lbl:IsA("TextLabel") then
+            lbl.Visible = (lvlIdx == 1) or (lbl:GetAttribute("level") == lvlList[lvlIdx])
+        end
+    end
+end)
+local clrBtn = Instance.new("TextButton")
+clrBtn.Size = UDim2.fromOffset(60,24); clrBtn.Position = UDim2.fromOffset(88,0)
+clrBtn.BackgroundColor3 = T().c3; clrBtn.BorderSizePixel = 0; clrBtn.Text = "Clear"
+clrBtn.TextColor3 = T().t; clrBtn.TextSize = 12; clrBtn.Font = Enum.Font.Gotham; clrBtn.Parent = cnCtl
+local clrc = Instance.new("UICorner"); clrc.CornerRadius = UDim.new(0,6); clrc.Parent = clrBtn
+clrBtn.MouseButton1Click:Connect(function()
+    for _, c in ipairs(cnFrame:GetChildren()) do if c:IsA("TextLabel") then c:Destroy() end end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if Hub.running then
+            local t = pickTask()
+            if t == "farm" then
+                if not Mov.tweening and not Mov.walking then goField() end
+            elseif t == "combat" then
+                doStickBug(); doAnt()
+                local ms = findMobs()
+                if #ms > 0 then attack(ms[1]) end
+            elseif t == "bosses" then doBosses()
+            elseif t == "convert" then doConvert()
+            elseif t == "planters" then doPlanters()
+            elseif t == "toys" then doBlender()
+            elseif t == "hive" then doHive()
+            elseif t == "rbc" then doRBC()
+            elseif t == "quests" then doQuests()
+            end
+        end
+    end
+end)
+
+local frameCount, fpsTimer, curFPS = 0, os.clock(), 60
+S.Run.RenderStepped:Connect(function()
+    frameCount = frameCount + 1
+    local nw = os.clock()
+    if nw - fpsTimer >= 0.5 then
+        curFPS = math.floor(frameCount / (nw - fpsTimer))
+        frameCount = 0; fpsTimer = nw
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(1)
+        collect()
+        sLblHome.Text = fmtN(Stats.sess)
+        hphHome.Text = fmtN(Stats.hph)
+        upHome.Text = fmtT(Stats.uptime)
+        fldHome.Text = Stats.field
+        hLbl.Text = "Session honey: "..fmtN(Stats.sess)
+        fpsLbl.Text = "FPS: "..curFPS
+        updateGraph(curFPS)
+        prevLbl.Text = Wh.buildText()
+        lastLbl.Text = Wh.lastSent > 0 and ("Last sent: "..fmtT(os.time() - Wh.lastSent).." ago") or "Last sent: never"
+        if C.webhookEnabled and C.webhookUrl ~= "" and (os.time() - Wh.lastSent) >= (C.webhookInterval or 60) then
+            task.spawn(function() Wh.send() end)
+        end
+    end
+end)
+
+if AR.enabled then local okb, msgb = AR.writeBoot(); if not okb then warn("["..N.."] boot: "..tostring(msgb)) end end
+
+if C.antiAFK then
+    pcall(function()
+        if S.VU then S.VU:CaptureController() end
+    end)
+    S.Players.LocalPlayer.Idled:Connect(function()
+        pcall(function()
+            if S.VU then S.VU:CaptureController(); S.VU:ClickButton2(Vector2.new()) end
+        end)
+    end)
+end
+
+S.UIS.InputBegan:Connect(function(inp, proc)
+    if proc then return end
+    if inp.KeyCode == Enum.KeyCode.F and S.UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+        sInput:CaptureFocus()
+    end
+    if inp.KeyCode == Enum.KeyCode.Escape and sInput:IsFocused() then
+        sInput:ReleaseFocus(); sRes.Visible = false
+    end
+end)
+
+stopBtn.MouseButton1Click:Connect(function()
+    Hub.running = not Hub.running
+    if Hub.running then
+        stopBtn.Text = "Stop all"; sLbl.Text = "Farming"
+        sDot.BackgroundColor3 = Color3.fromRGB(109,255,176); toast("Started")
+    else
+        stopBtn.Text = "Start all"; sLbl.Text = "Stopped"
+        sDot.BackgroundColor3 = Color3.fromRGB(255,93,108); Mov.stop(); toast("Stopped")
+    end
+end)
+
+buildBG(C.background or "hex")
+showPage("home")
+cnLog("INFO", "CRYVEX "..V.." loaded")
+toast("CRYVEX v"..V.." loaded")
+
+G[N] = {
+    version = V, config = C, unload = unloadAll,
+    save = function() saveCfg(C) end,
+    moveTo = Mov.moveTo, stop = Mov.stop,
+    autoReload = AR, webhook = Wh, stats = Stats,
+}
+
+end)
+
+if not ok then
+    warn("["..N.."] LOAD ERROR: "..tostring(err))
+    print("["..N.."] LOAD ERROR: "..tostring(err))
 else
-return (iL10lojl[llL1LIo]-(llL1LIo[8]%65536)*57755-(IIILIjiO1jLl%65536))%65536
+    print("["..N.."] v"..V.." loaded OK")
 end
-end
-end
-local L0iiLjLo=i000Lj001iI()
-local function l10lOlL(I10jOLIj0O1)
-if I10jOLIj0O1>200 then iLLjLjOOOL("VM function nesting limit exceeded",0) end
-local iO1j1o1oOli=ioL01o0i1iOii()
-local L1jLiO1l0L=ioL01o0i1iOii()
-if L1jLiO1l0L>1 then iLLjLjOOOL("VM invalid function flags",0) end
-local joOolLO1O1o=io0Oi01iiOoo()
-local jIj0oIjijL=joOolLO1O1o%65536
-local jj0OjOlLjjol0O=j1oiIIOjl0il()
-local liLlljLioli={}
-for l00L0olO0iIiI=1,jj0OjOlLjjol0O do local jiOollIL0ioILI=j1oiIIOjl0il() liLlljLioli[l00L0olO0iIiI]={jiOollIL0ioILI,lo1OlIoOo0()} end
-local L0IlIj1iojI=io0Oi01iiOoo()
-LlloiOijl00iO(L0IlIj1iojI*12)
-local iOLIji1j={}
-for l00L0olO0iIiI=1,L0IlIj1iojI do
-iOLIji1j[l00L0olO0iIiI]={j1oiIIOjl0il(),io0Oi01iiOoo(),io0Oi01iiOoo(),j1oiIIOjl0il()}
-for LlOl1iIiioiio=1,4 do jIj0oIjijL=(jIj0oIjijL*131+iOLIji1j[l00L0olO0iIiI][LlOl1iIiioiio]%65536+LlOl1iIiioiio)%65536 end
-end
-local jOji11jolIL=j1oiIIOjl0il()
-local jLOlLIjILijjO={}
-for l00L0olO0iIiI=1,jOji11jolIL do jLOlLIjILijjO[l00L0olO0iIiI]=l10lOlL(I10jOLIj0O1+1) end
-local lOO0j1IlLj1l=j1oiIIOjl0il()
-local ill0ll1j={}
-for l00L0olO0iIiI=1,lOO0j1IlLj1l do ill0ll1j[l00L0olO0iIiI]={ioL01o0i1iOii(),j1oiIIOjl0il()} end
-local llL1LIo={iO1j1o1oOli,L1jLiO1l0L,iOLIji1j,liLlljLioli,jLOlLIjILijjO,ill0ll1j,{},joOolLO1O1o}
-L0iiLjLo(llL1LIo,(IIILIjiO1jLl+54784+jIj0oIjijL)%65536)
-return llL1LIo
-end
-local function l11jLLLOLL(jI0jiIL1Il,jOIo1LOLjOllO,jiOollIL0ioILI,L01ooloj1o)
-if jOIo1LOLjOllO[jiOollIL0ioILI]~=nil then return jOIo1LOLjOllO[jiOollIL0ioILI] end
-local iO0010l0l11OI=jI0jiIL1Il[jiOollIL0ioILI]
-local llIiIjLj1I=iO0010l0l11OI[1]
-local j0iLOiIoio=iO0010l0l11OI[2]
-local l1lllOo1iijOLi=(L01ooloj1o+llIiIjLj1I*251+1)%65536
-local LLljj1ijloIO={}
-for IIljj1I1ioiL1=1,#j0iLOiIoio do
-l1lllOo1iijOLi=(l1lllOo1iijOLi*40503+12345)%65536
-LLljj1ijloIO[IIljj1I1ioiL1]=i11LOO((ILII10lLi1i(j0iLOiIoio,IIljj1I1ioiL1)-LLOLLiILiL(l1lllOo1iijOLi/256)%256-IIljj1I1ioiL1*(L01ooloj1o%256))%256)
-end
-local IOLil1iLL=jjli0L(LLljj1ijloIO)
-if #IOLil1iLL<5 then iLLjLjOOOL("VM invalid constant",0) end
-local LlLoOLlO=ILII10lLi1i(IOLil1iLL,1)
-local iLLLiooOiIlj=ILII10lLi1i(IOLil1iLL,2)+ILII10lLi1i(IOLil1iLL,3)*256+ILII10lLi1i(IOLil1iLL,4)*65536+ILII10lLi1i(IOLil1iLL,5)*16777216
-if iLLLiooOiIlj~=#IOLil1iLL-5 or LlLoOLlO>4 then iLLjLjOOOL("VM invalid constant",0) end
-local LOOio1o=IIOlLl00IljI(IOLil1iLL,6,5+iLLLiooOiIlj)
-local lljOOlLjLO1iIO
-if LlLoOLlO==0 then lljOOlLjLO1iIO=l0II11oIlL0ji(LOOio1o) elseif LlLoOLlO==1 then lljOOlLjLO1iIO=LOOio1o elseif LlLoOLlO==2 then lljOOlLjLO1iIO=1/0 elseif LlLoOLlO==3 then lljOOlLjLO1iIO=-1/0 else lljOOlLjLO1iIO=0/0 end
-jOIo1LOLjOllO[jiOollIL0ioILI]=lljOOlLjLO1iIO
-return lljOOlLjLO1iIO
-end
-local Lojo00i={}
-local L1Ooloi0lo=j1oiIIOjl0il()
-for jj00ijOiII=1,L1Ooloi0lo do local L1jLiO1l0L=j1oiIIOjl0il() local jj0OjOlLjjol0O=j1oiIIOjl0il() Lojo00i[L1jLiO1l0L]=jj0OjOlLjjol0O end
-local j0IL0IOl1Oij=l10lOlL(0)
-if jOji11jolIL~=#Ij0liI1Iil+1 then iLLjLjOOOL("VM trailing payload data",0) end
-Ij0liI1Iil=nil
-joo0lLloL1=nil
-local Ij1ojL0oO
-local function ll1ooi(j0IL0IOl1Oij,ill0ll1j)
-return function(...) return Ij1ojL0oO(j0IL0IOl1Oij,ill0ll1j,IiOIjo1l(...)) end
-end
-Ij1ojL0oO=function(j0IL0IOl1Oij,ill0ll1j,I0joj1I0)
-local jjO1oL1LL1I={}
-local lO11lo1O=0
-local iO1j1o1oOli=j0IL0IOl1Oij[1]
-local j1LoILLO=I0joj1I0.n
-for L1jLiO1l0L=1,iO1j1o1oOli do jjO1oL1LL1I[L1jLiO1l0L-1]=I0joj1I0[L1jLiO1l0L] end
-local l0IiljIjl,Lo10OlILloOlOL={},0
-if j0IL0IOl1Oij[2]==1 then Lo10OlILloOlOL=j1LoILLO-iO1j1o1oOli; if Lo10OlILloOlOL<0 then Lo10OlILloOlOL=0 end; for L1jLiO1l0L=1,Lo10OlILloOlOL do l0IiljIjl[L1jLiO1l0L]=I0joj1I0[iO1j1o1oOli+L1jLiO1l0L] end end
-local iOLIji1j,liLlljLioli,jLOlLIjILijjO=j0IL0IOl1Oij[3],j0IL0IOl1Oij[4],j0IL0IOl1Oij[5]
-local joi1j0iLLlolIL=j0IL0IOl1Oij[7]
-local lj01OOli=1
-local lOO0j1IlLj1l=0
-while true do
-local IIilljOojl=iOLIji1j[lj01OOli]
-if IIilljOojl==nil then iLLjLjOOOL("VM invalid instruction address",0) end
-local jjLoILo0ilL0j=(j0IL0IOl1Oij[8]+lj01OOli*65599)%4294967296
-lj01OOli=lj01OOli+1
-jjLoILo0ilL0j=(jjLoILo0ilL0j*1664525+1013904223)%4294967296
-local ilLO10o1looiI=(IIilljOojl[1]-jjLoILo0ilL0j)%65536
-jjLoILo0ilL0j=(jjLoILo0ilL0j*1664525+1013904223)%4294967296
-local L1jLiO1l0L=(IIilljOojl[4]-jjLoILo0ilL0j)%65536
-jjLoILo0ilL0j=(jjLoILo0ilL0j*1664525+1013904223)%4294967296
-local jj0OjOlLjjol0O=(IIilljOojl[2]-jjLoILo0ilL0j)%4294967296
-jjLoILo0ilL0j=(jjLoILo0ilL0j*1664525+1013904223)%4294967296
-local l00L0olO0iIiI=(IIilljOojl[3]-jjLoILo0ilL0j)%4294967296
-local L0IlIj1iojI=Lojo00i[ilLO10o1looiI]
-if (lj01OOli*lj01OOli+lj01OOli)%2~=0 then lO11lo1O=lO11lo1O+2 end
-if (L0IlIj1iojI*L0IlIj1iojI+L0IlIj1iojI)%2==1 then lO11lo1O=lO11lo1O-7 end
-if (L0IlIj1iojI*L0IlIj1iojI)%4==2 then lO11lo1O=lO11lo1O+7 end
-if (lj01OOli*lj01OOli*lj01OOli-lj01OOli)%6~=0 then lO11lo1O=lO11lo1O+1 end
-if L0IlIj1iojI==5 then
-local iO0010l0l11OI,llIiIjLj1I=jjO1oL1LL1I[jj0OjOlLjjol0O],jjO1oL1LL1I[l00L0olO0iIiI];jjO1oL1LL1I[L1jLiO1l0L]=(iO0010l0l11OI>llIiIjLj1I)
-elseif L0IlIj1iojI==44 then
-jjO1oL1LL1I[L1jLiO1l0L]=ill0ll1j[jj0OjOlLjjol0O+1][1]
-elseif L0IlIj1iojI==4 then
-local j0iLOiIoio
-if jj0OjOlLjjol0O==0 then j0iLOiIoio=lOO0j1IlLj1l-L1jLiO1l0L-1 else j0iLOiIoio=jj0OjOlLjjol0O end
-local llIiIjLj1I=jjO1oL1LL1I[L1jLiO1l0L]
-for iO0010l0l11OI=1,j0iLOiIoio do llIiIjLj1I[l00L0olO0iIiI+iO0010l0l11OI]=jjO1oL1LL1I[L1jLiO1l0L+iO0010l0l11OI] end
-elseif L0IlIj1iojI==2 then
-jjO1oL1LL1I[L1jLiO1l0L][jjO1oL1LL1I[jj0OjOlLjjol0O]]=jjO1oL1LL1I[l00L0olO0iIiI]
-elseif L0IlIj1iojI==36 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O]/jjO1oL1LL1I[l00L0olO0iIiI]
-elseif L0IlIj1iojI==33 then
-lO11lo1O=(lO11lo1O+jj0OjOlLjjol0O)%(l00L0olO0iIiI+1)
-elseif L0IlIj1iojI==31 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O]*jjO1oL1LL1I[l00L0olO0iIiI]
-elseif L0IlIj1iojI==35 then
-jjO1oL1LL1I[L1jLiO1l0L]={jjO1oL1LL1I[jj0OjOlLjjol0O]}
-elseif L0IlIj1iojI==13 then
-local llIiIjLj1I=jjO1oL1LL1I[L1jLiO1l0L]
-local j0iLOiIoio
-if jj0OjOlLjjol0O==0 then j0iLOiIoio=lOO0j1IlLj1l-L1jLiO1l0L-1 else j0iLOiIoio=jj0OjOlLjjol0O-1 end
-local l1lllOo1iijOLi={}
-for iO0010l0l11OI=1,j0iLOiIoio do l1lllOo1iijOLi[iO0010l0l11OI]=jjO1oL1LL1I[L1jLiO1l0L+iO0010l0l11OI] end
-local LLljj1ijloIO=IiOIjo1l(llIiIjLj1I(ljI1olo0O0LL(l1lllOo1iijOLi,1,j0iLOiIoio)))
-if l00L0olO0iIiI==0 then
-local IIljj1I1ioiL1=LLljj1ijloIO.n
-for iO0010l0l11OI=1,IIljj1I1ioiL1 do jjO1oL1LL1I[L1jLiO1l0L+iO0010l0l11OI-1]=LLljj1ijloIO[iO0010l0l11OI] end
-lOO0j1IlLj1l=L1jLiO1l0L+IIljj1I1ioiL1
-else
-for iO0010l0l11OI=1,l00L0olO0iIiI-1 do jjO1oL1LL1I[L1jLiO1l0L+iO0010l0l11OI-1]=LLljj1ijloIO[iO0010l0l11OI] end
-end
-elseif L0IlIj1iojI==39 then
-local llIiIjLj1I=jjO1oL1LL1I[L1jLiO1l0L]
-local IOLil1iLL=jjO1oL1LL1I[L1jLiO1l0L+1]
-local LlLoOLlO=jjO1oL1LL1I[L1jLiO1l0L+2]
-local LLljj1ijloIO=IiOIjo1l(llIiIjLj1I(IOLil1iLL,LlLoOLlO))
-local IIljj1I1ioiL1=LLljj1ijloIO[1]
-if IIljj1I1ioiL1~=nil then
-jjO1oL1LL1I[L1jLiO1l0L+2]=IIljj1I1ioiL1
-for iO0010l0l11OI=1,jj0OjOlLjjol0O do jjO1oL1LL1I[L1jLiO1l0L+3+iO0010l0l11OI-1]=LLljj1ijloIO[iO0010l0l11OI] end
-lj01OOli=l00L0olO0iIiI+1
-end
-elseif L0IlIj1iojI==1 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O]//jjO1oL1LL1I[l00L0olO0iIiI]
-elseif L0IlIj1iojI==15 then
-jjO1oL1LL1I[L1jLiO1l0L]=-jjO1oL1LL1I[jj0OjOlLjjol0O]
-elseif L0IlIj1iojI==38 then
-jjO1oL1LL1I[L1jLiO1l0L]=(jjO1oL1LL1I[jj0OjOlLjjol0O]~=jjO1oL1LL1I[l00L0olO0iIiI])
-elseif L0IlIj1iojI==29 then
-local iO0010l0l11OI,llIiIjLj1I=jjO1oL1LL1I[jj0OjOlLjjol0O],jjO1oL1LL1I[l00L0olO0iIiI];jjO1oL1LL1I[L1jLiO1l0L]=iO0010l0l11OI%llIiIjLj1I
-elseif L0IlIj1iojI==21 then
-local iO0010l0l11OI=jjO1oL1LL1I[L1jLiO1l0L]
-if IjjLOO(iO0010l0l11OI)~=iiOlL0i1 then
-local llIiIjLj1I=IjIOOL01Ii(iO0010l0l11OI)
-if llIiIjLj1I~=nil and IjjLOO(llIiIjLj1I)~=I0O1lll1jOjLoj then iLLjLjOOOL("Protected iterator metatables require an explicit iterator function",0) end
-local j0iLOiIoio=llIiIjLj1I and LLljIj(llIiIjLj1I,lLIjIIl)
-if j0iLOiIoio~=nil then
-jjO1oL1LL1I[L1jLiO1l0L],jjO1oL1LL1I[L1jLiO1l0L+1],jjO1oL1LL1I[L1jLiO1l0L+2]=j0iLOiIoio(iO0010l0l11OI)
-elseif IjjLOO(iO0010l0l11OI)==I0O1lll1jOjLoj and (llIiIjLj1I==nil or LLljIj(llIiIjLj1I,iOjOl11j1OOo)==nil) then
-jjO1oL1LL1I[L1jLiO1l0L],jjO1oL1LL1I[L1jLiO1l0L+1],jjO1oL1LL1I[L1jLiO1l0L+2]=jOOjj00oooIi,iO0010l0l11OI,nil
-end
-end
-elseif L0IlIj1iojI==43 then
-jjO1oL1LL1I[L1jLiO1l0L]=(jjO1oL1LL1I[jj0OjOlLjjol0O]==jjO1oL1LL1I[l00L0olO0iIiI])
-elseif L0IlIj1iojI==19 then
-jjO1oL1LL1I[L1jLiO1l0L]=#jjO1oL1LL1I[jj0OjOlLjjol0O]
-elseif L0IlIj1iojI==14 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O]^jjO1oL1LL1I[l00L0olO0iIiI]
-elseif L0IlIj1iojI==7 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O]
-elseif L0IlIj1iojI==16 then
-local iO0010l0l11OI=l11jLLLOLL(liLlljLioli,joi1j0iLLlolIL,jj0OjOlLjjol0O+1,L0iiLjLo(j0IL0IOl1Oij));jjO1oL1LL1I[L1jLiO1l0L]=iO0010l0l11OI
-elseif L0IlIj1iojI==27 then
-jjO1oL1LL1I[L1jLiO1l0L]=(jj0OjOlLjjol0O~=0)
-elseif L0IlIj1iojI==40 then
-jjO1oL1LL1I[L1jLiO1l0L]={}
-elseif L0IlIj1iojI==41 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O][1]
-elseif L0IlIj1iojI==24 then
-jjO1oL1LL1I[jj0OjOlLjjol0O][1]=jjO1oL1LL1I[L1jLiO1l0L]
-elseif L0IlIj1iojI==8 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O]+jjO1oL1LL1I[l00L0olO0iIiI]
-elseif L0IlIj1iojI==42 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O]..jjO1oL1LL1I[l00L0olO0iIiI]
-elseif L0IlIj1iojI==34 then
-local iO0010l0l11OI,llIiIjLj1I=jjO1oL1LL1I[jj0OjOlLjjol0O],jjO1oL1LL1I[l00L0olO0iIiI];jjO1oL1LL1I[L1jLiO1l0L]=(iO0010l0l11OI<llIiIjLj1I)
-elseif L0IlIj1iojI==22 then
-ill0ll1j[jj0OjOlLjjol0O+1][1]=jjO1oL1LL1I[L1jLiO1l0L]
-elseif L0IlIj1iojI==6 then
-for iO0010l0l11OI=L1jLiO1l0L,L1jLiO1l0L+2 do
-jjO1oL1LL1I[iO0010l0l11OI]=l0II11oIlL0ji(jjO1oL1LL1I[iO0010l0l11OI])
-if jjO1oL1LL1I[iO0010l0l11OI]==nil then iLLjLjOOOL("Numeric for bounds and step must be numbers",0) end
-end
-local llIiIjLj1I=jjO1oL1LL1I[L1jLiO1l0L+2]
-local j0iLOiIoio
-if llIiIjLj1I>0 then j0iLOiIoio=jjO1oL1LL1I[L1jLiO1l0L]<=jjO1oL1LL1I[L1jLiO1l0L+1] else j0iLOiIoio=jjO1oL1LL1I[L1jLiO1l0L]>=jjO1oL1LL1I[L1jLiO1l0L+1] end
-if j0iLOiIoio then jjO1oL1LL1I[L1jLiO1l0L+3]=jjO1oL1LL1I[L1jLiO1l0L] else lj01OOli=jj0OjOlLjjol0O+1 end
-elseif L0IlIj1iojI==9 then
-if (not not jjO1oL1LL1I[L1jLiO1l0L])==(jj0OjOlLjjol0O~=0) then lj01OOli=l00L0olO0iIiI+1 end
-elseif L0IlIj1iojI==32 then
-for iO0010l0l11OI=L1jLiO1l0L,L1jLiO1l0L+jj0OjOlLjjol0O do jjO1oL1LL1I[iO0010l0l11OI]=nil end
-elseif L0IlIj1iojI==23 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O][jjO1oL1LL1I[l00L0olO0iIiI]]
-elseif L0IlIj1iojI==28 then
-local llIiIjLj1I=jLOlLIjILijjO[jj0OjOlLjjol0O+1]
-local l1lllOo1iijOLi={}
-local LLljj1ijloIO=llIiIjLj1I[6]
-for iO0010l0l11OI=1,#LLljj1ijloIO do
-local IIljj1I1ioiL1=LLljj1ijloIO[iO0010l0l11OI]
-if IIljj1I1ioiL1[1]==1 then l1lllOo1iijOLi[iO0010l0l11OI]=jjO1oL1LL1I[IIljj1I1ioiL1[2]] else l1lllOo1iijOLi[iO0010l0l11OI]=ill0ll1j[IIljj1I1ioiL1[2]+1] end
-end
-jjO1oL1LL1I[L1jLiO1l0L]=ll1ooi(llIiIjLj1I,l1lllOo1iijOLi)
-elseif L0IlIj1iojI==18 then
-jjO1oL1LL1I[L1jLiO1l0L]=(jjO1oL1LL1I[jj0OjOlLjjol0O]<=jjO1oL1LL1I[l00L0olO0iIiI])
-elseif L0IlIj1iojI==37 then
-jjO1oL1LL1I[L1jLiO1l0L]=not jjO1oL1LL1I[jj0OjOlLjjol0O]
-elseif L0IlIj1iojI==26 then
-lj01OOli=jj0OjOlLjjol0O+1
-elseif L0IlIj1iojI==10 then
-jjO1oL1LL1I[L1jLiO1l0L]=L0IjII1L[l11jLLLOLL(liLlljLioli,joi1j0iLLlolIL,jj0OjOlLjjol0O+1,L0iiLjLo(j0IL0IOl1Oij))]
-elseif L0IlIj1iojI==25 then
-jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[L1jLiO1l0L]+jjO1oL1LL1I[L1jLiO1l0L+2]
-local llIiIjLj1I=jjO1oL1LL1I[L1jLiO1l0L+2]
-local j0iLOiIoio
-if llIiIjLj1I>0 then j0iLOiIoio=jjO1oL1LL1I[L1jLiO1l0L]<=jjO1oL1LL1I[L1jLiO1l0L+1] else j0iLOiIoio=jjO1oL1LL1I[L1jLiO1l0L]>=jjO1oL1LL1I[L1jLiO1l0L+1] end
-if j0iLOiIoio then jjO1oL1LL1I[L1jLiO1l0L+3]=jjO1oL1LL1I[L1jLiO1l0L]; lj01OOli=jj0OjOlLjjol0O+1 end
-elseif L0IlIj1iojI==17 then
-jjO1oL1LL1I[L1jLiO1l0L+1]=jjO1oL1LL1I[jj0OjOlLjjol0O]; jjO1oL1LL1I[L1jLiO1l0L]=jjO1oL1LL1I[jj0OjOlLjjol0O][jjO1oL1LL1I[l00L0olO0iIiI]]
-elseif L0IlIj1iojI==11 then
-local iO0010l0l11OI=l11jLLLOLL(liLlljLioli,joi1j0iLLlolIL,jj0OjOlLjjol0O+1,L0iiLjLo(j0IL0IOl1Oij));local llIiIjLj1I=jjO1oL1LL1I[L1jLiO1l0L];L0IjII1L[iO0010l0l11OI]=llIiIjLj1I
-elseif L0IlIj1iojI==3 then
-if jj0OjOlLjjol0O==0 then
-for iO0010l0l11OI=1,Lo10OlILloOlOL do jjO1oL1LL1I[L1jLiO1l0L+iO0010l0l11OI-1]=l0IiljIjl[iO0010l0l11OI] end
-lOO0j1IlLj1l=L1jLiO1l0L+Lo10OlILloOlOL
-else
-for iO0010l0l11OI=1,jj0OjOlLjjol0O-1 do jjO1oL1LL1I[L1jLiO1l0L+iO0010l0l11OI-1]=l0IiljIjl[iO0010l0l11OI] end
-end
-elseif L0IlIj1iojI==20 then
-local iO0010l0l11OI,llIiIjLj1I=jjO1oL1LL1I[jj0OjOlLjjol0O],jjO1oL1LL1I[l00L0olO0iIiI];jjO1oL1LL1I[L1jLiO1l0L]=(iO0010l0l11OI>=llIiIjLj1I)
-elseif L0IlIj1iojI==30 then
-local j0iLOiIoio
-if jj0OjOlLjjol0O==0 then j0iLOiIoio=lOO0j1IlLj1l-L1jLiO1l0L else j0iLOiIoio=jj0OjOlLjjol0O-1 end
-local l1lllOo1iijOLi={}
-for iO0010l0l11OI=1,j0iLOiIoio do l1lllOo1iijOLi[iO0010l0l11OI]=jjO1oL1LL1I[L1jLiO1l0L+iO0010l0l11OI-1] end
-return ljI1olo0O0LL(l1lllOo1iijOLi,1,j0iLOiIoio)
-elseif L0IlIj1iojI==12 then
-local iO0010l0l11OI,llIiIjLj1I=jjO1oL1LL1I[jj0OjOlLjjol0O],jjO1oL1LL1I[l00L0olO0iIiI];jjO1oL1LL1I[L1jLiO1l0L]=iO0010l0l11OI-llIiIjLj1I
-else iLLjLjOOOL() end
-end
-return lO11lo1O
-end
-return Ij1ojL0oO(j0IL0IOl1Oij,{},IiOIjo1l(...))
