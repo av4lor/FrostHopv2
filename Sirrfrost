@@ -1,5 +1,5 @@
 --[[
-CRYVEX | Stage 5: UI + detection + automation + dynamic all-field support
+CRYVEX | Stage 6: UI + all-field support + priority-aware token intelligence
 
 Purpose:
   Recreate the supplied Stinger Hub HTML interface in Roblox Luau, with the
@@ -11,7 +11,7 @@ Important status:
   - Implemented controls are wired to automation; unfinished controls remain
     explicitly pending rather than pretending to work.
   - Farming, Auto Dig, sprinklers and rare-token tweening are implemented here.
-  - Stage 5 adds live field discovery so every field zone exposed by BSS is selectable, including future/new zones.
+  - Stage 5 adds live field discovery. Stage 6 adds priority-aware token snapshots and rare targeting.
 
 Run as a LocalScript in a Roblox client or in an executor that provides the
 normal Roblox client APIs. Executor file APIs and gethui are optional.
@@ -2777,29 +2777,151 @@ if Config.autofarm then task.defer(startFarm) end
 -- Re-evaluate optional capabilities after UI initialization for diagnostics.
 local caps = getCapabilities()
 log("INFO", "Compatibility profile: " .. tostring(caps.executor))
-log("INFO", "Stage 4 automation modules registered; in-game validation still required")
-
-ENV[APP_KEY] = App
-return App
-
+log("INFO", "Stage 6 token intelligence registered; in-game validation still required")
 
 --[[
-CRYVEX Stage 5 additions
-- Live discovery of every field zone under FlowerZones / supported aliases.
-- Adds an explicit All Fields selection and includes dynamically discovered zones.
-- Supports field zones represented by either BaseParts or Models with a BasePart.
-- Re-discovers field zones when farming starts, so fields streamed/loaded later are included.
+CRYVEX Stage 5 additions (moved before export so they are callable).
 ]]
 function App.GetAllFields()
     refreshFieldNames()
     local result = {}
     for _, name in ipairs(FieldNames) do
         local zone = getFieldByName(name)
-        if zone then table.insert(result, { name = name, position = zone.Position, size = zone.Size }) end
+        if zone then
+            local part = zone:IsA("BasePart") and zone or zone:FindFirstChildWhichIsA("BasePart", true)
+            if part then table.insert(result, { name = name, position = part.Position, size = part.Size }) end
+        end
     end
     return result
 end
 function App.RefreshFields()
     refreshFieldNames()
-    return FieldNames
+    return table.clone(FieldNames)
 end
+
+--[[
+CRYVEX Stage 6: token intelligence.
+Adds a consistent token snapshot API and priority-aware rare target selection.
+It deliberately does not fabricate token pickup: Roblox collectible pickup is
+server/game controlled and proximity-based. Movement only approaches visible
+collectibles; the game must confirm collection by removing the collectible.
+]]
+local function tokenPriorityIndex(token)
+    local key = string.lower(tostring(token.Name)):gsub("[^%w]", "")
+    local icon = getTokenIcon(token)
+    local configured = Config.token_priority
+    if type(configured) == "table" then
+        for index, label in ipairs(configured) do
+            local labelKey = string.lower(tostring(label)):gsub("[^%w]", "")
+            if key == labelKey or (labelKey ~= "" and string.find(key, labelKey, 1, true)) then
+                return index
+            end
+        end
+    end
+    -- Rare resource tiers: user-configured order in rare_items wins when present.
+    if type(Config.rare_items) == "table" then
+        for index, label in ipairs(Config.rare_items) do
+            local labelKey = string.lower(tostring(label)):gsub("[^%w]", "")
+            if key == labelKey or (labelKey ~= "" and string.find(key, labelKey, 1, true)) then
+                return index
+            end
+        end
+    end
+    if isRareToken(token) then return 100 end
+    if icon ~= "" then return 500 end
+    return 900
+end
+
+local function getTokenSnapshot(maxDistance)
+    local _, humanoid, root = getCharacterParts()
+    if not root then return {}, "Character root unavailable" end
+    local results = {}
+    local limit = math.max(25, tonumber(maxDistance) or 600)
+    for _, token in ipairs(getTrackedTokens()) do
+        if token.Parent and token:IsA("BasePart") and token.Transparency < 0.95 then
+            local distance = (token.Position - root.Position).Magnitude
+            if distance <= limit then
+                local rare = isRareToken(token)
+                results[#results + 1] = {
+                    instance = token,
+                    name = token.Name,
+                    icon = getTokenIcon(token),
+                    position = token.Position,
+                    distance = distance,
+                    rare = rare,
+                    priority = tokenPriorityIndex(token),
+                    visible = token.Transparency < 0.1,
+                }
+            end
+        end
+    end
+    table.sort(results, function(a, b)
+        if a.priority ~= b.priority then return a.priority < b.priority end
+        if a.rare ~= b.rare then return a.rare end
+        return a.distance < b.distance
+    end)
+    return results, "ok"
+end
+
+local function getBestPriorityRare(maxDistance)
+    local targets, status = getTokenSnapshot(maxDistance)
+    if status ~= "ok" then return nil, status end
+    for _, target in ipairs(targets) do
+        if target.rare and target.visible and target.instance.Parent and rareAllowed(target.instance) then
+            return target, "ok"
+        end
+    end
+    return nil, "No eligible rare token in range"
+end
+
+function App.GetTokenTargets(maxDistance)
+    return getTokenSnapshot(maxDistance)
+end
+function App.GetBestTokenTarget(maxDistance)
+    return getBestPriorityRare(maxDistance)
+end
+function App.GetTokenSnapshot(maxDistance)
+    return getTokenSnapshot(maxDistance)
+end
+
+-- Override the Stage 4 nearest-rare scan with priority-first selection.
+local function startPriorityRareCollector()
+    if Automation.RareRunning then return end
+    Automation.RareGeneration += 1
+    local generation = Automation.RareGeneration
+    Automation.RareRunning = true
+    task.spawn(function()
+        while Automation.RareGeneration == generation and Config.fast_rare == true
+            and Config.tween_rare ~= false do
+            local character, humanoid, root = getCharacterParts()
+            if character and root and humanoid and humanoid.Health > 0
+                and not Automation.ActiveMover and not Automation.PlacingSprinklers then
+                local target = getBestPriorityRare(600)
+                if target and target.instance and target.instance.Parent then
+                    updateStatus("Priority rare: " .. tostring(target.name), true)
+                    tweenToRare(target.instance, generation)
+                    -- Wait for server-confirmed disappearance before retargeting.
+                    local confirmUntil = os.clock() + 1.25
+                    while Automation.RareGeneration == generation and target.instance.Parent
+                        and os.clock() < confirmUntil do task.wait(0.08) end
+                end
+            end
+            task.wait(0.16)
+        end
+        if Automation.RareGeneration == generation then
+            clearRareMover()
+            Automation.RareRunning = false
+        end
+    end)
+end
+
+-- Keep UI adapters and loaded settings intact while switching the collector.
+startRareCollector = startPriorityRareCollector
+if Config.fast_rare and Config.tween_rare ~= false then
+    cancelRareTween()
+    task.defer(startPriorityRareCollector)
+end
+
+
+ENV[APP_KEY] = App
+return App
