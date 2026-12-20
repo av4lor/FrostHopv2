@@ -1,47 +1,47 @@
-local Players = game.Players
-local TweenService = game.TweenService
-local UserInputService = game.UserInputService
-local RunService = game.RunService
-local HttpService = game.HttpService
-local CollectionService = game.CollectionService
-local ReplicatedStorage = game.ReplicatedStorage
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
-    warn("[CRYVEX] LocalPlayer is not available.")
+    for _ = 1, 100 do
+        LocalPlayer = Players.LocalPlayer
+        if LocalPlayer then break end
+        task.wait(0.1)
+    end
+end
+if not LocalPlayer then
+    warn("[CRYVEX] LocalPlayer did not become available.")
     return
 end
 
 local ENV = _G
 if type(getgenv) == "function" then
-    local envOk, executorEnv = pcall(getgenv)
-    if envOk and type(executorEnv) == "table" then
-        ENV = executorEnv
-    end
+    local ok, candidate = pcall(getgenv)
+    if ok and type(candidate) == "table" then ENV = candidate end
 end
 local APP_KEY = "CRYVEX"
 local CONFIG_FILE = "CRYVEX/config.json"
 
-if ENV[APP_KEY] and type(ENV[APP_KEY].Destroy) == "function" then
-    pcall(ENV[APP_KEY].Destroy)
+if type(ENV[APP_KEY]) == "table" then
+    local oldDestroy = ENV[APP_KEY].Destroy
+    if type(oldDestroy) == "function" then pcall(oldDestroy) end
 end
 
 local function getGuiParent()
     if type(gethui) == "function" then
         local ok, result = pcall(gethui)
-        if ok and typeof(result) == "Instance" then
-            return result
-        end
+        if ok and typeof(result) == "Instance" then return result end
     end
-    local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-    if not playerGui then
-        playerGui = LocalPlayer:WaitForChild("PlayerGui", 15)
-    end
-    if playerGui then
-        return playerGui
-    end
-    error("CRYVEX could not find a valid GUI parent")
+    return LocalPlayer:WaitForChild("PlayerGui")
 end
+
+local GuiParent = getGuiParent()
 
 local Palette = {
     Honey = {
@@ -100,17 +100,17 @@ local SliderStyles = { "Solid glow", "Flow", "Stripes", "Segments", "Glass", "Pu
 local BackgroundStyles = { "Hex swarm", "Aurora", "Grid", "Stars", "None" }
 local FieldNames = { "Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field", "Clover Field", "Spider Field", "Strawberry Field", "Bamboo Field", "Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch", "Pine Tree Forest", "Rose Field", "Mountain Top Field", "Coconut Field", "Pepper Patch" }
 
-FieldNames.GetLiveZoneFolder = function()
+local function getLiveFieldZoneFolder()
     for _, folderName in ipairs({ "FlowerZones", "Flower Zones", "FieldZones" }) do
         local folder = workspace:FindFirstChild(folderName)
         if folder then return folder end
     end
     return nil
 end
-FieldNames.Refresh = function()
+local function refreshFieldNames()
     local seen = {}
     for _, name in ipairs(FieldNames) do seen[string.lower(name)] = true end
-    local folder = FieldNames.GetLiveZoneFolder()
+    local folder = getLiveFieldZoneFolder()
     if folder then
         for _, zone in ipairs(folder:GetChildren()) do
             if (zone:IsA("BasePart") or zone:IsA("Model")) and not seen[string.lower(zone.Name)] then
@@ -129,8 +129,7 @@ FieldNames.Refresh = function()
         return a < b
     end)
 end
-FieldNames.Refresh()
-local NectarNames = { "Satisfying", "Motivating", "Invigorating", "Refreshing", "Comforting" }
+refreshFieldNames()
 local TokenNames = { "Token Link", "Bear Morph", "Inspire", "Baby Love", "Target Practice", "Inferno", "Red Boost", "Mind Hack", "Smile Token", "Map Corruption", "Red Pulse", "Glitch" }
 local TaskPriorities = { "Convert Pollen at Hive", "Collect Rare Tokens", "Ant Challenge", "Stick Bug Challenge", "Toys", "Planters", "Quests", "Puffshrooms", "Sprouts", "Combat" }
 local FieldPriorities = { "Coconut Combo", "Collect Star Showers", "Collect Token Link", "Hit Precise Crosshairs", "Collect Smiley Tokens", "Collect Petal Drops", "Collect Duped Tokens", "Walk Through Flames", "Collect Field Tokens", "Play Puppy Ball", "Catch Falling Coconuts", "Collect Pollen Blooms" }
@@ -456,7 +455,7 @@ ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.DisplayOrder = 999
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = getGuiParent()
+ScreenGui.Parent = GuiParent
 
 local Root = Instance.new("Frame")
 Root.Name = "Root"
@@ -528,7 +527,6 @@ corner(Main, 14)
 outline(Main, getTheme().Border, 0.15, 1)
 
 local MainScale = make("UIScale", { Scale = 1 }, Main)
-local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
 local function updateScale()
     local camera = workspace.CurrentCamera
     if not camera then return end
@@ -726,7 +724,7 @@ for index = 1, 16 do
 end
 
 local Shell = make("Frame", { Name = "Shell", BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, -20), Position = UDim2.fromOffset(10, 10), ZIndex = 1 }, Main)
-local ShellLayout = make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, Shell)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, Shell)
 
 local AppFrame = make("Frame", { Name = "App", BackgroundColor3 = Color3.fromRGB(12, 8, 22), BackgroundTransparency = 0.1, BorderSizePixel = 0, Size = UDim2.new(1, -92, 1, 0), LayoutOrder = 1, ClipsDescendants = true }, Shell)
 corner(AppFrame, 12)
@@ -807,11 +805,11 @@ corner(WidgetStop, 6)
 
 local FPSWidget = makeWidget("MONITOR")
 FPSWidget.Size = UDim2.new(1, 0, 0, 154)
-local FPSCurrent = text(FPSWidget, "FPS\n—", 10, getTheme().Text, Enum.Font.Gotham, Enum.TextXAlignment.Center)
+local FPSCurrent = text(FPSWidget, "FPS\n--", 10, getTheme().Text, Enum.Font.Gotham, Enum.TextXAlignment.Center)
 FPSCurrent.Position = UDim2.fromOffset(3, 30); FPSCurrent.Size = UDim2.new(1, -6, 0, 33); FPSCurrent.TextWrapped = true
-local FPSAverage = text(FPSWidget, "AVG\n—", 10, getTheme().Muted, Enum.Font.Gotham, Enum.TextXAlignment.Center)
+local FPSAverage = text(FPSWidget, "AVG\n--", 10, getTheme().Muted, Enum.Font.Gotham, Enum.TextXAlignment.Center)
 FPSAverage.Position = UDim2.fromOffset(3, 65); FPSAverage.Size = UDim2.new(1, -6, 0, 33); FPSAverage.TextWrapped = true
-local FPSMinMax = text(FPSWidget, "MIN / MAX\n— / —", 9, getTheme().Muted, Enum.Font.Gotham, Enum.TextXAlignment.Center)
+local FPSMinMax = text(FPSWidget, "MIN / MAX\n-- / --", 9, getTheme().Muted, Enum.Font.Gotham, Enum.TextXAlignment.Center)
 FPSMinMax.Position = UDim2.fromOffset(3, 100); FPSMinMax.Size = UDim2.new(1, -6, 0, 32); FPSMinMax.TextWrapped = true
 local FPSReset = make("TextButton", { Text = "Reset", Font = Enum.Font.GothamMedium, TextSize = 10, TextColor3 = getTheme().Text, BackgroundColor3 = getTheme().Surface3, BorderSizePixel = 0, Position = UDim2.new(0, 6, 1, -25), Size = UDim2.new(1, -12, 0, 19) }, FPSWidget)
 corner(FPSReset, 6)
@@ -1279,7 +1277,6 @@ local function createPage(id, titleValue)
 
     local pageData = { page = page, grid = cardGrid, title = heading }
     if GRID_PAGES[id] then
-
         local left = make("Frame", { Name = "LeftColumn", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(0.5, -5, 0, 0), AutomaticSize = Enum.AutomaticSize.Y }, cardGrid)
         local right = make("Frame", { Name = "RightColumn", BackgroundTransparency = 1, Position = UDim2.new(0.5, 5, 0, 0), Size = UDim2.new(0.5, -5, 0, 0), AutomaticSize = Enum.AutomaticSize.Y }, cardGrid)
         local leftLayout = make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, left)
@@ -1424,19 +1421,30 @@ do
     reset.Activated:Connect(function() Runtime.StartedAt = os.clock(); log("INFO", "Session uptime reset"); showToast("Session timer reset") end)
     startStop.Activated:Connect(function()
         if not Runtime.Enabled then
-            Runtime.Enabled = true
-            startStop.Text = "Stop all"
-            updateStatus("Start requested • automation adapters pending", false)
-            log("WARN", "Start all requested but no automation adapters have been registered")
-            showToast("Automation modules are not connected yet")
+            local started = 0
+            for name, adapter in pairs(Runtime.Adapters) do
+                if Config[name] == true then
+                    local ok = safeCall(adapter, true, Config)
+                    if ok then started += 1 end
+                end
+            end
+            Runtime.Enabled = started > 0
+            startStop.Text = Runtime.Enabled and "Stop all" or "Start all"
+            updateStatus(Runtime.Enabled and "Enabled configured automation" or "No enabled automation adapters", Runtime.Enabled)
+            showToast(Runtime.Enabled and ("Started " .. tostring(started) .. " enabled setting(s)") or "No enabled automation settings")
         else
-            Runtime.Enabled = false
+            if type(Runtime.StopAll) == "function" then
+                Runtime.StopAll()
+            else
+                Runtime.Enabled = false
+                updateStatus("Stopped", false)
+            end
             startStop.Text = "Start all"
-            updateStatus("Stopped", false)
-            for name, adapter in pairs(Runtime.Adapters) do safeCall(adapter, false, Config) end
-            log("INFO", "Stop all requested")
         end
     end)
+    Runtime.StartButtonSetter = function(active)
+        startStop.Text = active and "Stop all" or "Start all"
+    end
     HomeControls[1].h = nil
     local settingsCard = make("Frame", { BackgroundColor3 = getTheme().Surface, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y }, pageData.grid)
     corner(settingsCard, 11); outline(settingsCard, getTheme().Border, 0.3, 1)
@@ -1636,7 +1644,6 @@ do
     for _, item in ipairs(DebugControls) do createControl(toolsBody, item, "debug", "Tools") end
     for _, item in ipairs(AntiLagControls) do
         if item.id and ControlRegistry[item.id] == nil then
-
         end
     end
     local antiInfo = make("Frame", { BackgroundColor3 = getTheme().Surface, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 54) }, pageData.grid)
@@ -1707,11 +1714,16 @@ end)
 
 local function stopAll()
     Runtime.Enabled = false
-    for name, adapter in pairs(Runtime.Adapters) do safeCall(adapter, false, Config) end
-    updateStatus("Stopped", false)
+    for _, key in ipairs({ "autofarm", "fast_rare", "tween_rare" }) do
+        local adapter = Runtime.Adapters[key]
+        if adapter then safeCall(adapter, false, Config) end
+    end
+    if type(Runtime.StartButtonSetter) == "function" then pcall(Runtime.StartButtonSetter, false) end
+    updateStatus("All automation stopped", false)
     log("INFO", "Stop all requested")
-    showToast("Stop requested")
+    showToast("All automation stopped")
 end
+Runtime.StopAll = stopAll
 StopButton.Activated:Connect(stopAll)
 WidgetStop.Activated:Connect(stopAll)
 FPSReset.Activated:Connect(function()
@@ -1937,19 +1949,17 @@ local function replayBoot()
     end)
 end
 
-local bootEntry = ControlRegistry["boot_replay"]
-
 Runtime.Adapters.boot_replay = function() replayBoot() end
 Runtime.Adapters.field = function(value)
     FooterField.Text = "Selected field: " .. tostring(value)
 end
 Runtime.Adapters.performance = function(payload)
-
     log("WARN", "Performance setting stored; visual performance adapter not connected")
 end
 
 setTheme(Config.active_theme or "Honey")
-LogoText.Text = LogoGlyphs[math.clamp(tonumber(Config.active_logo) or 1, 1, #LogoGlyphs)]
+local logoIndex = math.clamp(math.floor(tonumber(Config.active_logo) or 1), 1, #LogoGlyphs)
+LogoText.Text = LogoGlyphs[logoIndex] or "✦"
 ParticleLayer.Visible = Config.animated_background ~= false
 ScanLine.Visible = not Config.motion_reduced
 showPage("home")
@@ -1958,7 +1968,6 @@ log("INFO", "CRYVEX UI initialized")
 log("INFO", "Wax Predictor omitted")
 
 if Config.motion_reduced then
-
     Boot.Visible = false
 else
     replayBoot()
@@ -2202,7 +2211,7 @@ local function getCharacterParts()
 end
 
 local function getFieldByName(name)
-    local zones = FieldNames.GetLiveZoneFolder()
+    local zones = getLiveFieldZoneFolder()
     local field = zones and zones:FindFirstChild(tostring(name))
     if not field then return nil end
     if field:IsA("BasePart") then return field end
@@ -2317,48 +2326,56 @@ local function tweenToRare(token, generation)
     local character, humanoid, root = getCharacterParts()
     if not character or not token or not token.Parent then return false end
     local speed = math.clamp(tonumber(Config.rare_tween_speed) or 400, 30, 400)
-    local target = token.Position + Vector3.new(0, 1.5, 0)
     local collision = {}
-    for _, part in ipairs(character:GetDescendants()) do
-        if part:IsA("BasePart") then
-            collision[part] = part.CanCollide
-            part.CanCollide = false
+    local mover = { objects = {}, collision = collision }
+    Automation.ActiveMover = mover
+    local ok, reached = pcall(function()
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                collision[part] = part.CanCollide
+                part.CanCollide = false
+            end
         end
-    end
-    local attachment = Instance.new("Attachment")
-    attachment.Name = "CRYVEX_RareAttachment"
-    attachment.Parent = root
-    local align = Instance.new("AlignPosition")
-    align.Name = "CRYVEX_RareTween"
-    align.Mode = Enum.PositionAlignmentMode.OneAttachment
-    align.Attachment0 = attachment
-    align.Position = target
-    align.MaxForce = math.huge
-    align.MaxVelocity = speed
-    align.Responsiveness = 25
-    align.Parent = root
-    local orientation = Instance.new("AlignOrientation")
-    orientation.Name = "CRYVEX_RareOrientation"
-    orientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
-    orientation.Attachment0 = attachment
-    orientation.CFrame = root.CFrame.Rotation
-    orientation.MaxTorque = math.huge
-    orientation.Responsiveness = 20
-    orientation.Parent = root
-    Automation.ActiveMover = { objects = { align, orientation, attachment }, collision = collision }
-    humanoid:ChangeState(Enum.HumanoidStateType.Physics)
-    local deadline = os.clock() + math.min(20, (root.Position - target).Magnitude / speed + 3)
-    while Automation.RareGeneration == generation and token.Parent and root.Parent and humanoid.Health > 0
-        and (root.Position - token.Position).Magnitude > 4 and os.clock() < deadline do
+        local attachment = Instance.new("Attachment")
+        attachment.Name = "CRYVEX_RareAttachment"
+        attachment.Parent = root
+        mover.objects[#mover.objects + 1] = attachment
+        local align = Instance.new("AlignPosition")
+        align.Name = "CRYVEX_RareTween"
+        align.Mode = Enum.PositionAlignmentMode.OneAttachment
+        align.Attachment0 = attachment
         align.Position = token.Position + Vector3.new(0, 1.5, 0)
-        task.wait(0.04)
+        align.MaxForce = math.huge
+        align.MaxVelocity = speed
+        align.Responsiveness = 25
+        align.Parent = root
+        mover.objects[#mover.objects + 1] = align
+        local orientation = Instance.new("AlignOrientation")
+        orientation.Name = "CRYVEX_RareOrientation"
+        orientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        orientation.Attachment0 = attachment
+        orientation.CFrame = root.CFrame.Rotation
+        orientation.MaxTorque = math.huge
+        orientation.Responsiveness = 20
+        orientation.Parent = root
+        mover.objects[#mover.objects + 1] = orientation
+        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        local target = token.Position + Vector3.new(0, 1.5, 0)
+        local deadline = os.clock() + math.min(20, (root.Position - target).Magnitude / speed + 3)
+        while Automation.RareGeneration == generation and token.Parent and root.Parent and humanoid.Health > 0
+            and (root.Position - token.Position).Magnitude > 4 and os.clock() < deadline do
+            align.Position = token.Position + Vector3.new(0, 1.5, 0)
+            task.wait(0.04)
+        end
+        return Automation.RareGeneration == generation and token.Parent ~= nil
+            and root.Parent ~= nil and (root.Position - token.Position).Magnitude <= 7
+    end)
+    if Automation.ActiveMover == mover then clearRareMover() end
+    if not ok then
+        log("WARN", "Rare tween failed safely: " .. tostring(reached))
+        return false
     end
-    local reached = Automation.RareGeneration == generation and token.Parent ~= nil
-        and root.Parent ~= nil and (root.Position - token.Position).Magnitude <= 7
-    if Automation.RareGeneration == generation then
-        clearRareMover()
-    end
-    return reached
+    return reached == true
 end
 
 local function startRareCollector()
@@ -2450,77 +2467,87 @@ local function placeSprinklerAtApex(big)
     local character, humanoid = getCharacterParts()
     if not character or not humanoid then return false end
     local oldPower, oldHeight = humanoid.JumpPower, humanoid.JumpHeight
-    if big then
-        if humanoid.UseJumpPower then humanoid.JumpPower = 70 else humanoid.JumpHeight = 12.5 end
-    end
-    local gravity = workspace.Gravity
-    local velocity = humanoid.UseJumpPower and humanoid.JumpPower or math.sqrt(2 * gravity * humanoid.JumpHeight)
-    local apex = velocity / gravity
-    local fireAt = math.max(apex - 0.08, 0.05)
-    humanoid.Jump = true
-    pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Jumping) end)
-    local started, fired = os.clock(), false
-    while os.clock() - started < apex + 0.4 do
-        RunService.Heartbeat:Wait()
-        if os.clock() - started >= fireAt then
-            local events = ReplicatedStorage:FindFirstChild("Events")
-            local remote = events and events:FindFirstChild("PlayerActivesCommand")
-            if remote and remote:IsA("RemoteEvent") then
-                local ok = pcall(function() remote:FireServer({ Name = "Sprinkler Builder" }) end)
-                fired = ok
-            elseif remote and remote:IsA("RemoteFunction") then
-                local ok = pcall(function() remote:InvokeServer({ Name = "Sprinkler Builder" }) end)
-                fired = ok
-            end
-            break
+    local ok, fired = pcall(function()
+        if big then
+            if humanoid.UseJumpPower then humanoid.JumpPower = 70 else humanoid.JumpHeight = 12.5 end
         end
-    end
-    if big then humanoid.JumpPower, humanoid.JumpHeight = oldPower, oldHeight end
-    return fired
+        local gravity = math.max(1, workspace.Gravity)
+        local velocity = humanoid.UseJumpPower and humanoid.JumpPower or math.sqrt(2 * gravity * humanoid.JumpHeight)
+        local apex = velocity / gravity
+        local fireAt = math.max(apex - 0.08, 0.05)
+        humanoid.Jump = true
+        pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Jumping) end)
+        local started, didFire = os.clock(), false
+        while os.clock() - started < apex + 0.4 do
+            RunService.Heartbeat:Wait()
+            if os.clock() - started >= fireAt then
+                local events = ReplicatedStorage:FindFirstChild("Events")
+                local remote = events and events:FindFirstChild("PlayerActivesCommand")
+                if remote and remote:IsA("RemoteEvent") then
+                    local remoteOk = pcall(function() remote:FireServer({ Name = "Sprinkler Builder" }) end)
+                    didFire = remoteOk
+                elseif remote and remote:IsA("RemoteFunction") then
+                    local remoteOk = pcall(function() remote:InvokeServer({ Name = "Sprinkler Builder" }) end)
+                    didFire = remoteOk
+                end
+                break
+            end
+        end
+        return didFire
+    end)
+    if big then pcall(function() humanoid.JumpPower, humanoid.JumpHeight = oldPower, oldHeight end) end
+    return ok and fired == true
 end
 
 local function placeSprinklers(field, generation)
-    if not Config.autosprinkler or not field or Automation.SprinklerField == field then return end
+    if not Config.autosprinkler or not field or Automation.SprinklerField == field then return false end
     Automation.PlacingSprinklers = true
     local count, sprinklerName = getSprinklerCount()
     updateStatus("Placing " .. count .. " sprinkler(s) in " .. field.Name, true)
     local placed = 0
-    for _, spot in ipairs(sprinklerSpots(field, count)) do
-        if Automation.FarmGeneration ~= generation or not Config.autosprinkler then break end
-        local _, _, root = getCharacterParts()
-        if not root then break end
-        local delta = Vector3.new(spot.X - root.Position.X, 0, spot.Z - root.Position.Z)
-        if delta.Magnitude > 5 then
-            local _, humanoid = getCharacterParts()
-            if humanoid then
-                humanoid:MoveTo(spot)
-                local deadline = os.clock() + math.min(8, delta.Magnitude / math.max(16, humanoid.WalkSpeed) + 2)
-                while Automation.FarmGeneration == generation and os.clock() < deadline do
-                    local _, _, currentRoot = getCharacterParts()
-                    if not currentRoot or Vector3.new(spot.X-currentRoot.Position.X, 0, spot.Z-currentRoot.Position.Z).Magnitude <= 5 then break end
-                    task.wait(0.1)
+    local ok, err = pcall(function()
+        for _, spot in ipairs(sprinklerSpots(field, count)) do
+            if Automation.FarmGeneration ~= generation or not Config.autosprinkler then break end
+            local _, _, root = getCharacterParts()
+            if not root then break end
+            local delta = Vector3.new(spot.X - root.Position.X, 0, spot.Z - root.Position.Z)
+            if delta.Magnitude > 5 then
+                local _, humanoid = getCharacterParts()
+                if humanoid then
+                    humanoid:MoveTo(spot)
+                    local deadline = os.clock() + math.min(8, delta.Magnitude / math.max(16, humanoid.WalkSpeed) + 2)
+                    while Automation.FarmGeneration == generation and os.clock() < deadline do
+                        local _, _, currentRoot = getCharacterParts()
+                        if not currentRoot or Vector3.new(spot.X-currentRoot.Position.X, 0, spot.Z-currentRoot.Position.Z).Magnitude <= 5 then break end
+                        task.wait(0.1)
+                    end
+                end
+            end
+            local _, _, currentRoot = getCharacterParts()
+            if currentRoot and Vector3.new(spot.X-currentRoot.Position.X, 0, spot.Z-currentRoot.Position.Z).Magnitude <= 8 then
+                if placeSprinklerAtApex(count > 1) then
+                    placed += 1
+                    task.wait(1)
                 end
             end
         end
-        local _, _, currentRoot = getCharacterParts()
-        if currentRoot and Vector3.new(spot.X-currentRoot.Position.X, 0, spot.Z-currentRoot.Position.Z).Magnitude <= 8 then
-            if placeSprinklerAtApex(count > 1) then
-                placed += 1
-                task.wait(1)
-            end
-        end
-    end
+    end)
     Automation.PlacingSprinklers = false
+    if not ok then
+        log("ERROR", "Sprinkler placement failed safely: " .. tostring(err))
+        return false
+    end
     if placed > 0 then
         Automation.SprinklerField = field
         log("INFO", ("Placed %d/%d sprinkler(s) using %s"):format(placed, count, sprinklerName))
     else
         log("WARN", "Sprinkler placement did not confirm; check equipped sprinkler and game event")
     end
+    return placed > 0
 end
 
 local function getFarmFields()
-    FieldNames.Refresh()
+    refreshFieldNames()
     local names, seen = {}, {}
     local function add(name)
         if type(name) == "string" and name ~= "" and name ~= "Disabled" and not seen[string.lower(name)] then
@@ -2568,7 +2595,6 @@ local function farmField(field, generation, fieldDuration)
     local fieldDeadline = os.clock() + (tonumber(fieldDuration) or 999999)
     while Automation.FarmGeneration == generation and Config.autofarm and os.clock() < fieldDeadline do
         if Config.fast_rare and Config.tween_rare ~= false and not Automation.ActiveMover then
-
             local rareFound = false
             for _, token in ipairs(getTrackedTokens()) do
                 if token.Parent and rareAllowed(token) then rareFound = true break end
@@ -2614,9 +2640,16 @@ local function startFarm()
     Automation.FarmRunning = true
     if Config.fast_rare and Config.tween_rare ~= false then startRareCollector() end
     task.spawn(function()
-        local fields = getFarmFields()
+        local fields = {}
+        for attempt = 1, 60 do
+            if Automation.FarmGeneration ~= generation or not Config.autofarm then return end
+            fields = getFarmFields()
+            if #fields > 0 then break end
+            updateStatus("Waiting for BSS field data", true)
+            task.wait(0.25)
+        end
         if #fields == 0 then
-            log("ERROR", "No valid FlowerZones field found; farming was not started")
+            log("ERROR", "No valid FlowerZones field found after waiting for client data")
             Automation.FarmRunning = false
             updateStatus("Farm stopped • field unavailable", false)
             return
@@ -2669,11 +2702,15 @@ function App.PlaceSprinklersNow()
     local fieldName = Config.field or "Pepper Patch"
     local field = getFieldByName(fieldName)
     if not field then return false, "Selected field not found" end
+    local wasRunning = Automation.FarmRunning
+    if wasRunning then stopFarm() end
     local old = Config.autosprinkler
     Config.autosprinkler = true
     Automation.FarmGeneration += 1
-    placeSprinklers(field, Automation.FarmGeneration)
+    local ok, err = pcall(placeSprinklers, field, Automation.FarmGeneration)
     Config.autosprinkler = old
+    if wasRunning and Config.autofarm then task.defer(startFarm) end
+    if not ok then return false, tostring(err) end
     return Automation.SprinklerField == field
 end
 function App.StartFarm() Config.autofarm = true; startFarm() end
@@ -2713,857 +2750,33 @@ Runtime.Adapters.field2 = Runtime.Adapters.field
 Runtime.Adapters.field3 = Runtime.Adapters.field
 Runtime.Adapters.field_interval = function(value) log("INFO", "Field rotation interval set to " .. tostring(value) .. " minutes") end
 
-App._PreviousDestroy = App.Destroy
+local previousDestroy = App.Destroy
 function App.Destroy()
     stopFarm()
     cancelRareTween()
-    if App._PreviousDestroy then App._PreviousDestroy() end
+    if previousDestroy then previousDestroy() end
 end
 
 if Config.fast_rare and Config.tween_rare ~= false then startRareCollector() end
 if Config.autofarm then task.defer(startFarm) end
 
-log("INFO", "Compatibility profile: " .. tostring(getCapabilities().executor))
-log("INFO", "Stage 6 token intelligence registered; in-game validation still required")
+local caps = getCapabilities()
+log("INFO", "Compatibility profile: " .. tostring(caps.executor))
+log("INFO", "Stage 4 automation modules registered; in-game validation still required")
 
 function App.GetAllFields()
-    FieldNames.Refresh()
+    refreshFieldNames()
     local result = {}
     for _, name in ipairs(FieldNames) do
         local zone = getFieldByName(name)
-        if zone then
-            local part = zone:IsA("BasePart") and zone or zone:FindFirstChildWhichIsA("BasePart", true)
-            if part then table.insert(result, { name = name, position = part.Position, size = part.Size }) end
-        end
+        if zone and zone:IsA("BasePart") then table.insert(result, { name = name, position = zone.Position, size = zone.Size }) end
     end
     return result
 end
 function App.RefreshFields()
-    FieldNames.Refresh()
+    refreshFieldNames()
     return table.clone(FieldNames)
 end
-
-(function()
-    local function tokenPriorityIndex(token)
-        local key = string.lower(tostring(token.Name)):gsub("[^%w]", "")
-        local icon = getTokenIcon(token)
-        local configured = Config.token_priority
-        if type(configured) == "table" then
-            for index, label in ipairs(configured) do
-                local labelKey = string.lower(tostring(label)):gsub("[^%w]", "")
-                if key == labelKey or (labelKey ~= "" and string.find(key, labelKey, 1, true)) then
-                    return index
-                end
-            end
-        end
-
-        if type(Config.rare_items) == "table" then
-            for index, label in ipairs(Config.rare_items) do
-                local labelKey = string.lower(tostring(label)):gsub("[^%w]", "")
-                if key == labelKey or (labelKey ~= "" and string.find(key, labelKey, 1, true)) then
-                    return index
-                end
-            end
-        end
-        if isRareToken(token) then return 100 end
-        if icon ~= "" then return 500 end
-        return 900
-    end
-
-    local function getTokenSnapshot(maxDistance)
-        local _, humanoid, root = getCharacterParts()
-        if not root then return {}, "Character root unavailable" end
-        local results = {}
-        local limit = math.max(25, tonumber(maxDistance) or 600)
-        for _, token in ipairs(getTrackedTokens()) do
-            if token.Parent and token:IsA("BasePart") and token.Transparency < 0.95 then
-                local distance = (token.Position - root.Position).Magnitude
-                if distance <= limit then
-                    local rare = isRareToken(token)
-                    results[#results + 1] = {
-                        instance = token,
-                        name = token.Name,
-                        icon = getTokenIcon(token),
-                        position = token.Position,
-                        distance = distance,
-                        rare = rare,
-                        priority = tokenPriorityIndex(token),
-                        visible = token.Transparency < 0.1,
-                    }
-                end
-            end
-        end
-        table.sort(results, function(a, b)
-            if a.priority ~= b.priority then return a.priority < b.priority end
-            if a.rare ~= b.rare then return a.rare end
-            return a.distance < b.distance
-        end)
-        return results, "ok"
-    end
-
-    local function getBestPriorityRare(maxDistance)
-        local targets, status = getTokenSnapshot(maxDistance)
-        if status ~= "ok" then return nil, status end
-        for _, target in ipairs(targets) do
-            if target.rare and target.visible and target.instance.Parent and rareAllowed(target.instance) then
-                return target, "ok"
-            end
-        end
-        return nil, "No eligible rare token in range"
-    end
-
-    function App.GetTokenTargets(maxDistance)
-        return getTokenSnapshot(maxDistance)
-    end
-    function App.GetBestTokenTarget(maxDistance)
-        return getBestPriorityRare(maxDistance)
-    end
-    function App.GetTokenSnapshot(maxDistance)
-        return getTokenSnapshot(maxDistance)
-    end
-
-    local function startPriorityRareCollector()
-        if Automation.RareRunning then return end
-        Automation.RareGeneration += 1
-        local generation = Automation.RareGeneration
-        Automation.RareRunning = true
-        task.spawn(function()
-            while Automation.RareGeneration == generation and Config.fast_rare == true
-                and Config.tween_rare ~= false do
-                local character, humanoid, root = getCharacterParts()
-                if character and root and humanoid and humanoid.Health > 0
-                    and not Automation.ActiveMover and not Automation.PlacingSprinklers then
-                    local target = getBestPriorityRare(600)
-                    if target and target.instance and target.instance.Parent then
-                        updateStatus("Priority rare: " .. tostring(target.name), true)
-                        tweenToRare(target.instance, generation)
-
-                        local confirmUntil = os.clock() + 1.25
-                        while Automation.RareGeneration == generation and target.instance.Parent
-                            and os.clock() < confirmUntil do task.wait(0.08) end
-                    end
-                end
-                task.wait(0.16)
-            end
-            if Automation.RareGeneration == generation then
-                clearRareMover()
-                Automation.RareRunning = false
-            end
-        end)
-    end
-
-    startRareCollector = startPriorityRareCollector
-    if Config.fast_rare and Config.tween_rare ~= false then
-        cancelRareTween()
-        task.defer(startPriorityRareCollector)
-    end
-
-
-
-end)()
-
-(function()
-    local BossAutomation = {
-        Generation = 0,
-        Running = false,
-        Active = false,
-        ResumeFarm = false,
-        Current = nil,
-    }
-
-    local BossDefinitions = {
-        { key = "boss_tunnel", name = "Tunnel Bear", aliases = { "tunnelbear", "tunnel bear" }, standOff = 11 },
-        { key = "boss_king", name = "King Beetle", aliases = { "kingbeetle", "king beetle" }, standOff = 13 },
-        { key = "boss_crab", name = "Coconut Crab", aliases = { "coconutcrab", "coconut crab" }, standOff = 20 },
-        { key = "boss_commando", name = "Commando Chick", aliases = { "commandochick", "commando chick" }, standOff = 14 },
-        { key = "boss_vicious", name = "Vicious Bee", aliases = { "vicious" }, standOff = 17 },
-        { key = "boss_windy", name = "Windy Bee", aliases = { "windy" }, standOff = 18 },
-    }
-
-    local function bossNormalize(value)
-        return string.lower(tostring(value or "")):gsub("[^%w]", "")
-    end
-
-    local function bossMatches(modelName, definition)
-        local key = bossNormalize(modelName)
-        for _, alias in ipairs(definition.aliases) do
-            local normalized = bossNormalize(alias)
-            if normalized ~= "" and string.find(key, normalized, 1, true) then return true end
-        end
-        return false
-    end
-
-    local function getBossPart(model)
-        if not model then return nil end
-        for _, name in ipairs({ "HumanoidRootPart", "RootPart", "Head", "PrimaryPart" }) do
-            local part = model:FindFirstChild(name)
-            if part and part:IsA("BasePart") then return part end
-        end
-        if model:IsA("Model") then
-            if model.PrimaryPart then return model.PrimaryPart end
-            return model:FindFirstChildWhichIsA("BasePart", true)
-        end
-        return model:IsA("BasePart") and model or nil
-    end
-
-    local function bossAlive(model)
-        if not model or not model.Parent then return false end
-        local humanoid = model:FindFirstChildOfClass("Humanoid")
-        if humanoid and humanoid.Health <= 0 then return false end
-        local health = model:FindFirstChild("Health", true)
-        if health and (health:IsA("NumberValue") or health:IsA("IntValue")) and health.Value <= 0 then
-            return false
-        end
-        local attr
-        pcall(function() attr = model:GetAttribute("Health") end)
-        if type(attr) == "number" and attr <= 0 then return false end
-        return getBossPart(model) ~= nil
-    end
-
-    local function scanBossModels()
-        local folder = workspace:FindFirstChild("Monsters")
-        if not folder then return {}, "workspace.Monsters unavailable" end
-        local results = {}
-        for _, model in ipairs(folder:GetChildren()) do
-            if model:IsA("Model") and bossAlive(model) then
-                local part = getBossPart(model)
-                if part then
-                    local definition
-                    for _, candidate in ipairs(BossDefinitions) do
-                        if Config[candidate.key] == true and bossMatches(model.Name, candidate) then
-                            definition = candidate
-                            break
-                        end
-                    end
-                    if definition then
-                        local character, humanoid, root = getCharacterParts()
-                        results[#results + 1] = {
-                            name = definition.name,
-                            modelName = model.Name,
-                            configKey = definition.key,
-                            instance = model,
-                            part = part,
-                            position = part.Position,
-                            distance = root and (part.Position - root.Position).Magnitude or math.huge,
-                        }
-                    end
-                end
-            end
-        end
-        table.sort(results, function(a, b)
-            local priority = { ["Tunnel Bear"] = 1, ["King Beetle"] = 2, ["Coconut Crab"] = 3,
-                ["Commando Chick"] = 4, ["Vicious Bee"] = 5, ["Windy Bee"] = 6 }
-            local pa, pb = priority[a.name] or 99, priority[b.name] or 99
-            if pa ~= pb then return pa < pb end
-            return a.distance < b.distance
-        end)
-        return results, "ok"
-    end
-
-    local function findBossHazard(rootPosition)
-        local particles = workspace:FindFirstChild("Particles")
-        if not particles then return nil end
-        for _, object in ipairs(particles:GetChildren()) do
-            local lowered = string.lower(object.Name)
-            if lowered == "warningdisk" or lowered == "thorn" then
-                local part = object:IsA("BasePart") and object or getBossPart(object)
-                if part then
-                    local delta = Vector3.new(rootPosition.X - part.Position.X, 0, rootPosition.Z - part.Position.Z)
-                    local radius = math.max(part.Size.X, part.Size.Z) * 0.5
-                    if delta.Magnitude <= radius + 2 then
-                        return part, delta, radius
-                    end
-                end
-            end
-        end
-        return nil
-    end
-
-    local function avoidBossHazard(humanoid, root)
-        local hazard, delta, radius = findBossHazard(root.Position)
-        if not hazard then return false end
-        if delta.Magnitude < 0.1 then delta = Vector3.new(1, 0, 0) end
-        local safe = hazard.Position + delta.Unit * (radius + 7) + Vector3.new(0, 2, 0)
-        humanoid:MoveTo(safe)
-        return true
-    end
-
-    local function bossToggleEnabled(definition)
-        return definition and Config[definition.key] == true
-    end
-
-    local function pauseFarmForBoss()
-        if not BossAutomation.ResumeFarm and Config.autofarm == true and Automation.FarmRunning then
-            BossAutomation.ResumeFarm = true
-            stopFarm()
-        end
-    end
-
-    local function resumeFarmAfterBoss()
-        if BossAutomation.ResumeFarm then
-            BossAutomation.ResumeFarm = false
-            if Config.autofarm == true then task.defer(startFarm) end
-        end
-    end
-
-    local function moveNearBoss(target, generation)
-        local character, humanoid, root = getCharacterParts()
-        if not character or not humanoid or not root or not target or not target.Parent then return false end
-        local offset = Vector3.new(root.Position.X - target.Position.X, 0, root.Position.Z - target.Position.Z)
-        if offset.Magnitude < 0.1 then offset = Vector3.new(1, 0, 0) end
-        local definition = target.definition
-        local distance = definition and definition.standOff or 14
-        humanoid:MoveTo(target.Position + offset.Unit * distance + Vector3.new(0, 2, 0))
-        local deadline = os.clock() + 3
-        while BossAutomation.Generation == generation and os.clock() < deadline do
-            local _, _, currentRoot = getCharacterParts()
-            if not currentRoot or not target.Parent then return false end
-            if (currentRoot.Position - target.Position).Magnitude <= distance + 3 then return true end
-            task.wait(0.12)
-        end
-        return false
-    end
-
-    local function collectBossDrops(center, generation)
-        for pass = 1, 5 do
-            if BossAutomation.Generation ~= generation then return end
-            local _, humanoid, root = getCharacterParts()
-            if not humanoid or not root then return end
-            local nearest, nearestDistance
-            for _, token in ipairs(getTrackedTokens()) do
-                if token.Parent and token.Transparency < 0.95 then
-                    local distance = (token.Position - center).Magnitude
-                    if distance <= 42 then
-                        local playerDistance = (token.Position - root.Position).Magnitude
-                        if not nearestDistance or playerDistance < nearestDistance then
-                            nearest, nearestDistance = token, playerDistance
-                        end
-                    end
-                end
-            end
-            if not nearest then break end
-            humanoid:MoveTo(nearest.Position)
-            local deadline = os.clock() + 1.8
-            while BossAutomation.Generation == generation and nearest.Parent and os.clock() < deadline do
-                local _, _, currentRoot = getCharacterParts()
-                if not currentRoot or (currentRoot.Position - nearest.Position).Magnitude <= 4 then break end
-                task.wait(0.1)
-            end
-            task.wait(0.15)
-        end
-    end
-
-    local function engageBoss(entry, generation)
-        local model = entry.instance
-        local part = entry.part
-        if not model or not model.Parent or not part then return end
-        BossAutomation.Active = true
-        Automation.BossActive = true
-        BossAutomation.Current = entry.name
-        pauseFarmForBoss()
-        cancelRareTween()
-        updateStatus("Boss active • " .. entry.name, true)
-        log("INFO", "Boss detected: " .. entry.name .. " (" .. entry.modelName .. ")")
-
-        local started = os.clock()
-        local nextJump = 0
-        while BossAutomation.Generation == generation and model.Parent and bossAlive(model)
-            and bossToggleEnabled((function()
-                for _, definition in ipairs(BossDefinitions) do
-                    if definition.key == entry.configKey then return definition end
-                end
-                return nil
-            end)()) and os.clock() - started < 180 do
-            local character, humanoid, root = getCharacterParts()
-            if not character or not humanoid or not root then break end
-            part = getBossPart(model) or part
-            if not part or not part.Parent then break end
-            if not avoidBossHazard(humanoid, root) then
-                local standOff = 14
-                for _, definition in ipairs(BossDefinitions) do
-                    if definition.key == entry.configKey then standOff = definition.standOff break end
-                end
-                local delta = (root.Position - part.Position)
-                local flatDelta = Vector3.new(delta.X, 0, delta.Z)
-                if flatDelta.Magnitude < 0.1 then flatDelta = Vector3.new(1, 0, 0) end
-                if (root.Position - part.Position).Magnitude > standOff + 4 then
-                    humanoid:MoveTo(part.Position + flatDelta.Unit * standOff + Vector3.new(0, 2, 0))
-                else
-
-                    if Config.autodig == true then activateTool() end
-                    if os.clock() >= nextJump then
-                        humanoid.Jump = true
-                        nextJump = os.clock() + 1.1
-                    end
-                end
-            end
-            task.wait(0.25)
-        end
-
-        local defeatedOrGone = not model.Parent or not bossAlive(model)
-        local lastPosition = part and part.Parent and part.Position or entry.position
-        if defeatedOrGone then
-            log("INFO", entry.name .. " disappeared/defeated; collecting nearby drops")
-            collectBossDrops(lastPosition, generation)
-        elseif os.clock() - started >= 180 then
-            log("WARN", entry.name .. " engagement reached the 180-second safety limit")
-        end
-
-        BossAutomation.Current = nil
-        BossAutomation.Active = false
-        Automation.BossActive = false
-        resumeFarmAfterBoss()
-        updateStatus(Config.autofarm and "Returning to field farming" or "Boss automation idle", Config.autofarm == true)
-    end
-
-    local function startBossAutomation()
-        if BossAutomation.Running then return end
-        BossAutomation.Generation += 1
-        local generation = BossAutomation.Generation
-        BossAutomation.Running = true
-        task.spawn(function()
-            while BossAutomation.Generation == generation do
-                if not Automation.EventActive then
-                    local bosses = scanBossModels()
-                    if #bosses > 0 then
-                        local selected = bosses[1]
-                        for _, definition in ipairs(BossDefinitions) do
-                            if definition.key == selected.configKey then selected.definition = definition break end
-                        end
-                        engageBoss(selected, generation)
-                    else
-                        task.wait(0.75)
-                    end
-                else
-                    task.wait(0.5)
-                end
-            end
-            BossAutomation.Running = false
-            BossAutomation.Active = false
-            Automation.BossActive = false
-            BossAutomation.Current = nil
-            resumeFarmAfterBoss()
-        end)
-    end
-
-    local function stopBossAutomation()
-        BossAutomation.Generation += 1
-        BossAutomation.Running = false
-        BossAutomation.Active = false
-        Automation.BossActive = false
-        BossAutomation.Current = nil
-        resumeFarmAfterBoss()
-    end
-
-    function App.ScanBosses()
-        return scanBossModels()
-    end
-    function App.GetBossSnapshot()
-        local bosses, status = scanBossModels()
-        return { bosses = bosses, status = status, active = BossAutomation.Active, current = BossAutomation.Current }
-    end
-    function App.StartBossAutomation() startBossAutomation() end
-    function App.StopBossAutomation() stopBossAutomation() end
-
-    local function makeBossAdapter(definition)
-        return function(value)
-            log("INFO", definition.name .. (value and " enabled" or " disabled"))
-            startBossAutomation()
-        end
-    end
-    for _, definition in ipairs(BossDefinitions) do
-        Runtime.Adapters[definition.key] = makeBossAdapter(definition)
-    end
-
-    local stage7PreviousDestroy = App.Destroy
-    function App.Destroy()
-        stopBossAutomation()
-        if stage7PreviousDestroy then stage7PreviousDestroy() end
-    end
-
-    startBossAutomation()
-    log("INFO", "Stage 7 boss detection/engagement registered; verify live boss model paths in-game")
-
-end)()
-
-(function()
-    local EventAutomation = {
-        Generation = 0,
-        Running = false,
-        Active = false,
-        ResumeFarm = false,
-        Current = nil,
-    }
-
-    local PuffRarityRank = { Common = 1, Rare = 2, Epic = 3, Legendary = 4, Mythic = 5 }
-
-    local function getPuffFolder()
-        local happenings = workspace:FindFirstChild("Happenings")
-        return happenings and happenings:FindFirstChild("Puffshrooms") or nil
-    end
-
-    local function getPuffStem(puff)
-        if not puff then return nil end
-        local stem = puff:FindFirstChild("Puffball Stem")
-        if stem and stem:IsA("BasePart") then return stem end
-        if puff.PrimaryPart then return puff.PrimaryPart end
-        return puff:FindFirstChildWhichIsA("BasePart", true)
-    end
-
-    local function readPuffLabel(puff)
-        local labelText
-        pcall(function()
-            labelText = puff["Puffball Top"].Attachment.Gui.NameRow.TextLabel.Text
-        end)
-        if type(labelText) ~= "string" then
-            local top = puff:FindFirstChild("Puffball Top", true)
-            local gui = top and top:FindFirstChildWhichIsA("BillboardGui", true)
-            local textLabel = gui and gui:FindFirstChildWhichIsA("TextLabel", true)
-            labelText = textLabel and textLabel.Text or puff.Name
-        end
-        return tostring(labelText or puff.Name)
-    end
-
-    local function parsePuffInfo(puff)
-        local label = readPuffLabel(puff)
-        local rarity = string.match(label, "([%a]+)%s+Puffshroom") or "Common"
-        if not PuffRarityRank[rarity] then rarity = "Common" end
-        local level = tonumber(string.match(label, "Lvl%s*(%d+)"))
-        local stem = getPuffStem(puff)
-        local position = stem and stem.Position or getPosition(puff)
-        local fieldName = position and detectField(position) or nil
-        return {
-            instance = puff,
-            name = label,
-            rarity = rarity,
-            rarityRank = PuffRarityRank[rarity] or 1,
-            level = level,
-            stem = stem,
-            position = position,
-            field = fieldName,
-        }
-    end
-
-    local function scanPuffshrooms()
-        local folder = getPuffFolder()
-        if not folder then return {}, "workspace.Happenings.Puffshrooms unavailable" end
-        local minimum = math.clamp(tonumber(Config.puff_min) or 1, 1, 15)
-        local maximum = math.clamp(tonumber(Config.puff_max) or 15, 1, 15)
-        if minimum > maximum then minimum, maximum = maximum, minimum end
-        local results = {}
-        local _, _, root = getCharacterParts()
-        for _, puff in ipairs(folder:GetChildren()) do
-            if puff:IsA("Model") and puff.Parent == folder then
-                local info = parsePuffInfo(puff)
-                if info.position and info.stem and info.stem.Parent and info.level
-                    and info.level >= minimum and info.level <= maximum then
-                    info.distance = root and (info.position - root.Position).Magnitude or math.huge
-                    results[#results + 1] = info
-                end
-            end
-        end
-        table.sort(results, function(a, b)
-            if a.rarityRank ~= b.rarityRank then return a.rarityRank > b.rarityRank end
-            if a.level ~= b.level then
-                if Config.puff_high_priority == true then return a.level > b.level end
-                return a.level < b.level
-            end
-            return a.distance < b.distance
-        end)
-        return results, "ok"
-    end
-
-    local function getSproutType(sprout)
-        local result
-        pcall(function() result = sprout:GetAttribute("SproutType") or sprout:GetAttribute("Type") end)
-        if type(result) == "string" and result ~= "" then return result end
-        local value = sprout:FindFirstChild("SproutType") or sprout:FindFirstChild("Type")
-        if value and (value:IsA("StringValue") or value:IsA("ObjectValue")) then
-            return tostring(value.Value)
-        end
-        return "Unknown"
-    end
-
-    local function isBlockedSprout(sprout)
-        local blocked = Config.blocked_sprouts
-        if type(blocked) == "table" then
-            local kind = string.lower(getSproutType(sprout))
-            for _, name in ipairs(blocked) do
-                if string.lower(tostring(name)) == kind then return true end
-            end
-        elseif type(blocked) == "string" and blocked ~= "None" and blocked ~= "0 / 17" then
-            local kind = string.lower(getSproutType(sprout))
-            if kind ~= "unknown" and string.find(string.lower(blocked), kind, 1, true) then return true end
-        end
-        return false
-    end
-
-    local function scanSprouts()
-        local particles = workspace:FindFirstChild("Particles")
-        if not particles then return {}, "workspace.Particles unavailable" end
-        local roots = {}
-        local folder2 = particles:FindFirstChild("Folder2")
-        if folder2 then table.insert(roots, folder2) end
-        table.insert(roots, particles)
-        local seen, results = {}, {}
-        local _, _, root = getCharacterParts()
-        for _, container in ipairs(roots) do
-            local candidates = container == particles and container:GetChildren() or container:GetDescendants()
-            for _, object in ipairs(candidates) do
-                local name = string.lower(object.Name)
-                if string.find(name, "sprout", 1, true) and not seen[object] then
-                    seen[object] = true
-                    local position = getPosition(object)
-                    if position and not isBlockedSprout(object) then
-                        local fieldName = detectField(position)
-                        results[#results + 1] = {
-                            instance = object,
-                            name = object.Name,
-                            type = getSproutType(object),
-                            position = position,
-                            field = fieldName,
-                            distance = root and (position - root.Position).Magnitude or math.huge,
-                        }
-                    end
-                end
-            end
-        end
-        table.sort(results, function(a, b) return a.distance < b.distance end)
-        return results, "ok"
-    end
-
-    local function eventFarmEnabled(kind)
-        return Config.autofarm == true and ((kind == "puff" and Config.farm_puffs == true)
-            or (kind == "sprout" and Config.farm_sprouts == true))
-    end
-
-    local function pauseFarmForEvent()
-        if not EventAutomation.ResumeFarm and Config.autofarm == true and Automation.FarmRunning then
-            EventAutomation.ResumeFarm = true
-            stopFarm()
-        end
-    end
-
-    local function resumeFarmAfterEvent()
-        if EventAutomation.ResumeFarm then
-            EventAutomation.ResumeFarm = false
-            if Config.autofarm == true then task.defer(startFarm) end
-        end
-    end
-
-    local function moveWithin(position, radius, generation, isValid, timeout)
-        local character, humanoid, root = getCharacterParts()
-        if not character or not humanoid or not root then return false end
-        if (root.Position - position).Magnitude <= radius then return true end
-        humanoid:MoveTo(position + Vector3.new(0, 1.5, 0))
-        local deadline = os.clock() + (timeout or 12)
-        while EventAutomation.Generation == generation and os.clock() < deadline do
-            if not isValid() then return false end
-            local _, _, currentRoot = getCharacterParts()
-            if not currentRoot then return false end
-            if (currentRoot.Position - position).Magnitude <= radius then return true end
-            task.wait(0.12)
-        end
-        return false
-    end
-
-    local function collectTokensAround(center, radius, generation, maximum)
-        for pass = 1, maximum do
-            if EventAutomation.Generation ~= generation then return end
-            local _, humanoid, root = getCharacterParts()
-            if not humanoid or not root then return end
-            local nearest, nearestDistance
-            for _, token in ipairs(getTrackedTokens()) do
-                if token.Parent and token.Transparency < 0.95 then
-                    local delta = token.Position - center
-                    local flat = Vector3.new(delta.X, 0, delta.Z).Magnitude
-                    if flat <= radius and math.abs(delta.Y) <= 18 then
-                        local distance = (token.Position - root.Position).Magnitude
-                        if not nearestDistance or distance < nearestDistance then
-                            nearest, nearestDistance = token, distance
-                        end
-                    end
-                end
-            end
-            if not nearest then return end
-            humanoid:MoveTo(nearest.Position)
-            local deadline = os.clock() + 1.6
-            while EventAutomation.Generation == generation and nearest.Parent and os.clock() < deadline do
-                local _, _, currentRoot = getCharacterParts()
-                if not currentRoot or (currentRoot.Position - nearest.Position).Magnitude <= 4 then break end
-                task.wait(0.1)
-            end
-            task.wait(0.12)
-        end
-    end
-
-    local function farmOnePuff(info, generation)
-        local puff = info.instance
-        local stem = info.stem
-        if not puff or not stem or not puff.Parent then return end
-        local function valid()
-            return EventAutomation.Generation == generation and eventFarmEnabled("puff")
-                and puff.Parent == getPuffFolder() and stem.Parent ~= nil and not Automation.BossActive
-        end
-        if not moveWithin(stem.Position, 14, generation, valid, 15) then return end
-        log("INFO", "Farming " .. info.name .. " in " .. tostring(info.field or "unknown field"))
-        while valid() do
-            local _, humanoid, root = getCharacterParts()
-            if not humanoid or not root then break end
-            local currentStem = getPuffStem(puff)
-            if not currentStem then break end
-            stem = currentStem
-            if (root.Position - stem.Position).Magnitude > 20 then
-                moveWithin(stem.Position, 14, generation, valid, 8)
-            else
-                if Config.autodig == true then activateTool() end
-                collectTokensAround(stem.Position, 30, generation, 2)
-            end
-            task.wait(0.2)
-        end
-        if EventAutomation.Generation == generation and (not puff.Parent or puff.Parent ~= getPuffFolder()) then
-            local center = stem and stem.Position or info.position
-            if center then collectTokensAround(center, 38, generation, 8) end
-        end
-    end
-
-    local function farmOneSprout(info, generation)
-        local sprout = info.instance
-        local function valid()
-            return EventAutomation.Generation == generation and eventFarmEnabled("sprout")
-                and sprout.Parent ~= nil and not Automation.BossActive
-        end
-        if not moveWithin(info.position, 12, generation, valid, 15) then return end
-        log("INFO", "Farming sprout in " .. tostring(info.field or "unknown field"))
-        while valid() do
-            local _, humanoid, root = getCharacterParts()
-            if not humanoid or not root then break end
-            local position = getPosition(sprout)
-            if not position then break end
-            if (root.Position - position).Magnitude > 20 then
-                moveWithin(position, 12, generation, valid, 8)
-            else
-                if Config.autodig == true then activateTool() end
-                collectTokensAround(position, 65, generation, 5)
-            end
-            task.wait(0.25)
-        end
-        if EventAutomation.Generation == generation and not sprout.Parent then
-            collectTokensAround(info.position, 75, generation, 12)
-        end
-    end
-
-    local function runEventAutomation()
-        if EventAutomation.Running then return end
-        EventAutomation.Generation += 1
-        local generation = EventAutomation.Generation
-        EventAutomation.Running = true
-        task.spawn(function()
-            while EventAutomation.Generation == generation do
-                if Config.autofarm == true and not Automation.BossActive then
-                    local puffs = Config.farm_puffs == true and scanPuffshrooms() or {}
-                    local sprouts = Config.farm_sprouts == true and scanSprouts() or {}
-                    local chosenKind, chosen
-                    if type(puffs) == "table" and #puffs > 0 then
-                        chosenKind, chosen = "puff", puffs[1]
-                    elseif type(sprouts) == "table" and #sprouts > 0 then
-                        chosenKind, chosen = "sprout", sprouts[1]
-                    end
-                    if chosen then
-                        EventAutomation.Active = true
-                        Automation.EventActive = true
-                        EventAutomation.Current = chosenKind == "puff" and chosen.name or "Sprout"
-                        pauseFarmForEvent()
-                        cancelRareTween()
-                        updateStatus((chosenKind == "puff" and "Puffshroom: " .. chosen.name or "Sprout detected"), true)
-                        if chosenKind == "puff" then
-                            farmOnePuff(chosen, generation)
-                        else
-                            farmOneSprout(chosen, generation)
-                        end
-                        EventAutomation.Active = false
-                        Automation.EventActive = false
-                        EventAutomation.Current = nil
-                        resumeFarmAfterEvent()
-                        updateStatus(Config.autofarm and "Returning to field farming" or "Event farming idle", Config.autofarm == true)
-                    else
-                        task.wait(0.7)
-                    end
-                else
-                    task.wait(0.5)
-                end
-            end
-            EventAutomation.Running = false
-            EventAutomation.Active = false
-            Automation.EventActive = false
-            EventAutomation.Current = nil
-            resumeFarmAfterEvent()
-        end)
-    end
-
-    local function stopEventAutomation()
-        EventAutomation.Generation += 1
-        EventAutomation.Running = false
-        EventAutomation.Active = false
-        Automation.EventActive = false
-        EventAutomation.Current = nil
-        resumeFarmAfterEvent()
-    end
-
-    function App.ScanSprouts()
-        return scanSprouts()
-    end
-    function App.ScanPuffshrooms()
-        return scanPuffshrooms()
-    end
-    function App.GetEventAutomationSnapshot()
-        return {
-            active = EventAutomation.Active,
-            current = EventAutomation.Current,
-            sprouts = select(1, scanSprouts()),
-            puffshrooms = select(1, scanPuffshrooms()),
-        }
-    end
-    function App.StartEventAutomation() runEventAutomation() end
-    function App.StopEventAutomation() stopEventAutomation() end
-
-    Runtime.Adapters.farm_sprouts = function(value)
-        log("INFO", value and "Sprout farming enabled" or "Sprout farming disabled")
-        runEventAutomation()
-    end
-    Runtime.Adapters.farm_puffs = function(value)
-        log("INFO", value and "Puffshroom farming enabled" or "Puffshroom farming disabled")
-        runEventAutomation()
-    end
-    Runtime.Adapters.autofarm = function(value)
-        if value then
-            startFarm()
-            runEventAutomation()
-        else
-            stopFarm()
-        end
-    end
-    Runtime.Adapters.auto_plant_sprouts = function(value)
-        if value and Config.spend_beans == true then
-            log("WARN", "Auto-plant is not active in Stage 8; Magic Bean spending is withheld until its game event is verified")
-            updateStatus("Auto-plant pending verified item event", false)
-        elseif value then
-            log("WARN", "Enable Spend Magic Beans to authorize planting; no beans are spent in Stage 8")
-        end
-    end
-    Runtime.Adapters.spend_beans = function(value)
-        if value then log("WARN", "Magic Bean spending is permissioned but auto-plant implementation is deferred") end
-    end
-
-    local stage8PreviousDestroy = App.Destroy
-    function App.Destroy()
-        stopEventAutomation()
-        if stage8PreviousDestroy then stage8PreviousDestroy() end
-    end
-
-    runEventAutomation()
-    log("INFO", "Stage 8 sprout/puffshroom systems registered; in-game object paths and collection need runtime validation")
-end)()
 
 ENV[APP_KEY] = App
 return App
