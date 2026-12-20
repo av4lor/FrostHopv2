@@ -1,5 +1,5 @@
 --[[
-CRYVEX | Stage 2: UI foundation + enhanced boot sequence
+CRYVEX | Stage 4: UI + detection + executor compatibility
 
 Purpose:
   Recreate the supplied Stinger Hub HTML interface in Roblox Luau, with the
@@ -10,8 +10,8 @@ Important status:
   - This is NOT the complete BSS automation engine yet.
   - A control changes saved configuration and reports when its automation
     adapter has not been connected. It never pretends to farm or collect.
-  - BSS movement, detection, planters, boss, rare-drop, sprinkler, and
-    performance adapters are separate implementation stages.
+  - Stage 4 adds executor capability discovery and a self-test report.
+  - BSS automation systems remain separate stages and are not faked.
 
 Run as a LocalScript in a Roblox client or in an executor that provides the
 normal Roblox client APIs. Executor file APIs and gethui are optional.
@@ -24,6 +24,7 @@ local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local Stats = game:GetService("Stats")
+local CollectionService = game:GetService("CollectionService")
 
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
@@ -1997,6 +1998,271 @@ function App.Destroy()
     for _, connection in ipairs(Runtime.Connections) do pcall(function() connection:Disconnect() end) end
     pcall(function() ScreenGui:Destroy() end)
 end
+
+-- Stage 3: portable capability report + conservative BSS world detection.
+-- Core logic uses ordinary Roblox client APIs; executor-specific helpers are optional.
+local function getExecutorFunction(name)
+    local candidate = ENV[name]
+    if type(candidate) == "function" then return candidate end
+    candidate = _G[name]
+    if type(candidate) == "function" then return candidate end
+    return nil
+end
+
+local function detectExecutorName()
+    local probes = { "identifyexecutor", "getexecutorname" }
+    for _, probe in ipairs(probes) do
+        local fn = getExecutorFunction(probe)
+        if fn then
+            local ok, result = pcall(fn)
+            if ok and type(result) == "string" and result ~= "" then
+                return result
+            end
+        end
+    end
+    return "Unknown / standard client"
+end
+
+local function normalizeExecutor(name)
+    local value = string.lower(tostring(name or ""))
+    if string.find(value, "madium", 1, true) then return "Madium" end
+    if string.find(value, "delta", 1, true) then return "Delta" end
+    if string.find(value, "arceus", 1, true) then return "Arceus X" end
+    return "Other / unidentified"
+end
+
+local function getCapabilities()
+    local executor = detectExecutorName()
+    return {
+        executor = executor,
+        executorFamily = normalizeExecutor(executor),
+        playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") ~= nil,
+        gethui = getExecutorFunction("gethui") ~= nil,
+        getgenv = getExecutorFunction("getgenv") ~= nil,
+        identifyexecutor = getExecutorFunction("identifyexecutor") ~= nil,
+        getexecutorname = getExecutorFunction("getexecutorname") ~= nil,
+        readFile = getExecutorFunction("readfile") ~= nil,
+        writeFile = getExecutorFunction("writefile") ~= nil,
+        makeFolder = getExecutorFunction("makefolder") ~= nil,
+        isFile = getExecutorFunction("isfile") ~= nil,
+        isFolder = getExecutorFunction("isfolder") ~= nil,
+        normalRobloxApis = true,
+        note = "Executor identity is informational; feature support is determined by detected APIs, not the product name.",
+    }
+end
+
+local function getRootPart()
+    local character = LocalPlayer.Character
+    if not character then return nil end
+    return character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
+end
+
+local function getPosition(instance)
+    if not instance then return nil end
+    if instance:IsA("BasePart") then return instance.Position end
+    if instance:IsA("Model") then
+        local part = instance.PrimaryPart or instance:FindFirstChildWhichIsA("BasePart", true)
+        return part and part.Position or nil
+    end
+    return nil
+end
+
+local function pointInsidePart(part, point)
+    if not part or not part:IsA("BasePart") then return false end
+    local localPoint = part.CFrame:PointToObjectSpace(point)
+    local half = part.Size * 0.5
+    return math.abs(localPoint.X) <= half.X
+        and math.abs(localPoint.Y) <= half.Y + 8
+        and math.abs(localPoint.Z) <= half.Z
+end
+
+local function findNamedFolder(root, names)
+    for _, name in ipairs(names) do
+        local found = root:FindFirstChild(name)
+        if found then return found end
+    end
+    return nil
+end
+
+local function detectField(position)
+    position = position or (getRootPart() and getRootPart().Position)
+    if not position then return nil, "Character position unavailable" end
+    local zones = findNamedFolder(workspace, { "FlowerZones", "Flower Zones", "FieldZones" })
+    if not zones then return nil, "FlowerZones folder not found in this client snapshot" end
+
+    local nearestName, nearestDistance, insideName
+    for _, zone in ipairs(zones:GetChildren()) do
+        if zone:IsA("BasePart") then
+            local name = zone.Name
+            if pointInsidePart(zone, position) then
+                insideName = name
+                break
+            end
+            local closest = zone.CFrame:PointToWorldSpace(Vector3.new(
+                math.clamp(zone.CFrame:PointToObjectSpace(position).X, -zone.Size.X/2, zone.Size.X/2),
+                math.clamp(zone.CFrame:PointToObjectSpace(position).Y, -zone.Size.Y/2, zone.Size.Y/2),
+                math.clamp(zone.CFrame:PointToObjectSpace(position).Z, -zone.Size.Z/2, zone.Size.Z/2)
+            ))
+            local distance = (closest - position).Magnitude
+            if not nearestDistance or distance < nearestDistance then
+                nearestName, nearestDistance = name, distance
+            end
+        end
+    end
+    if insideName then return insideName, "inside" end
+    if nearestName then return nearestName, "nearest zone", nearestDistance end
+    return nil, "No BasePart field zones found"
+end
+
+local function scanCollectibles(maxDistance)
+    local root = getRootPart()
+    if not root then return {}, "Character root unavailable" end
+    local folder = workspace:FindFirstChild("Collectibles")
+    if not folder then return {}, "workspace.Collectibles not found; path needs live verification" end
+    local results = {}
+    maxDistance = tonumber(maxDistance) or 250
+    for _, object in ipairs(folder:GetChildren()) do
+        local position = getPosition(object)
+        if position then
+            local distance = (position - root.Position).Magnitude
+            if distance <= maxDistance then
+                local attributes = {}
+                pcall(function() attributes = object:GetAttributes() end)
+                table.insert(results, {
+                    instance = object,
+                    name = object.Name,
+                    position = position,
+                    distance = distance,
+                    attributes = attributes,
+                    tags = CollectionService:GetTags(object),
+                })
+            end
+        end
+    end
+    table.sort(results, function(a, b) return a.distance < b.distance end)
+    return results, "ok"
+end
+
+local Movement = { generation = 0, active = false, target = nil }
+function Movement.Cancel()
+    Movement.generation += 1
+    Movement.active = false
+    Movement.target = nil
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = getRootPart()
+    if humanoid and root then
+        pcall(function() humanoid:MoveTo(root.Position) end)
+    end
+end
+function Movement.MoveTo(position, timeout)
+    if typeof(position) ~= "Vector3" then return false, "Vector3 destination required" end
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid or not getRootPart() then return false, "Character or Humanoid unavailable" end
+    Movement.generation += 1
+    local generation = Movement.generation
+    Movement.active = true
+    Movement.target = position
+    humanoid:MoveTo(position)
+    local finished = false
+    local connection
+    connection = humanoid.MoveToFinished:Connect(function()
+        finished = true
+        if connection then connection:Disconnect() end
+    end)
+    local deadline = os.clock() + (tonumber(timeout) or 8)
+    while os.clock() < deadline and not finished and Movement.generation == generation do
+        task.wait(0.1)
+    end
+    if connection then connection:Disconnect() end
+    local completed = finished and Movement.generation == generation
+    if Movement.generation == generation then
+        Movement.active = false
+        Movement.target = nil
+    end
+    return completed, completed and "reached" or "cancelled or timed out"
+end
+
+function App.GetCapabilities()
+    return getCapabilities()
+end
+
+function App.GetCompatibilityReport()
+    local caps = getCapabilities()
+    local checks = {
+        { name = "LocalPlayer", ok = LocalPlayer ~= nil },
+        { name = "PlayerGui", ok = caps.playerGui },
+        { name = "gethui", ok = caps.gethui, optional = true },
+        { name = "readfile", ok = caps.readFile, optional = true },
+        { name = "writefile", ok = caps.writeFile, optional = true },
+        { name = "makefolder", ok = caps.makeFolder, optional = true },
+        { name = "isfile", ok = caps.isFile, optional = true },
+        { name = "isfolder", ok = caps.isFolder, optional = true },
+        { name = "workspace", ok = workspace ~= nil },
+        { name = "RunService", ok = RunService ~= nil },
+    }
+    local requiredPassed, optionalFound = 0, 0
+    for _, check in ipairs(checks) do
+        if check.ok and not check.optional then requiredPassed += 1 end
+        if check.ok and check.optional then optionalFound += 1 end
+    end
+    return {
+        executor = caps.executor,
+        executorFamily = caps.executorFamily,
+        checks = checks,
+        requiredPassed = requiredPassed,
+        requiredTotal = 4,
+        optionalApisFound = optionalFound,
+        readyForUi = requiredPassed == 4,
+        persistenceAvailable = caps.readFile and caps.writeFile,
+        guiParentAvailable = caps.gethui or caps.playerGui,
+        warning = "Passing this self-test does not prove full executor or live BSS automation compatibility.",
+    }
+end
+
+function App.RunCompatibilitySelfTest()
+    local report = App.GetCompatibilityReport()
+    log("INFO", "Executor detected: " .. tostring(report.executor) .. " (" .. tostring(report.executorFamily) .. ")")
+    for _, check in ipairs(report.checks) do
+        local status = check.ok and "PASS" or (check.optional and "OPTIONAL / MISSING" or "FAIL")
+        log(check.ok and "INFO" or (check.optional and "WARN" or "ERROR"), status .. " - " .. check.name)
+    end
+    log("WARN", report.warning)
+    return report
+end
+function App.DetectField(position)
+    return detectField(position)
+end
+function App.ScanCollectibles(maxDistance)
+    return scanCollectibles(maxDistance)
+end
+function App.MoveTo(position, timeout)
+    return Movement.MoveTo(position, timeout)
+end
+function App.CancelMovement()
+    Movement.Cancel()
+end
+function App.GetDetectionSnapshot()
+    local root = getRootPart()
+    local field, fieldStatus, fieldDistance = detectField(root and root.Position)
+    local collectibles, scanStatus = scanCollectibles(250)
+    return {
+        executor = detectExecutorName(),
+        field = field,
+        fieldStatus = fieldStatus,
+        fieldDistance = fieldDistance,
+        collectibleCount = #collectibles,
+        collectibles = collectibles,
+        scanStatus = scanStatus,
+    }
+end
+
+-- Re-evaluate optional capabilities after UI initialization for diagnostics.
+local caps = getCapabilities()
+log("INFO", "Compatibility profile: " .. tostring(caps.executor))
+log("INFO", "Stage 4 executor compatibility layer registered")
+App.RunCompatibilitySelfTest()
 
 ENV[APP_KEY] = App
 return App
