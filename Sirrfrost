@@ -1,6 +1,7 @@
+local _cryvexOk, _cryvexErr = xpcall(function()
 local PlaceId = 1537690962
 if game.PlaceId ~= 0 and game.PlaceId ~= PlaceId then
-	return
+	warn("[CRYVEX] Expected Bee Swarm Simulator (1537690962), got PlaceId " .. tostring(game.PlaceId))
 end
 
 local env = (getgenv and getgenv()) or _G
@@ -57,8 +58,11 @@ Compat.getGuiParent = function()
 	return LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5)
 end
 Compat.FOLDER = "CRYVEX"
-if Compat.canFile and not isfolder(Compat.FOLDER) then
-	pcall(makefolder, Compat.FOLDER)
+if Compat.canFile then
+	local okF, exists = pcall(isfolder, Compat.FOLDER)
+	if okF and not exists then
+		pcall(makefolder, Compat.FOLDER)
+	end
 end
 Compat.CFG_FILE = Compat.FOLDER .. "/config_" .. tostring(LocalPlayer.UserId) .. ".json"
 Compat.PROFILES_FILE = Compat.FOLDER .. "/profiles_" .. tostring(LocalPlayer.UserId) .. ".json"
@@ -1837,8 +1841,14 @@ local RootFrame = Utils.new("Frame", {
 	BackgroundTransparency = 1,
 }, ScreenGui)
 
+local function calcFitScale()
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	local fit = math.min(1, (vp.X - 24) / 920, (vp.Y - 24) / 580)
+	return math.clamp(fit * ((tonumber(Config.menuScale) or 100) / 100), 0.45, 1.35)
+end
 local RootScale = Utils.new("UIScale", {
-	Scale = math.clamp((tonumber(Config.menuScale) or 100) / 100, 0.7, 1.35),
+	Scale = calcFitScale(),
 }, RootFrame)
 
 local MainWindow = Utils.new("Frame", {
@@ -3212,7 +3222,7 @@ addToggle(homeCtrlBody, "FPS monitor", function() return Config.fpsMonitor end, 
 addToggle(homeCtrlBody, "Auto rejoin", function() return Config.autoRejoin end, function(v) Config.autoRejoin = v end, { pageId = "home", cardTitle = "Session Controls" })
 addToggle(homeCtrlBody, "Relaunch", function() return Config.relaunch end, function(v) Config.relaunch = v end, { pageId = "home", cardTitle = "Session Controls" })
 addSlider(homeCtrlBody, "Relaunch delay", 1, 15, function() return Config.relaunchDelay end, function(v) Config.relaunchDelay = v end, " s", { sub = true, pageId = "home", cardTitle = "Session Controls" })
-addSlider(homeCtrlBody, "Menu scale", 75, 130, function() return Config.menuScale end, function(v) Config.menuScale = v; RootScale.Scale = math.clamp(v / 100, 0.7, 1.35) end, "%", { sub = true, pageId = "home", cardTitle = "Session Controls" })
+addSlider(homeCtrlBody, "Menu scale", 75, 130, function() return Config.menuScale end, function(v) Config.menuScale = v; RootScale.Scale = calcFitScale() end, "%", { sub = true, pageId = "home", cardTitle = "Session Controls" })
 
 end
 
@@ -4023,4 +4033,11 @@ FPSWidget.Visible = Config.fpsMonitor
 showPage("home")
 playBootIntro()
 Logger.info("[CRYVEX] Hub initialized for " .. LocalPlayer.Name)
+print("[CRYVEX] Loaded UI successfully into " .. tostring(ScreenGui.Parent))
 Coordinator.startLoop()
+end, function(e)
+	return tostring(e) .. "\n" .. tostring(debug and debug.traceback and debug.traceback() or "")
+end)
+if not _cryvexOk then
+	warn("[CRYVEX Load Error] " .. tostring(_cryvexErr))
+end
