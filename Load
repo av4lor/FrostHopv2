@@ -6,6 +6,7 @@ end
 local env = (getgenv and getgenv()) or _G
 if env.__CRYVEX and type(env.__CRYVEX.shutdown) == "function" then
 	pcall(env.__CRYVEX.shutdown)
+	task.wait(0.1)
 end
 
 local function waitLoaded()
@@ -487,6 +488,7 @@ local function loadConfig()
 end
 
 loadConfig()
+Config.running = true
 
 local Logger = {
 	entries = {},
@@ -1169,30 +1171,79 @@ function Actions.findRareToken()
 	return best
 end
 
+local function isTokenLink(tok)
+	for _, ch in ipairs(tok:GetChildren()) do
+		if ch:IsA("Decal") or ch:IsA("Texture") then
+			if string.find(tostring(ch.Texture), "1629547638", 1, true) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function Actions.collectFieldToken(fieldPart, gen)
 	local cols = workspace:FindFirstChild("Collectibles")
-	local _, _, root = Game.character()
-	if not cols or not root or not fieldPart then
+	local _, hum, root = Game.character()
+	if not cols or not root or not hum or not fieldPart then
 		return false
 	end
-	local best, bestDist = nil, 90
+	if not Runtime.touchedTokens then
+		Runtime.touchedTokens = {}
+	end
+	local now = os.clock()
+	for k, t in pairs(Runtime.touchedTokens) do
+		if not k.Parent or now - t > 1.2 then
+			Runtime.touchedTokens[k] = nil
+		end
+	end
+	local frame = fieldPart.CFrame
+	local halfX, halfZ = fieldPart.Size.X * 0.5 + 1, fieldPart.Size.Z * 0.5 + 1
+	local best, bestScore = nil, math.huge
+	local linkTok, linkScore = nil, math.huge
+	local others = 0
 	for _, tok in ipairs(cols:GetChildren()) do
-		if tok:IsA("BasePart") and tok.Transparency < 0.9 then
-			if Game.inField(tok.Position, fieldPart) then
-				local d = (tok.Position - root.Position).Magnitude
-				if d < bestDist then
-					best = tok
-					bestDist = d
+		if tok:IsA("BasePart") and tok.Transparency < 0.85 and not Runtime.touchedTokens[tok] then
+			local localPt = frame:PointToObjectSpace(tok.Position)
+			if math.abs(localPt.X) <= halfX and math.abs(localPt.Z) <= halfZ and math.abs(localPt.Y) <= 12 then
+				local d = Vector3.new(tok.Position.X - root.Position.X, 0, tok.Position.Z - root.Position.Z).Magnitude
+				if isTokenLink(tok) then
+					if d < linkScore then
+						linkTok = tok
+						linkScore = d
+					end
+				else
+					others = others + 1
+					if d < bestScore then
+						best = tok
+						bestScore = d
+					end
 				end
 			end
 		end
 	end
-	if best then
-		Mover.moveTo(best.Position + Vector3.new(0, 1.5, 0), gen, false)
-		Actions.dig()
-		return true
+	local chosen = (linkTok and others > 0) and linkTok or best
+	if not chosen then
+		return false
 	end
-	return false
+	Runtime.touchedTokens[chosen] = now
+	local target = chosen.Position + Vector3.new(0, 1.5, 0)
+	local d = Vector3.new(target.X - root.Position.X, 0, target.Z - root.Position.Z).Magnitude
+	Actions.dig()
+	if d <= 18 then
+		hum:MoveTo(target)
+		local dl = os.clock() + math.clamp(d / 28, 0.15, 0.7)
+		while Mover.isValid(gen) and chosen.Parent and chosen.Transparency < 0.85 and os.clock() < dl do
+			local _, _, r = Game.character()
+			if not r or Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z).Magnitude <= 3.5 then
+				break
+			end
+			task.wait(0.05)
+		end
+	else
+		Mover.moveTo(target, gen, false)
+	end
+	return true
 end
 
 local function createMinHeap()
@@ -1345,80 +1396,103 @@ function Actions.collectAvoidZones(radius)
 	return zones
 end
 
+function Actions.hazards(radius, ignoredMonster)
+	local hazards = {}
+	local monsters = workspace:FindFirstChild("Monsters")
+	for _, monster in ipairs(monsters and monsters:GetChildren() or {}) do
+		if monster ~= ignoredMonster then
+			local mr = monster:FindFirstChild("HumanoidRootPart") or monster.PrimaryPart or monster:FindFirstChildWhichIsA("BasePart")
+			local humanoid = monster:FindFirstChildOfClass("Humanoid")
+			if mr and humanoid and humanoid.Health > 0 then
+				local danger = string.find(monster.Name, "Mondo", 1, true) and 35 or radius or tonumber(Config.dodgeMobRadius) or 13
+				if string.find(monster.Name, "Vicious", 1, true) or string.find(monster.Name, "Tunnel", 1, true) or string.find(monster.Name, "Coconut Crab", 1, true) then
+					danger = math.max(danger, 40)
+				end
+				hazards[#hazards + 1] = { position = mr.Position, radius = danger }
+			end
+		end
+	end
+	return hazards
+end
+
+function Actions.safePosition(position, radius, hazards)
+	for _, hazard in ipairs(hazards or Actions.hazards(radius)) do
+		local center = hazard.position
+		if math.abs(center.Y - position.Y) <= 18 and Vector3.new(center.X - position.X, 0, center.Z - position.Z).Magnitude < hazard.radius then
+			return false
+		end
+	end
+	return true
+end
+
+function Actions.fieldPoints(field)
+	local pts = {}
+	local hx, hz = field.Size.X * 0.44, field.Size.Z * 0.44
+	for _, sx in ipairs({ -1, -0.5, 0, 0.5, 1 }) do
+		for _, sz in ipairs({ -1, -0.5, 0, 0.5, 1 }) do
+			table.insert(pts, field.CFrame:PointToWorldSpace(Vector3.new(sx * hx, 3, sz * hz)))
+		end
+	end
+	return pts
+end
+
 function Actions.dodgeMobs(gen)
 	if not Config.autoDodgeMobs then
 		Actions.destroyPlatform()
 		return false
 	end
-	local _, _, root = Game.character()
-	if not root then
+	local _, hum, root = Game.character()
+	if not root or not hum then
 		return false
 	end
-	local radius = tonumber(Config.dodgeMobRadius) or 18
-	local zones = Actions.collectAvoidZones(radius)
-	if os.clock() - (Runtime.lastDodgeAt or 0) < 0.45 then
-		return false
-	end
-	local threat = nil
-	for _, z in ipairs(zones) do
-		local dy = math.abs(root.Position.Y - z.position.Y)
-		local d = Vector3.new(root.Position.X - z.position.X, 0, root.Position.Z - z.position.Z).Magnitude
-		if dy <= 16 and d < z.radius then
-			threat = z
-			break
-		end
-	end
-	if not threat then
+	local hazards = Actions.hazards(tonumber(Config.dodgeMobRadius) or 13)
+	if Actions.safePosition(root.Position, nil, hazards) then
 		Actions.destroyPlatform()
 		return false
 	end
 	local field = Game.fieldPart(Game.activeFieldName())
-	if field then
-		local halfX, halfZ = field.Size.X * 0.45, field.Size.Z * 0.45
-		local fx, fz = root.Position.X - field.Position.X, root.Position.Z - field.Position.Z
-		local bestScore, bestX, bestZ = -1, nil, nil
-		for _, cx in ipairs({ -halfX, 0, halfX }) do
-			for _, cz in ipairs({ -halfZ, 0, halfZ }) do
-				local wx, wz = field.Position.X + cx, field.Position.Z + cz
-				local minMob = math.huge
-				for _, z in ipairs(zones) do
-					local md = Vector3.new(wx - z.position.X, 0, wz - z.position.Z).Magnitude
-					if md < minMob then minMob = md end
-				end
-				if minMob > bestScore then
-					bestScore, bestX, bestZ = minMob, cx, cz
-				end
-			end
-		end
-		if bestX and bestScore >= radius then
-			local function isBlocked(lx, lz)
-				local wx, wz = field.Position.X + lx, field.Position.Z + lz
-				for _, z in ipairs(zones) do
-					local md = Vector3.new(wx - z.position.X, 0, wz - z.position.Z).Magnitude
-					if md < z.radius * 0.85 then return true end
-				end
-				return false
-			end
-			local path = avoidGridPath(fx, fz, bestX, bestZ, halfX, halfZ, isBlocked, 3)
-			if path then
-				Stats.currentTask = "Avoiding Mobs"
-				Runtime.lastDodgeAt = os.clock()
-				Logger.task("[Avoid] Grid detour around mob (" .. tostring(#path) .. " pts)")
-				for _, pt in ipairs(path) do
-					if not Mover.isValid(gen) then break end
-					Mover.moveTo(Vector3.new(field.Position.X + pt[1], field.Position.Y + 3, field.Position.Z + pt[2]), gen, true)
-				end
-				return true
-			end
-		end
-		local plat = Actions.createPlatform(field, 20)
-		Stats.currentTask = "Safe Platform"
-		Runtime.lastDodgeAt = os.clock()
-		Logger.task("[Avoid] Hovering on safe platform above " .. field.Name)
-		Mover.moveTo(Vector3.new(root.Position.X, plat.Position.Y + 4, root.Position.Z), gen, true)
-		return true
+	if not field then
+		return false
 	end
-	return false
+	local target, score = nil, nil
+	for _, point in ipairs(Actions.fieldPoints(field)) do
+		local clearance = math.huge
+		for _, hazard in ipairs(hazards) do
+			local d = Vector3.new(point.X - hazard.position.X, 0, point.Z - hazard.position.Z).Magnitude
+			clearance = math.min(clearance, d - hazard.radius)
+		end
+		local rank = clearance - (root.Position - point).Magnitude * 0.05
+		if not score or rank > score then
+			target, score = point, rank
+		end
+	end
+	if target and (target - root.Position).Magnitude > 3 then
+		Stats.currentTask = "Escaping Mobs"
+		Logger.task("[Escape] Moving to safe field spot")
+		hum:MoveTo(target)
+		local nextCheck = 0
+		local deadline = os.clock() + 3
+		while Mover.isValid(gen) and os.clock() < deadline do
+			local _, _, r = Game.character()
+			if not r then break end
+			local now = os.clock()
+			if now >= nextCheck then
+				nextCheck = now + 0.15
+				local current = Actions.hazards(tonumber(Config.dodgeMobRadius) or 13)
+				if Actions.safePosition(r.Position, nil, current) then
+					break
+				end
+			end
+			if Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z).Magnitude <= 3 then
+				break
+			end
+			task.wait(0.05)
+		end
+	else
+		Mover.cancel()
+	end
+	Services.RunService.Heartbeat:Wait()
+	return true
 end
 
 function Actions.findMonster(allowedCheck)
@@ -1579,12 +1653,20 @@ Tasks["Collect Rare Tokens"] = {
 	end,
 	run = function(gen)
 		local tok = Actions.findRareToken()
-		if not tok then
+		local _, _, root = Game.character()
+		if not tok or not root then
+			return false
+		end
+		if tok.Position.Y - root.Position.Y > 250 then
 			return false
 		end
 		Stats.currentTask = "Rare Token"
-		Logger.task("[Rare] Moving to " .. tok.Name)
-		return Mover.moveTo(tok.Position + Vector3.new(0, 1.5, 0), gen, Config.fastTweenRares)
+		local speed = math.clamp(tonumber(Config.rareTweenSpeed) or 350, 120, 400)
+		Logger.task("[Rare] Fast tweening to " .. tok.Name .. " (" .. tostring(speed) .. ")")
+		local function ab()
+			return not tok.Parent or tok.Transparency >= 0.85
+		end
+		return Mover.tweenTo(tok.Position + Vector3.new(0, 1.5, 0), gen, speed, ab)
 	end,
 }
 
@@ -1873,14 +1955,52 @@ Tasks["Puffshrooms"] = {
 		if not part then
 			return false
 		end
+		local origin = part.Position + Vector3.new(0, 3, 0)
 		Stats.currentTask = "Puffshrooms"
 		Logger.task("[Puffshroom] Farming " .. p.Name)
-		if Mover.moveTo(part.Position + Vector3.new(0, 3, 0), gen, true) then
-			Actions.dig()
-			task.wait(0.25)
-			return true
+		if not Mover.moveTo(origin, gen, true) then
+			return false
 		end
-		return false
+		local deadline = os.clock() + 25
+		while Mover.isValid(gen) and p.Parent and part.Parent and os.clock() < deadline do
+			if Config.autoConvert and Game.bagRatio() >= 0.95 then
+				Logger.info("[Puffshroom] Bag full, yielding to convert")
+				break
+			end
+			Actions.dig()
+			local cols = workspace:FindFirstChild("Collectibles")
+			local _, hum, root = Game.character()
+			local picked = false
+			if cols and hum and root then
+				local bestTok, bestD = nil, 28
+				for _, tok in ipairs(cols:GetChildren()) do
+					if tok:IsA("BasePart") and tok.Transparency < 0.85 then
+						local dPuff = Vector3.new(tok.Position.X - part.Position.X, 0, tok.Position.Z - part.Position.Z).Magnitude
+						if dPuff <= 24 then
+							local dMe = Vector3.new(tok.Position.X - root.Position.X, 0, tok.Position.Z - root.Position.Z).Magnitude
+							if dMe < bestD then
+								bestTok, bestD = tok, dMe
+							end
+						end
+					end
+				end
+				if bestTok then
+					hum:MoveTo(bestTok.Position + Vector3.new(0, 1.5, 0))
+					Stats.tokensCollected = Stats.tokensCollected + 1
+					picked = true
+				end
+			end
+			if not picked and hum then
+				local ang = (os.clock() * 2.4) % (math.pi * 2)
+				hum:MoveTo(part.Position + Vector3.new(math.cos(ang) * 7, 2, math.sin(ang) * 7))
+			end
+			task.wait(0.18)
+		end
+		if not p.Parent then
+			Logger.info("[Puffshroom] Popped! Looting drops")
+			Actions.lootPlanterDrops(origin, 32, gen)
+		end
+		return true
 	end,
 }
 
@@ -3117,11 +3237,11 @@ local function mkWidget(defaultPos, height)
 	local w = Utils.new("Frame", {
 		Position = defaultPos,
 		Size = UDim2.fromOffset(102, height),
-		BackgroundTransparency = 0.12,
+		BackgroundTransparency = 0.08,
 		Active = true,
 		ZIndex = 20,
 	}, ScreenGui)
-	bindTheme(w, "BackgroundColor3", "pn")
+	w.BackgroundColor3 = Color3.new(1, 1, 1)
 	Utils.corner(w, 26)
 	local ws = Utils.stroke(w, accentColor(), 1, 0.65)
 	bindTheme(ws, "Color", "ln")
@@ -3147,7 +3267,7 @@ local function mkWidget(defaultPos, height)
 end
 
 local StatusWidget = mkWidget(UDim2.new(1, -108, 0, 72), 206)
-local swGrad = Utils.new("UIGradient", { Rotation = 35, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)), ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.c2)), ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)) }) }, StatusWidget)
+local swGrad = Utils.new("UIGradient", { Rotation = 35, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)), ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.c3)), ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)) }) }, StatusWidget)
 UI.swAnimGrad = swGrad
 pcall(function() Services.TweenService:Create(swGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0.4) }):Play() end)
 local SWLogo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 1 }, StatusWidget)
@@ -3184,7 +3304,7 @@ bindTheme(SWBtn, "TextColor3", "tx")
 Utils.corner(SWBtn, 14)
 
 local FPSWidget = mkWidget(UDim2.new(1, -108, 0, 290), 172)
-local fwGrad = Utils.new("UIGradient", { Rotation = 35, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)), ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.c2)), ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)) }) }, FPSWidget)
+local fwGrad = Utils.new("UIGradient", { Rotation = 35, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)), ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.c3)), ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)) }) }, FPSWidget)
 UI.fwAnimGrad = fwGrad
 pcall(function() Services.TweenService:Create(fwGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0.4) }):Play() end)
 local FWDot = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.fromOffset(7, 7), BorderSizePixel = 0 }, FPSWidget)
@@ -3234,7 +3354,9 @@ local function setRunning(v)
 	if not v then
 		Mover.cancel()
 		Runtime.generation = Runtime.generation + 1
-		Coordinator.startLoop()
+		local oldPlat = workspace:FindFirstChild("CRYVEX_AvoidPlatform")
+if oldPlat then pcall(function() oldPlat:Destroy() end) end
+Coordinator.startLoop()
 	end
 end
 
@@ -3435,11 +3557,16 @@ local function showPage(id)
 		local active = (bid == id)
 		local bar = UI.navBars and UI.navBars[bid]
 		local ico = UI.navIconsObj and UI.navIconsObj[bid]
+		local lbl = UI.navLabelsObj and UI.navLabelsObj[bid]
 		Services.TweenService:Create(btn, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
 			BackgroundTransparency = active and 0.25 or 1,
 			BackgroundColor3 = active and Utils.hex(UI.theme.c3) or Utils.hex(UI.theme.c1),
-			TextColor3 = active and Utils.hex(UI.theme.tx) or Utils.hex(UI.theme.mu),
 		}):Play()
+		if lbl then
+			Services.TweenService:Create(lbl, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				TextColor3 = active and Utils.hex(UI.theme.tx) or Utils.hex(UI.theme.mu),
+			}):Play()
+		end
 		if bar then
 			Services.TweenService:Create(bar, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
 				Size = UDim2.fromOffset(3, active and 18 or 0),
@@ -3447,9 +3574,15 @@ local function showPage(id)
 			}):Play()
 		end
 		if ico then
-			Services.TweenService:Create(ico, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-				ImageColor3 = active and accentColor() or Utils.hex(UI.theme.mu),
-			}):Play()
+			if ico:IsA("ImageLabel") then
+				Services.TweenService:Create(ico, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+					ImageColor3 = active and accentColor() or Utils.hex(UI.theme.mu),
+				}):Play()
+			else
+				Services.TweenService:Create(ico, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+					BackgroundColor3 = active and accentColor() or Utils.hex(UI.theme.mu),
+				}):Play()
+			end
 		end
 	end
 	if id == "console" and UI.redrawConsole then
@@ -3492,7 +3625,7 @@ local NavGroups = {
 
 UI.navBars = {}
 UI.navIconsObj = {}
-UI.navDots = {}
+UI.navLabelsObj = {}
 
 local navOrder = 0
 for _, group in ipairs(NavGroups) do
@@ -3515,16 +3648,12 @@ for _, group in ipairs(NavGroups) do
 		local b = Utils.new("TextButton", {
 			Size = UDim2.new(1, 0, 0, 30),
 			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamMedium,
-			TextSize = 12,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Text = iconId and ("         " .. PageNames[id]) or ("  " .. glyph .. "  " .. PageNames[id]),
+			Text = "",
 			AutoButtonColor = false,
 			LayoutOrder = navOrder,
 		}, NavFrame)
 		Utils.corner(b, 9)
 		bindTheme(b, "BackgroundColor3", "c3")
-		bindTheme(b, "TextColor3", "mu")
 		local bar = Utils.new("Frame", {
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(0, 2, 0.5, 0),
@@ -3537,24 +3666,46 @@ for _, group in ipairs(NavGroups) do
 		UI.navBars[id] = bar
 		if iconId then
 			local ico = Utils.new("ImageLabel", {
-				AnchorPoint = Vector2.new(0, 0.5),
-				Position = UDim2.new(0, 10, 0.5, 0),
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0, 18, 0.5, 0),
 				Size = UDim2.fromOffset(14, 14),
 				BackgroundTransparency = 1,
 				Image = iconId,
 			}, b)
 			bindTheme(ico, "ImageColor3", "mu")
 			UI.navIconsObj[id] = ico
+		else
+			local dia = Utils.new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0, 18, 0.5, 0),
+				Size = UDim2.fromOffset(6, 6),
+				Rotation = 45,
+				BorderSizePixel = 0,
+			}, b)
+			Utils.corner(dia, 2)
+			bindTheme(dia, "BackgroundColor3", "mu")
+			UI.navIconsObj[id] = dia
 		end
-
+		local lbl = Utils.new("TextLabel", {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 34, 0.5, 0),
+			Size = UDim2.new(1, -40, 1, 0),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = PageNames[id],
+		}, b)
+		bindTheme(lbl, "TextColor3", "mu")
+		UI.navLabelsObj[id] = lbl
 		b.MouseEnter:Connect(function()
 			if UI.activePage ~= id then
-				Services.TweenService:Create(b, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextColor3 = Utils.hex(UI.theme.tx) }):Play()
+				Services.TweenService:Create(lbl, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextColor3 = Utils.hex(UI.theme.tx) }):Play()
 			end
 		end)
 		b.MouseLeave:Connect(function()
 			if UI.activePage ~= id then
-				Services.TweenService:Create(b, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextColor3 = Utils.hex(UI.theme.mu) }):Play()
+				Services.TweenService:Create(lbl, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextColor3 = Utils.hex(UI.theme.mu) }):Play()
 			end
 		end)
 		b.MouseButton1Click:Connect(function()
@@ -4465,80 +4616,141 @@ addDropdown(cfgTh, "Background style", bgLabels, currentBgLabel, function(v) Con
 UI.BootOverlay = Utils.new("Frame", {
 	Name = "BootOverlay",
 	Size = UDim2.fromScale(1, 1),
-	Visible = true,
-	ZIndex = 50,
-}, MainWindow)
-bindTheme(UI.BootOverlay, "BackgroundColor3", "bg0")
-UI.BootLogo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -54), Size = UDim2.fromOffset(92, 92), BackgroundTransparency = 1, ZIndex = 51 }, UI.BootOverlay)
-registerLogo(UI.BootLogo, 92)
-UI.BootTitle = Utils.new("TextLabel", {
+	BackgroundTransparency = 1,
+	Visible = false,
+	ZIndex = 200,
+}, ScreenGui)
+UI.BootOverlay.BackgroundColor3 = Color3.fromRGB(10, 12, 22)
+
+UI.BootLockup = Utils.new("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 0, 0.5, 16),
-	Size = UDim2.fromOffset(320, 36),
+	Position = UDim2.new(0.5, 0, 0.5, -8),
+	Size = UDim2.fromOffset(220, 56),
+	BackgroundTransparency = 1,
+	ZIndex = 202,
+}, UI.BootOverlay)
+UI.BootLockupScale = Utils.new("UIScale", { Scale = 1 }, UI.BootLockup)
+
+UI.BootLogo = Utils.new("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0),
+	Size = UDim2.fromOffset(42, 42),
+	BackgroundTransparency = 1,
+	ZIndex = 203,
+}, UI.BootLockup)
+UI.BootLogoScale = Utils.new("UIScale", { Scale = 0 }, UI.BootLogo)
+registerLogo(UI.BootLogo, 42)
+
+UI.BootTitle = Utils.new("TextLabel", {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0.5, -2, 0.5, 0),
+	Size = UDim2.fromOffset(148, 38),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
-	TextSize = 26,
-	RichText = true,
-	Text = "C R Y <font color='" .. UI.theme.am .. "'>V E X</font>",
-	ZIndex = 51,
-}, UI.BootOverlay)
+	TextSize = 28,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "CRYVEX",
+	TextTransparency = 1,
+	ZIndex = 203,
+}, UI.BootLockup)
 bindTheme(UI.BootTitle, "TextColor3", "tx")
+
 UI.BootBarBg = Utils.new("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 0, 0.5, 50),
-	Size = UDim2.fromOffset(200, 5),
+	Position = UDim2.new(0.5, 0, 0.5, 34),
+	Size = UDim2.fromOffset(164, 3),
+	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
-	ZIndex = 51,
+	ZIndex = 202,
 }, UI.BootOverlay)
 bindTheme(UI.BootBarBg, "BackgroundColor3", "c2")
 Utils.corner(UI.BootBarBg, 3)
+
 UI.BootBarFill = Utils.new("Frame", {
 	Size = UDim2.fromScale(0, 1),
+	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
-	ZIndex = 52,
+	ZIndex = 203,
 }, UI.BootBarBg)
 UI.BootBarFill.BackgroundColor3 = Color3.new(1, 1, 1)
 Utils.corner(UI.BootBarFill, 3)
 UI.bootGrad = Utils.new("UIGradient", { Color = ColorSequence.new(accent2Color(), accentColor()) }, UI.BootBarFill)
+
 UI.BootText = Utils.new("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 0, 0.5, 70),
-	Size = UDim2.fromOffset(240, 20),
+	Position = UDim2.new(0.5, 0, 0.5, 50),
+	Size = UDim2.fromOffset(220, 18),
 	BackgroundTransparency = 1,
-	Font = Enum.Font.Code,
-	TextSize = 12,
+	Font = Enum.Font.Gotham,
+	TextSize = 11,
 	Text = "loading modules...",
-	ZIndex = 51,
+	TextTransparency = 1,
+	ZIndex = 202,
 }, UI.BootOverlay)
 bindTheme(UI.BootText, "TextColor3", "mu")
 
 playBootIntro = function()
 	UI.bootGrad.Color = ColorSequence.new(accent2Color(), accentColor())
-	UI.BootOverlay.ZIndex = 90
 	UI.BootOverlay.Visible = true
-	UI.BootOverlay.BackgroundTransparency = 0
+	UI.BootOverlay.BackgroundTransparency = 1
+	MainWindow.Visible = false
 	AppShell.Visible = false
 	BgLayer.Visible = false
+	UI.BootLockup.Position = UDim2.new(0.5, 0, 0.5, -8)
+	UI.BootLockupScale.Scale = 1
+	UI.BootLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
+	UI.BootLogoScale.Scale = 0
+	UI.BootTitle.Position = UDim2.new(0.5, -2, 0.5, 0)
 	UI.BootTitle.TextTransparency = 1
-	UI.BootText.TextTransparency = 0
+	UI.BootBarBg.BackgroundTransparency = 1
+	UI.BootBarFill.BackgroundTransparency = 1
 	UI.BootBarFill.Size = UDim2.fromScale(0, 1)
+	UI.BootText.TextTransparency = 1
 	UI.BootText.Text = "loading modules..."
-	Services.TweenService:Create(UI.BootTitle, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
-	Services.TweenService:Create(UI.BootBarFill, TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.fromScale(1, 1) }):Play()
-	task.delay(0.6, function() if UI.BootText.Parent then UI.BootText.Text = "initializing coordinator..." end end)
-	task.delay(1.2, function() if UI.BootText.Parent then UI.BootText.Text = "ready." end end)
-	task.delay(1.6, function()
-		if UI.BootOverlay.Parent then
-			AppShell.Visible = true
-			BgLayer.Visible = true
-			Services.TweenService:Create(UI.BootOverlay, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-			Services.TweenService:Create(UI.BootTitle, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
-			Services.TweenService:Create(UI.BootText, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
-			task.delay(0.38, function()
-				if UI.BootOverlay and UI.BootOverlay.Parent then
-					UI.BootOverlay.Visible = false
-				end
-			end)
+	Services.TweenService:Create(UI.BootOverlay, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.55 }):Play()
+	task.delay(0.22, function()
+		if not UI.BootLogo.Parent then return end
+		Services.TweenService:Create(UI.BootLogoScale, TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end)
+	task.delay(0.85, function()
+		if not UI.BootLogo.Parent then return end
+		Services.TweenService:Create(UI.BootLogo, TweenInfo.new(0.48, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, -62, 0.5, 0) }):Play()
+		Services.TweenService:Create(UI.BootTitle, TweenInfo.new(0.48, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, -30, 0.5, 0), TextTransparency = 0 }):Play()
+	end)
+	task.delay(1.32, function()
+		if not UI.BootBarBg.Parent then return end
+		Services.TweenService:Create(UI.BootBarBg, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.25 }):Play()
+		Services.TweenService:Create(UI.BootBarFill, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0 }):Play()
+		Services.TweenService:Create(UI.BootText, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
+		Services.TweenService:Create(UI.BootBarFill, TweenInfo.new(1.55, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Size = UDim2.fromScale(1, 1) }):Play()
+	end)
+	task.delay(2.05, function()
+		if UI.BootText.Parent then UI.BootText.Text = "initializing coordinator..." end
+	end)
+	task.delay(2.75, function()
+		if UI.BootText.Parent then UI.BootText.Text = "Ready." end
+	end)
+	task.delay(3.15, function()
+		if not UI.BootBarBg.Parent then return end
+		Services.TweenService:Create(UI.BootBarBg, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+		Services.TweenService:Create(UI.BootBarFill, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+		Services.TweenService:Create(UI.BootText, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1 }):Play()
+	end)
+	task.delay(3.52, function()
+		if not UI.BootLockup.Parent then return end
+		local mwW = MainWindow.AbsoluteSize.X > 100 and MainWindow.AbsoluteSize.X or 860
+		local mwH = MainWindow.AbsoluteSize.Y > 100 and MainWindow.AbsoluteSize.Y or 540
+		local targetPos = UDim2.new(0.5, -mwW * 0.5 + 88, 0.5, -mwH * 0.5 + 32)
+		Services.TweenService:Create(UI.BootLockup, TweenInfo.new(0.62, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut), { Position = targetPos }):Play()
+		Services.TweenService:Create(UI.BootLockupScale, TweenInfo.new(0.62, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut), { Scale = 0.72 }):Play()
+		Services.TweenService:Create(UI.BootOverlay, TweenInfo.new(0.62, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+	end)
+	task.delay(4.12, function()
+		MainWindow.Visible = true
+		AppShell.Visible = true
+		BgLayer.Visible = true
+		if UI.BootOverlay and UI.BootOverlay.Parent then
+			UI.BootOverlay.Visible = false
 		end
 	end)
 end
@@ -5093,6 +5305,10 @@ local function shutdown()
 		pcall(function() Runtime.pathPart:Destroy() end)
 		Runtime.pathPart = nil
 	end
+	if Actions and Actions.destroyPlatform then
+		pcall(Actions.destroyPlatform)
+	end
+	pcall(function() Services.RunService:Set3dRenderingEnabled(true) end)
 	for _, c in ipairs(Runtime.connections) do
 		pcall(function() c:Disconnect() end)
 	end
@@ -5113,9 +5329,12 @@ StatusWidget.Visible = Config.statusWidget
 FPSWidget.Visible = Config.fpsMonitor
 showPage("home")
 pcall(playBootIntro)
-task.delay(2.2, function() AppShell.Visible = true
+task.delay(5.2, function()
+	MainWindow.Visible = true
+	AppShell.Visible = true
 	BgLayer.Visible = true
-	if UI.BootOverlay and UI.BootOverlay.Parent then UI.BootOverlay.Visible = false end end)
+	if UI.BootOverlay and UI.BootOverlay.Parent then UI.BootOverlay.Visible = false end
+end)
 Logger.info("[CRYVEX] Hub initialized for " .. LocalPlayer.Name)
 print("[CRYVEX] Loaded UI successfully into " .. tostring(ScreenGui.Parent))
 Coordinator.startLoop()
