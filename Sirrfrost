@@ -913,11 +913,15 @@ function Actions.placeSprinkler(fieldPart, gen)
 	end
 	local target = fieldPart.Position + offset
 	if Mover.moveTo(target, gen, false) then
-		local ok = Game.fireRemote("PlayerActivesCommand", { Name = "Sprinkler Builder" })
-		if ok then
-			Runtime.lastSprinklerField = fieldPart.Name
-			Runtime.lastSprinklerAt = now
-			Logger.task("[Sprinkler] Placed in " .. fieldPart.Name .. " (" .. Config.sprinklerPosition .. ")")
+		local _, _, root = Game.character()
+		if root and (root.Position - target).Magnitude <= 10 and Game.inField(root.Position, fieldPart) then
+			local ok = Game.fireRemote("PlayerActivesCommand", { Name = "Sprinkler Builder" })
+			if ok then
+				Runtime.lastSprinklerField = fieldPart.Name
+				Runtime.lastSprinklerAt = now
+				Logger.task("[Sprinkler] Placed in " .. fieldPart.Name .. " (" .. Config.sprinklerPosition .. ")")
+				task.wait(0.5)
+			end
 		end
 	end
 end
@@ -1127,11 +1131,15 @@ function Actions.findSprout()
 		workspace:FindFirstChild("Sprouts"),
 		workspace:FindFirstChild("Particles") and workspace.Particles:FindFirstChild("Sprouts"),
 	}
+	local blk = string.lower(tostring(Config.blockedSprouts or "None"))
 	for _, folder in ipairs(containers) do
 		if folder then
 			for _, sp in ipairs(folder:GetChildren()) do
-				if sp:IsA("BasePart") or sp:IsA("Model") then
-					return sp
+				if sp.Parent and (sp:IsA("BasePart") or sp:IsA("Model")) then
+					local sn = string.lower(sp.Name)
+					if blk == "none" or not string.find(sn, blk, 1, true) then
+						return sp
+					end
 				end
 			end
 		end
@@ -1331,7 +1339,13 @@ Tasks["Planters"] = {
 		Stats.currentTask = "Planters"
 		Logger.task("[Planter] Harvesting " .. p.Name)
 		if Mover.moveTo(part.Position + Vector3.new(0, 4, 0), gen, true) then
-			Game.fireRemote("PlanterModelCollect", p)
+			local aid = p:FindFirstChild("ActorID")
+			local aidVal = (aid and aid.Value) or (p.GetAttribute and p:GetAttribute("ActorID")) or nil
+			if aidVal ~= nil then
+				Game.fireRemote("PlanterModelCollect", aidVal)
+			else
+				Game.fireRemote("PlanterModelCollect", p)
+			end
 			task.wait(0.6)
 			Game.fireRemote("PlayerActivesCommand", { Name = Config.planterCycle .. " Planter" })
 			return true
@@ -1591,9 +1605,9 @@ local function bindTheme(inst, prop, token)
 end
 
 local function refreshBgAnim()
-	if mwAnimGrad and mwAnimGrad.Parent then
+	if UI.mwAnimGrad and UI.mwAnimGrad.Parent then
 		local bg0 = Utils.hex(UI.theme.bg0)
-		mwAnimGrad.Color = ColorSequence.new({
+		UI.mwAnimGrad.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, bg0),
 			ColorSequenceKeypoint.new(0.5, bg0:Lerp(accentColor(), 0.14)),
 			ColorSequenceKeypoint.new(1, bg0),
@@ -1872,7 +1886,7 @@ local MainWindow = Utils.new("Frame", {
 	ClipsDescendants = true,
 }, RootFrame)
 MainWindow.BackgroundColor3 = Color3.new(1, 1, 1)
-local mwAnimGrad = Utils.new("UIGradient", {
+UI.mwAnimGrad = Utils.new("UIGradient", {
 	Name = "CRYVEX_BgAnim",
 	Rotation = 35,
 	Offset = Vector2.new(-0.6, 0),
@@ -1882,7 +1896,7 @@ local mwAnimGrad = Utils.new("UIGradient", {
 		ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)),
 	}),
 }, MainWindow)
-Services.TweenService:Create(mwAnimGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0) }):Play()
+Services.TweenService:Create(UI.mwAnimGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0) }):Play()
 Utils.corner(MainWindow, 14)
 local MainStroke = Utils.stroke(MainWindow, accentColor(), 1, 0)
 bindTheme(MainStroke, "Color", "bd")
@@ -2722,18 +2736,25 @@ local function showPage(id)
 	closeDropdown()
 	UI.activePage = id
 	for pid, pframe in pairs(UI.pages) do
-		pframe.Visible = (pid == id)
+		local vis = (pid == id)
+		pframe.Visible = vis
+		if vis then
+			pframe.Position = UDim2.fromOffset(0, 8)
+			Services.TweenService:Create(pframe, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(0, 0) }):Play()
+		end
 	end
 	for bid, btn in pairs(UI.navButtons) do
 		local active = (bid == id)
-		btn.BackgroundTransparency = active and 0.72 or 1
-		btn.TextColor3 = active and accentColor() or Utils.hex(UI.theme.mu)
+		Services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+			BackgroundTransparency = active and 0.72 or 1,
+			TextColor3 = active and accentColor() or Utils.hex(UI.theme.mu),
+		}):Play()
 	end
 	PagesFrame.CanvasPosition = Vector2.new(0, 0)
 	task.defer(function()
 		local pg = UI.pages[id]
 		if pg then
-			PagesFrame.CanvasSize = UDim2.fromOffset(0, math.max(PagesFrame.AbsoluteSize.Y, pg.AbsoluteSize.Y + 32))
+			PagesFrame.CanvasSize = UDim2.fromOffset(0, math.max(PagesFrame.AbsoluteSize.Y, pg.AbsoluteSize.Y + 36))
 		end
 	end)
 end
@@ -2794,6 +2815,16 @@ for _, group in ipairs(NavGroups) do
 			Utils.corner(nd, 6)
 			bindTheme(nd, "BackgroundColor3", "gn")
 		end
+		b.MouseEnter:Connect(function()
+			if UI.activePage ~= id then
+				Services.TweenService:Create(b, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextColor3 = Utils.hex(UI.theme.tx) }):Play()
+			end
+		end)
+		b.MouseLeave:Connect(function()
+			if UI.activePage ~= id then
+				Services.TweenService:Create(b, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextColor3 = Utils.hex(UI.theme.mu) }):Play()
+			end
+		end)
 		b.MouseButton1Click:Connect(function()
 			showPage(id)
 		end)
