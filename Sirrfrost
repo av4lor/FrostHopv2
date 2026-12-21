@@ -356,6 +356,8 @@ local DefaultConfig = {
 	standCrosshair = true,
 	standCrosshairAt = 90,
 	farmPreciseCrosshairs = false,
+	ignoreGhostTokens = true,
+	ignoreTrashTokens = false,
 	farmBubbles = true,
 	farmFuzzBombs = true,
 	faceBubbles = true,
@@ -424,6 +426,23 @@ local DefaultConfig = {
 	questSpiritBear = false,
 	questDapperBear = false,
 	questUseGumdrops = true,
+	questAutoClaim = true,
+	questAutoAccept = true,
+	questPauseOnBagFull = true,
+	questSkipGoo = false,
+	questSkipCombat = false,
+	questFieldLimitSec = 15,
+	questSyncInterval = 90,
+	questPrioPolarBear = 8,
+	questPrioBlackBear = 9,
+	questPrioBrownBear = 4,
+	questPrioScienceBear = 7,
+	questPrioPandaBear = 6,
+	questPrioSpiritBear = 10,
+	questPrioDapperBear = 5,
+	questPrioBuckoBee = 7,
+	questPrioRileyBee = 7,
+	questPrioHoneyBee = 3,
 	autoload = true,
 	planters = false,
 	pl = {
@@ -1216,9 +1235,20 @@ function Actions.placeSprinkler(fieldPart, gen)
 	local center = fieldPart.Position + baseOffset
 	local count, sprName = Actions.getSprinklerCount()
 	local spots = { center }
+	local ringRad = math.max(8, 5 / (2 * math.sin(math.pi / math.max(2, count - 1))))
 	for i = 2, count do
 		local ang = (i - 2) * (math.pi * 2) / math.max(1, count - 1)
-		table.insert(spots, center + Vector3.new(math.cos(ang) * 6, 0, math.sin(ang) * 6))
+		local cand = center + Vector3.new(math.cos(ang) * ringRad, 0, math.sin(ang) * ringRad)
+		local okGap = true
+		for _, prev in ipairs(spots) do
+			if (cand - prev).Magnitude < 5 then
+				okGap = false
+				break
+			end
+		end
+		if okGap then
+			table.insert(spots, cand)
+		end
 	end
 	local placed = 0
 	for _, spot in ipairs(spots) do
@@ -1410,11 +1440,23 @@ end
 function Actions.applyWalkMass(char, enabled)
 	if not enabled or not char then
 		Actions.restoreWalkMass()
+		Runtime.walkMassChar = nil
+		Runtime.walkMassParts = nil
 		return
 	end
+	if Runtime.walkMassChar ~= char or not Runtime.walkMassParts then
+		Runtime.walkMassChar = char
+		local list = {}
+		for _, d in ipairs(char:GetDescendants()) do
+			if d:IsA("BasePart") then
+				table.insert(list, d)
+			end
+		end
+		Runtime.walkMassParts = list
+	end
 	Runtime.walkMassChanges = Runtime.walkMassChanges or {}
-	for _, part in ipairs(char:GetDescendants()) do
-		if part:IsA("BasePart") and part.Parent then
+	for _, part in ipairs(Runtime.walkMassParts) do
+		if part and part.Parent then
 			local state = Runtime.walkMassChanges[part]
 			local original = part.CustomPhysicalProperties
 			if not state
@@ -1825,20 +1867,43 @@ function Actions.farmFieldStep(fp, gen)
 		return false
 	end
 	Actions.placeSprinkler(fp, gen)
+	Runtime.goldStreak = Runtime.goldStreak or 0
+	Runtime.bubbleTurn = Runtime.bubbleTurn or false
 	local obj, part, kind = Actions.findParticleTarget(fp)
 	local acted = false
-	if kind == "gold_bubble" or kind == "fuzz_bomb" then
+	if kind == "gold_bubble" and Runtime.goldStreak < 2 then
 		acted = Actions.farmParticleTarget(fp, gen)
+		if acted then
+			Runtime.goldStreak = Runtime.goldStreak + 1
+			Runtime.bubbleTurn = false
+		end
+	elseif obj and part and (kind == "fuzz_bomb" or Runtime.bubbleTurn) then
+		acted = Actions.farmParticleTarget(fp, gen)
+		if acted then
+			Runtime.bubbleTurn = false
+			if kind == "gold_bubble" then
+				Runtime.goldStreak = Runtime.goldStreak + 1
+			else
+				Runtime.goldStreak = 0
+			end
+		end
 	end
 	if not acted then
 		local tokCollected = Actions.collectFieldToken(fp, gen)
 		if tokCollected then
 			Stats.tokensCollected = Stats.tokensCollected + 1
 			acted = true
+			Runtime.goldStreak = 0
+			Runtime.bubbleTurn = true
+		elseif obj and part then
+			acted = Actions.farmParticleTarget(fp, gen)
+			if acted then
+				Runtime.bubbleTurn = false
+				if kind == "gold_bubble" then
+					Runtime.goldStreak = Runtime.goldStreak + 1
+				end
+			end
 		end
-	end
-	if not acted and obj and part then
-		acted = Actions.farmParticleTarget(fp, gen)
 	end
 	if not acted then
 		for _ = 1, 3 do
@@ -1853,6 +1918,21 @@ function Actions.farmFieldStep(fp, gen)
 	end
 	Actions.dig()
 	return true
+end
+
+function Actions.isTrashToken(tok)
+	if not tok then
+		return false
+	end
+	local icon = ""
+	local d = tok:FindFirstChildOfClass("Decal") or tok:FindFirstChildOfClass("Texture")
+	if d and type(d.Texture) == "string" then
+		icon = d.Texture:match("%d+") or ""
+	end
+	if icon == "1472135114" or icon == "2028574353" or icon == "1471882621" then
+		return true
+	end
+	return false
 end
 
 function Actions.collectFieldToken(fieldPart, gen)
@@ -1875,8 +1955,12 @@ function Actions.collectFieldToken(fieldPart, gen)
 	local best, bestScore = nil, math.huge
 	local linkTok, linkScore = nil, math.huge
 	local others = 0
+	local maxTrans = Config.ignoreGhostTokens and 0.2 or 0.85
 	for _, tok in ipairs(cols:GetChildren()) do
-		if tok:IsA("BasePart") and tok.Transparency < 0.85 and not Runtime.touchedTokens[tok] then
+		if tok:IsA("BasePart") and tok.Transparency <= maxTrans and not Runtime.touchedTokens[tok] then
+			if Config.ignoreTrashTokens and Actions.isTrashToken(tok) then
+				continue
+			end
 			local localPt = frame:PointToObjectSpace(tok.Position)
 			if math.abs(localPt.X) <= halfX and math.abs(localPt.Z) <= halfZ and math.abs(localPt.Y) <= 12 then
 				local d = Vector3.new(tok.Position.X - root.Position.X, 0, tok.Position.Z - root.Position.Z).Magnitude
@@ -3394,24 +3478,53 @@ Tasks["Convert Pollen at Hive"] = {
 
 Tasks["Collect Rare Tokens"] = {
 	ready = function()
-		return Actions.findRareToken() ~= nil
-	end,
-	run = function(gen)
-		local tok = Actions.findRareToken()
-		local _, _, root = Game.character()
-		if not tok or not root then
+		if not Config.fastrare then
 			return false
 		end
-		if tok.Position.Y - root.Position.Y > 250 then
+		local cols = workspace:FindFirstChild("Collectibles")
+		if not cols then
+			return false
+		end
+		for _, tok in ipairs(cols:GetChildren()) do
+			if tok:IsA("BasePart") and tok.Transparency < 0.85 then
+				local d = tok:FindFirstChildOfClass("Decal") or tok:FindFirstChildOfClass("Texture")
+				local icon = d and type(d.Texture) == "string" and (d.Texture:match("%d+") or "") or ""
+				if Actions.tweenLoot(Config, icon) then
+					return true
+				end
+			end
+		end
+		return false
+	end,
+	run = function(gen)
+		local cols = workspace:FindFirstChild("Collectibles")
+		local _, _, root = Game.character()
+		if not cols or not root or not Config.fastrare then
+			return false
+		end
+		local bestTok, bestDist = nil, math.huge
+		for _, tok in ipairs(cols:GetChildren()) do
+			if tok:IsA("BasePart") and tok.Transparency < 0.85 then
+				local d = tok:FindFirstChildOfClass("Decal") or tok:FindFirstChildOfClass("Texture")
+				local icon = d and type(d.Texture) == "string" and (d.Texture:match("%d+") or "") or ""
+				if Actions.tweenLoot(Config, icon) and (tok.Position.Y - root.Position.Y <= 250) then
+					local dist = (tok.Position - root.Position).Magnitude
+					if dist < bestDist then
+						bestDist = dist
+						bestTok = tok
+					end
+				end
+			end
+		end
+		if not bestTok then
 			return false
 		end
 		Stats.currentTask = "Rare Token"
-		local speed = math.clamp(tonumber(Config.rareTweenSpeed) or 350, 120, 400)
-		Logger.task("[Rare] Fast tweening to " .. tok.Name .. " (" .. tostring(speed) .. ")")
+		Logger.task("[Rare] BubbleHop tween to " .. bestTok.Name)
 		local function ab()
-			return not tok.Parent or tok.Transparency >= 0.85
+			return not bestTok.Parent or bestTok.Transparency >= 0.85 or not Config.fastrare
 		end
-		return Mover.tweenTo(tok.Position + Vector3.new(0, 1.5, 0), gen, speed, ab)
+		return Mover.tweenTo(bestTok.Position + Vector3.new(0, 1.5, 0), gen, nil, ab)
 	end,
 }
 
@@ -3717,23 +3830,38 @@ function Actions.readActiveQuests()
 	return out
 end
 
+local function questGiverPriority(name)
+	local map = {
+		["Polar Bear"] = Config.questPrioPolarBear,
+		["Black Bear"] = Config.questPrioBlackBear,
+		["Brown Bear"] = Config.questPrioBrownBear,
+		["Science Bear"] = Config.questPrioScienceBear,
+		["Panda Bear"] = Config.questPrioPandaBear,
+		["Spirit Bear"] = Config.questPrioSpiritBear,
+		["Dapper Bear"] = Config.questPrioDapperBear,
+		["Bucko Bee"] = Config.questPrioBuckoBee,
+		["Riley Bee"] = Config.questPrioRileyBee,
+		["Honey Bee"] = Config.questPrioHoneyBee,
+	}
+	return math.clamp(tonumber(map[name]) or 5, 1, 10)
+end
+
 function Actions.pickBestQuestTask()
 	local quests = Actions.readActiveQuests()
 	local best = nil
-	local mode = Config.questPriority or "Fastest first"
+	local bestPrio = -1
 	for _, q in ipairs(quests) do
 		if not q.allDone then
+			local gPrio = questGiverPriority(q.giver)
 			for _, t in ipairs(q.tasks) do
-				if not t.done then
+				local skipGoo = Config.questSkipGoo and t.needsGoo
+				local rawL = (t.raw or ""):lower()
+				local skipMob = Config.questSkipCombat and (t.kind == "mob" or rawL:find("defeat", 1, true) ~= nil)
+				if not t.done and not skipGoo and not skipMob then
 					local cand = { quest = q, task = t }
-					if not best then
+					if not best or gPrio > bestPrio or (gPrio == bestPrio and t.pct > best.task.pct) then
 						best = cand
-					elseif mode == "Fastest first" then
-						if t.pct > best.task.pct then best = cand end
-					elseif mode == "Giver order" then
-						if q.rank < best.quest.rank then best = cand end
-					else
-						if q.order < best.quest.order then best = cand end
+						bestPrio = gPrio
 					end
 				end
 			end
@@ -3746,10 +3874,14 @@ local function claimAndAcceptQuests(gen)
 	local givers = enabledQuestGivers()
 	for _, gName in ipairs(givers) do
 		if not Mover.isValid(gen) then break end
-		Game.fireRemote("CompleteQuest", gName)
-		Game.fireRemote("CompleteQuestFromPool", gName)
-		Game.fireRemote("GiveQuest", gName)
-		Game.fireRemote("GiveQuestFromPool", gName)
+		if Config.questAutoClaim ~= false then
+			Game.fireRemote("CompleteQuest", gName)
+			Game.fireRemote("CompleteQuestFromPool", gName)
+		end
+		if Config.questAutoAccept ~= false then
+			Game.fireRemote("GiveQuest", gName)
+			Game.fireRemote("GiveQuestFromPool", gName)
+		end
 		task.wait(0.08)
 	end
 	if #givers > 0 then
@@ -3763,7 +3895,8 @@ Tasks["Quests"] = {
 		if not Config.autoAcceptQuests then
 			return false
 		end
-		if os.clock() - Runtime.lastQuestCheck >= 90 then
+		local qInt = math.clamp(tonumber(Config.questSyncInterval) or 90, 30, 300)
+		if os.clock() - Runtime.lastQuestCheck >= qInt then
 			return true
 		end
 		local best = Actions.pickBestQuestTask()
@@ -3775,7 +3908,8 @@ Tasks["Quests"] = {
 		for _, q in ipairs(allQuests) do
 			if q.allDone then hasDone = true; break end
 		end
-		if hasDone or os.clock() - Runtime.lastQuestCheck >= 90 then
+		local qIntRun = math.clamp(tonumber(Config.questSyncInterval) or 90, 30, 300)
+		if hasDone or os.clock() - Runtime.lastQuestCheck >= qIntRun then
 			Runtime.lastQuestCheck = os.clock()
 			Stats.currentTask = "Quests"
 			claimAndAcceptQuests(gen)
@@ -3807,9 +3941,9 @@ Tasks["Quests"] = {
 		if t.needsGoo and Config.questUseGumdrops ~= false then
 			Game.fireRemote("PlayerActivesCommand", { Name = "Gumdrops" })
 		end
-		local deadline = os.clock() + 12
+		local deadline = os.clock() + math.clamp(tonumber(Config.questFieldLimitSec) or 15, 5, 60)
 		while Mover.isValid(gen) and os.clock() < deadline do
-			if Config.autoConvert and Game.bagRatio() >= 0.95 then
+			if Config.questPauseOnBagFull ~= false and Config.autoConvert and Game.bagRatio() >= 0.95 then
 				break
 			end
 			Actions.dodgeMobs(gen, fPart)
@@ -4372,6 +4506,7 @@ local function renderLogo(holder, size, logoIdx, animated)
 	holder:ClearAllChildren()
 	holder.Size = UDim2.fromOffset(size, size)
 	holder.BackgroundTransparency = 1
+	local idx = ((tonumber(logoIdx) or 1) - 1) % 15 + 1
 	local am = accentColor()
 	local am2 = accent2Color()
 	local vi = Utils.hex(UI.theme.vi)
@@ -4379,127 +4514,140 @@ local function renderLogo(holder, size, logoIdx, animated)
 	local s = size / 64
 	local zi = holder.ZIndex
 
-	local aura = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size + 10, size + 10),
-		BackgroundColor3 = am,
-		BackgroundTransparency = 0.86,
-		BorderSizePixel = 0,
-		ZIndex = zi,
-	}, holder)
-	Utils.corner(aura, 999)
-
-	local spinRing = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size * 0.96, size * 0.96),
-		Rotation = 45,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = zi,
-	}, holder)
-	Utils.corner(spinRing, math.max(3, math.floor(size * 0.2)))
-	local rStroke = Utils.stroke(spinRing, am, math.max(1.2, 1.8 * s), 0.12)
-	local rGrad = Utils.new("UIGradient", {
-		Rotation = 25,
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, am),
-			ColorSequenceKeypoint.new(0.35, vi),
-			ColorSequenceKeypoint.new(0.68, Color3.new(1, 1, 1)),
-			ColorSequenceKeypoint.new(1, am2),
-		}),
-	}, rStroke)
-	if animated then
-		table.insert(UI.logoAnimSpin, spinRing)
-		pcall(function()
-			Services.TweenService:Create(rGrad, TweenInfo.new(6, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false), { Rotation = 385 }):Play()
-		end)
+	local function shape(par, cx, cy, w, h, rot, col, transp, rad, zOff)
+		local f = Utils.new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(cx, cy),
+			Size = UDim2.fromOffset(math.max(2, size * w), math.max(2, size * h)),
+			Rotation = rot or 0,
+			BackgroundColor3 = col or am,
+			BackgroundTransparency = transp or 0,
+			BorderSizePixel = 0,
+			ZIndex = zi + (zOff or 1),
+		}, par)
+		if rad then
+			Utils.corner(f, rad)
+		end
+		return f
 	end
 
-	local rayGrp = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size, size),
-		BackgroundTransparency = 1,
-		ZIndex = zi + 1,
-	}, holder)
-	for _, rd in ipairs({
-		{ 0, 0.98, 0.14, 0.08 },
-		{ 90, 0.98, 0.14, 0.08 },
-		{ 45, 0.72, 0.1, 0.28 },
-		{ 135, 0.72, 0.1, 0.28 },
-	}) do
-		local shard = Utils.new("Frame", {
+	local function halo(par, d, thick, col, rot, rad, zOff)
+		local f = Utils.new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(math.max(4, size * rd[2]), math.max(2, size * rd[3])),
-			Rotation = rd[1],
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BackgroundTransparency = rd[4],
+			Size = UDim2.fromOffset(math.max(4, size * d), math.max(4, size * d)),
+			Rotation = rot or 0,
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			ZIndex = zi + 1,
-		}, rayGrp)
-		Utils.corner(shard, 999)
-		Utils.new("UIGradient", {
-			Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, am2),
-				ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
-				ColorSequenceKeypoint.new(1, am),
-			}),
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.45, 0.05),
-				NumberSequenceKeypoint.new(0.55, 0.05),
-				NumberSequenceKeypoint.new(1, 1),
-			}),
-		}, shard)
+			ZIndex = zi + (zOff or 0),
+		}, par)
+		Utils.corner(f, rad or 999)
+		Utils.stroke(f, col or am, math.max(1, thick * s), 0.1)
+		return f
 	end
 
-	local shield = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size * 0.56, size * 0.56),
-		Rotation = 45,
-		BackgroundColor3 = dark,
-		BackgroundTransparency = 0.08,
-		BorderSizePixel = 0,
-		ZIndex = zi + 2,
-	}, holder)
-	Utils.corner(shield, math.max(2, math.floor(size * 0.12)))
-	Utils.stroke(shield, am2, math.max(1, 1.4 * s), 0.1)
+	local spinGrp = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zi }, holder)
+	local coreGrp = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = zi + 1 }, holder)
+	local useSpin, useStab = false, false
 
-	local core = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size * 0.34, size * 0.34),
-		Rotation = 45,
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BorderSizePixel = 0,
-		ZIndex = zi + 3,
-	}, holder)
-	Utils.corner(core, math.max(2, math.floor(size * 0.08)))
-	Utils.new("UIGradient", {
-		Rotation = 45,
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
-			ColorSequenceKeypoint.new(0.5, am),
-			ColorSequenceKeypoint.new(1, vi),
-		}),
-	}, core)
-
-	local pip = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(math.max(3, size * 0.12), math.max(3, size * 0.12)),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BorderSizePixel = 0,
-		ZIndex = zi + 4,
-	}, holder)
-	Utils.corner(pip, 999)
+	if idx == 1 then
+		halo(spinGrp, 0.94, 1.8, am, 45, math.max(3, math.floor(size * 0.2)), 0)
+		shape(coreGrp, 0.5, 0.5, 0.92, 0.13, 0, am, 0.1, 999, 1)
+		shape(coreGrp, 0.5, 0.5, 0.92, 0.13, 90, am2, 0.1, 999, 1)
+		shape(coreGrp, 0.5, 0.5, 0.44, 0.44, 45, dark, 0.05, math.max(2, math.floor(size * 0.1)), 2)
+		shape(coreGrp, 0.5, 0.5, 0.24, 0.24, 45, Color3.new(1, 1, 1), 0, 999, 3)
+		useSpin = true
+	elseif idx == 2 then
+		halo(spinGrp, 0.92, 1.6, am2, 0, 999, 0)
+		shape(coreGrp, 0.34, 0.5, 0.22, 0.72, -16, am, 0, 999, 1)
+		shape(coreGrp, 0.66, 0.5, 0.22, 0.72, 16, vi, 0, 999, 1)
+		shape(coreGrp, 0.5, 0.5, 0.18, 0.18, 45, Color3.new(1, 1, 1), 0, 999, 3)
+		useStab = true
+	elseif idx == 3 then
+		halo(spinGrp, 0.9, 1.8, am, 0, math.max(3, math.floor(size * 0.25)), 0)
+		halo(coreGrp, 0.64, 1.5, vi, 45, math.max(2, math.floor(size * 0.18)), 1)
+		shape(coreGrp, 0.5, 0.5, 0.36, 0.36, 45, am2, 0.1, 999, 2)
+		useSpin = true
+	elseif idx == 4 then
+		for _, ang in ipairs({ 0, 60, 120 }) do
+			shape(spinGrp, 0.5, 0.5, 0.88, 0.14, ang, (ang == 60) and vi or am, 0.15, 999, 1)
+		end
+		shape(coreGrp, 0.5, 0.5, 0.28, 0.28, 0, dark, 0, 999, 2)
+		shape(coreGrp, 0.5, 0.5, 0.14, 0.14, 0, Color3.new(1, 1, 1), 0, 999, 3)
+		useSpin = true
+	elseif idx == 5 then
+		shape(coreGrp, 0.5, 0.5, 0.74, 0.74, 45, am, 0.78, math.max(2, math.floor(size * 0.14)), 0)
+		halo(coreGrp, 0.74, 1.8, am, 45, math.max(2, math.floor(size * 0.14)), 1)
+		shape(coreGrp, 0.5, 0.5, 0.44, 0.44, 0, am2, 0.2, math.max(2, math.floor(size * 0.1)), 2)
+		shape(coreGrp, 0.5, 0.5, 0.18, 0.18, 45, Color3.new(1, 1, 1), 0, 999, 3)
+		useStab = true
+	elseif idx == 6 then
+		halo(spinGrp, 0.92, 1.5, am, 0, 999, 0)
+		halo(spinGrp, 0.68, 1.5, am2, 0, 999, 1)
+		halo(coreGrp, 0.44, 1.5, vi, 0, 999, 2)
+		shape(coreGrp, 0.5, 0.5, 0.16, 0.16, 0, Color3.new(1, 1, 1), 0, 999, 3)
+		useStab = true
+	elseif idx == 7 then
+		shape(coreGrp, 0.34, 0.5, 0.42, 0.42, 45, am, 0.25, 999, 1)
+		shape(coreGrp, 0.66, 0.5, 0.42, 0.42, 45, vi, 0.25, 999, 1)
+		halo(coreGrp, 0.48, 1.6, Color3.new(1, 1, 1), 45, 999, 2)
+		useStab = true
+	elseif idx == 8 then
+		for i = 0, 3 do
+			local ang = i * 45
+			shape(spinGrp, 0.5, 0.5, (i % 2 == 0) and 0.92 or 0.7, 0.09, ang, (i % 2 == 0) and am or am2, 0.1, 999, 1)
+		end
+		shape(coreGrp, 0.5, 0.5, 0.3, 0.3, 0, dark, 0, 999, 2)
+		shape(coreGrp, 0.5, 0.5, 0.18, 0.18, 0, am, 0, 999, 3)
+		useSpin = true
+	elseif idx == 9 then
+		shape(coreGrp, 0.25, 0.64, 0.16, 0.36, 0, am2, 0, 999, 1)
+		shape(coreGrp, 0.5, 0.48, 0.16, 0.68, 0, am, 0, 999, 1)
+		shape(coreGrp, 0.75, 0.58, 0.16, 0.48, 0, vi, 0, 999, 1)
+		useStab = true
+	elseif idx == 10 then
+		halo(spinGrp, 0.9, 1.8, am, 0, math.max(3, math.floor(size * 0.22)), 0)
+		shape(coreGrp, 0.5, 0.32, 0.22, 0.22, 45, am, 0, 999, 1)
+		shape(coreGrp, 0.3, 0.62, 0.22, 0.22, 45, am2, 0, 999, 1)
+		shape(coreGrp, 0.7, 0.62, 0.22, 0.22, 45, vi, 0, 999, 1)
+		useSpin = true
+	elseif idx == 11 then
+		halo(spinGrp, 0.94, 1.4, vi, 18, math.max(3, math.floor(size * 0.22)), 0)
+		shape(coreGrp, 0.5, 0.5, 0.56, 0.56, 0, dark, 0, math.max(3, math.floor(size * 0.16)), 1)
+		shape(coreGrp, 0.5, 0.5, 0.32, 0.32, 45, am, 0, math.max(2, math.floor(size * 0.08)), 2)
+		shape(coreGrp, 0.5, 0.5, 0.12, 0.12, 0, Color3.new(1, 1, 1), 0, 999, 3)
+		useSpin = true
+	elseif idx == 12 then
+		shape(coreGrp, 0.5, 0.5, 0.78, 0.18, -32, am, 0, 999, 1)
+		shape(coreGrp, 0.5, 0.5, 0.78, 0.18, 32, am2, 0, 999, 1)
+		shape(coreGrp, 0.5, 0.5, 0.24, 0.24, 45, Color3.new(1, 1, 1), 0, 999, 2)
+		useStab = true
+	elseif idx == 13 then
+		halo(spinGrp, 0.92, 1.8, am, 0, 999, 0)
+		shape(spinGrp, 0.5, 0.12, 0.18, 0.18, 0, am2, 0, 999, 2)
+		shape(coreGrp, 0.5, 0.5, 0.42, 0.42, 45, am, 0.15, math.max(2, math.floor(size * 0.1)), 1)
+		shape(coreGrp, 0.5, 0.5, 0.18, 0.18, 0, Color3.new(1, 1, 1), 0, 999, 3)
+		useSpin = true
+	elseif idx == 14 then
+		shape(coreGrp, 0.5, 0.28, 0.64, 0.18, 0, am, 0, 999, 1)
+		shape(coreGrp, 0.5, 0.5, 0.48, 0.18, 0, am2, 0, 999, 1)
+		shape(coreGrp, 0.5, 0.72, 0.3, 0.18, 0, vi, 0, 999, 1)
+		useStab = true
+	else
+		halo(spinGrp, 0.94, 1.8, am, 45, math.max(3, math.floor(size * 0.22)), 0)
+		halo(coreGrp, 0.66, 1.6, am2, 0, 999, 1)
+		shape(coreGrp, 0.5, 0.5, 0.34, 0.34, 45, Color3.new(1, 1, 1), 0, math.max(2, math.floor(size * 0.08)), 2)
+		shape(coreGrp, 0.5, 0.5, 0.16, 0.16, 0, am, 0, 999, 3)
+		useSpin = true
+	end
 
 	if animated then
-		table.insert(UI.logoAnimStab, { frame = rayGrp, amp = math.max(1, 1.8 * s) })
+		if useSpin then
+			table.insert(UI.logoAnimSpin, spinGrp)
+		end
+		if useStab then
+			table.insert(UI.logoAnimStab, { frame = coreGrp, amp = math.max(1, 2 * s) })
+		end
 	end
 end
 local function registerLogo(holder, size)
@@ -5235,20 +5383,20 @@ Utils.corner(StopAllBtn, 8)
 local function mkWidget(defaultPos, height)
 	local w = Utils.new("Frame", {
 		Position = defaultPos,
-		Size = UDim2.fromOffset(84, height),
-		BackgroundTransparency = 0.04,
+		Size = UDim2.fromOffset(64, height),
+		BackgroundTransparency = 0.05,
 		Active = true,
 		ZIndex = 5,
 	}, ScreenGui)
 	w.BackgroundColor3 = Color3.new(1, 1, 1)
-	Utils.corner(w, 32)
+	Utils.corner(w, 24)
 	local ws = Utils.stroke(w, accentColor(), 1, 0.55)
 	bindTheme(ws, "Color", "ln")
-	Utils.pad(w, 7, 7, 10, 9)
+	Utils.pad(w, 5, 5, 7, 7)
 	local grip = Utils.new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 0),
-		Size = UDim2.fromOffset(24, 14),
+		Size = UDim2.fromOffset(20, 10),
 		BackgroundTransparency = 1,
 		Active = true,
 		ZIndex = 6,
@@ -5257,13 +5405,13 @@ local function mkWidget(defaultPos, height)
 		for c = 0, 2 do
 			local d = Utils.new("Frame", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromOffset(6 + c * 6, 4 + r * 6),
-				Size = UDim2.fromOffset(3, 3),
+				Position = UDim2.fromOffset(5 + c * 5, 3 + r * 4),
+				Size = UDim2.fromOffset(2, 2),
 				BackgroundTransparency = 0.15,
 				BorderSizePixel = 0,
 				ZIndex = 7,
 			}, grip)
-			Utils.corner(d, 3)
+			Utils.corner(d, 2)
 			bindTheme(d, "BackgroundColor3", "mu")
 		end
 	end
@@ -5272,86 +5420,86 @@ local function mkWidget(defaultPos, height)
 	return w
 end
 
-FPSWidget = mkWidget(UDim2.new(1, -208, 0, 80), 264)
+FPSWidget = mkWidget(UDim2.new(1, -152, 0, 74), 192)
 local fwGrad = Utils.new("UIGradient", { Rotation = 35, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)), ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.c3)), ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)) }) }, FPSWidget)
 UI.fwAnimGrad = fwGrad
 pcall(function() Services.TweenService:Create(fwGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0.4) }):Play() end)
-local FWLogo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 20), Size = UDim2.fromOffset(34, 34), BackgroundTransparency = 1, ZIndex = 7 }, FPSWidget)
-registerLogo(FWLogo, 34)
-FWDotHalo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 68), Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 0.65, BorderSizePixel = 0, ZIndex = 6 }, FPSWidget)
-Utils.corner(FWDotHalo, 14)
+local FWLogo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, ZIndex = 7 }, FPSWidget)
+registerLogo(FWLogo, 24)
+FWDotHalo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 44), Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 0.65, BorderSizePixel = 0, ZIndex = 6 }, FPSWidget)
+Utils.corner(FWDotHalo, 10)
 bindTheme(FWDotHalo, "BackgroundColor3", "am")
-local FWDot = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 68), Size = UDim2.fromOffset(8, 8), BorderSizePixel = 0, ZIndex = 7 }, FPSWidget)
-Utils.corner(FWDot, 8)
+local FWDot = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 44), Size = UDim2.fromOffset(6, 6), BorderSizePixel = 0, ZIndex = 7 }, FPSWidget)
+Utils.corner(FWDot, 6)
 bindTheme(FWDot, "BackgroundColor3", "am")
-local FWTitle = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, 77), Size = UDim2.new(1, 0, 0, 15), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 11, Text = "Monitor", ZIndex = 7 }, FPSWidget)
+local FWTitle = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, 51), Size = UDim2.new(1, 0, 0, 12), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 9, Text = "Monitor", ZIndex = 7 }, FPSWidget)
 bindTheme(FWTitle, "TextColor3", "tx")
-local FWDiv = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 99), Size = UDim2.new(0.58, 0, 0, 1), BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 7 }, FPSWidget)
+local FWDiv = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 66), Size = UDim2.new(0.6, 0, 0, 1), BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 7 }, FPSWidget)
 bindTheme(FWDiv, "BackgroundColor3", "bd")
 local function fwMetric(y, label)
-	local l = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 13), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, Text = label, ZIndex = 7 }, FPSWidget)
+	local l = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 10), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 8, Text = label, ZIndex = 7 }, FPSWidget)
 	bindTheme(l, "TextColor3", "mu")
-	local v = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, y + 12), Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 15, Text = "0", ZIndex = 7 }, FPSWidget)
+	local v = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, y + 9), Size = UDim2.new(1, 0, 0, 13), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11, Text = "0", ZIndex = 7 }, FPSWidget)
 	bindTheme(v, "TextColor3", "tx")
 	return v
 end
-FWFps = fwMetric(107, "FPS")
-FWAvg = fwMetric(139, "AVG")
-FWMin = fwMetric(171, "Min")
-FWMax = fwMetric(203, "Max")
+FWFps = fwMetric(71, "FPS")
+FWAvg = fwMetric(93, "AVG")
+FWMin = fwMetric(115, "Min")
+FWMax = fwMetric(137, "Max")
 local FWReset = Utils.new("TextButton", {
 	AnchorPoint = Vector2.new(0.5, 1),
 	Position = UDim2.new(0.5, 0, 1, 0),
-	Size = UDim2.new(1, 0, 0, 28),
+	Size = UDim2.new(1, 0, 0, 22),
 	Font = Enum.Font.GothamBold,
-	TextSize = 13,
+	TextSize = 10,
 	Text = "Reset",
 	AutoButtonColor = false,
 	ZIndex = 7,
 }, FPSWidget)
 bindTheme(FWReset, "BackgroundColor3", "c4")
 bindTheme(FWReset, "TextColor3", "tx")
-Utils.corner(FWReset, 17)
+Utils.corner(FWReset, 12)
 
-StatusWidget = mkWidget(UDim2.new(1, -104, 0, 80), 262)
+StatusWidget = mkWidget(UDim2.new(1, -78, 0, 74), 192)
 local swGrad = Utils.new("UIGradient", { Rotation = 35, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)), ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.c3)), ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)) }) }, StatusWidget)
 UI.swAnimGrad = swGrad
 pcall(function() Services.TweenService:Create(swGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0.4) }):Play() end)
-local SWLogo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 20), Size = UDim2.fromOffset(34, 34), BackgroundTransparency = 1, ZIndex = 7 }, StatusWidget)
-registerLogo(SWLogo, 34)
-SWDotHalo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 68), Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 0.65, BorderSizePixel = 0, ZIndex = 6 }, StatusWidget)
-Utils.corner(SWDotHalo, 14)
+local SWLogo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, ZIndex = 7 }, StatusWidget)
+registerLogo(SWLogo, 24)
+SWDotHalo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 44), Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 0.65, BorderSizePixel = 0, ZIndex = 6 }, StatusWidget)
+Utils.corner(SWDotHalo, 10)
 bindTheme(SWDotHalo, "BackgroundColor3", "am")
-local SWDot = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 68), Size = UDim2.fromOffset(8, 8), BorderSizePixel = 0, ZIndex = 7 }, StatusWidget)
-Utils.corner(SWDot, 8)
+local SWDot = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 44), Size = UDim2.fromOffset(6, 6), BorderSizePixel = 0, ZIndex = 7 }, StatusWidget)
+Utils.corner(SWDot, 6)
 bindTheme(SWDot, "BackgroundColor3", "am")
-SWState = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, 77), Size = UDim2.new(1, 0, 0, 15), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 11, Text = "Farming", TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 7 }, StatusWidget)
+SWState = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, 51), Size = UDim2.new(1, 0, 0, 12), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 9, Text = "Farming", TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 7 }, StatusWidget)
 bindTheme(SWState, "TextColor3", "tx")
-local SWDiv = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 99), Size = UDim2.new(0.58, 0, 0, 1), BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 7 }, StatusWidget)
+local SWDiv = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 66), Size = UDim2.new(0.6, 0, 0, 1), BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 7 }, StatusWidget)
 bindTheme(SWDiv, "BackgroundColor3", "bd")
 local function swMetric(y, label)
-	local l = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 13), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, Text = label, ZIndex = 7 }, StatusWidget)
+	local l = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 10), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 8, Text = label, ZIndex = 7 }, StatusWidget)
 	bindTheme(l, "TextColor3", "mu")
-	local v = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, y + 12), Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 13, Text = "0", ZIndex = 7 }, StatusWidget)
+	local v = Utils.new("TextLabel", { Position = UDim2.fromOffset(0, y + 9), Size = UDim2.new(1, 0, 0, 13), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 10, Text = "0", ZIndex = 7 }, StatusWidget)
 	bindTheme(v, "TextColor3", "tx")
 	return v
 end
-SWHoneyH = swMetric(109, "Honey/h")
-SWSessH = swMetric(143, "Total honey")
-SWUptime = swMetric(177, "Uptime")
+SWHoneyH = swMetric(74, "Honey/h")
+SWSessH = swMetric(102, "Total")
+SWUptime = swMetric(130, "Uptime")
 local SWBtn = Utils.new("TextButton", {
 	AnchorPoint = Vector2.new(0.5, 1),
 	Position = UDim2.new(0.5, 0, 1, 0),
-	Size = UDim2.new(1, 0, 0, 34),
+	Size = UDim2.new(1, 0, 0, 22),
 	Font = Enum.Font.GothamBold,
-	TextSize = 13,
+	TextSize = 10,
 	Text = Config.running and "Stop" or "Resume",
 	AutoButtonColor = false,
 	ZIndex = 7,
 }, StatusWidget)
 bindTheme(SWBtn, "BackgroundColor3", "c4")
 bindTheme(SWBtn, "TextColor3", "tx")
-Utils.corner(SWBtn, 17)
+Utils.corner(SWBtn, 12)
 FWReset.MouseButton1Click:Connect(function()
 	Stats.resetFPS()
 	showToast("FPS stats reset")
@@ -6519,7 +6667,110 @@ local fTok = select(2, makeCard(farmR, "Tokens", true, 1))
 addToggle(fTok, "Farm Digital Smiley", function() return Config.farmDigitalSmiley end, function(v) Config.farmDigitalSmiley = v end, { gear = openDigitalSmileyDrawer, pageId = "farm", cardTitle = "Tokens" })
 addToggle(fTok, "Farm Digital Duped Tokens", function() return Config.farmDigitalDuped end, function(v) Config.farmDigitalDuped = v end, { gear = openDigitalSmileyDrawer, pageId = "farm", cardTitle = "Tokens" })
 addToggle(fTok, "Fast tween to rare items", function() return Config.fastrare end, function(v) Config.fastrare = v end, { pageId = "farm", cardTitle = "Tokens" })
-addMultiChipSection(fTok, "Rare items to tween to", Actions.LootItems(), function(item) return Config.raretween[item] == true end, function(item, on) Config.raretween[item] = on and true or nil end)
+addToggle(fTok, "Ignore ghost tokens (<80%)", function() return Config.ignoreGhostTokens end, function(v) Config.ignoreGhostTokens = v end, { pageId = "farm", cardTitle = "Tokens" })
+addToggle(fTok, "Ignore trash tokens (Honey/RJ/Treat)", function() return Config.ignoreTrashTokens end, function(v) Config.ignoreTrashTokens = v end, { pageId = "farm", cardTitle = "Tokens" })
+do
+	local rareItems = Actions.LootItems()
+	local rareHdr = Utils.new("TextButton", {
+		Size = UDim2.new(1, 0, 0, 26),
+		BackgroundTransparency = 0.4,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		AutoButtonColor = false,
+	}, fTok)
+	bindTheme(rareHdr, "BackgroundColor3", "c2")
+	bindTheme(rareHdr, "TextColor3", "tx")
+	Utils.corner(rareHdr, 6)
+	local allBtn = Utils.new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		Size = UDim2.fromOffset(42, 18),
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		Text = "All",
+		TextColor3 = Color3.fromRGB(20, 14, 0),
+		AutoButtonColor = false,
+	}, rareHdr)
+	bindTheme(allBtn, "BackgroundColor3", "am")
+	Utils.corner(allBtn, 5)
+	local rareList = Utils.new("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 0, math.min(160, #rareItems * 20 + 4)),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ElasticBehavior = Enum.ElasticBehavior.Never,
+		ScrollBarThickness = 4,
+		BorderSizePixel = 0,
+		Visible = false,
+		ClipsDescendants = true,
+	}, fTok)
+	bindTheme(rareList, "BackgroundColor3", "c1")
+	Utils.corner(rareList, 6)
+	Utils.pad(rareList, 2, 2, 2, 2)
+	Utils.new("UIListLayout", { Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder }, rareList)
+	local rareOptBtns = {}
+	local function refreshRareDropdown()
+		if type(Config.raretween) ~= "table" then
+			Config.raretween = {}
+		end
+		local selected = 0
+		for idx, item in ipairs(rareItems) do
+			local on = Config.raretween[item] == true
+			if on then selected = selected + 1 end
+			local btn = rareOptBtns[idx]
+			if btn then
+				btn.Text = "   " .. (on and "✓  " or "   ") .. item
+				btn.TextColor3 = on and accentColor() or Utils.hex(UI.theme.tx)
+			end
+		end
+		local summary = (selected == #rareItems) and "All" or (selected == 0 and "None" or (tostring(selected) .. "/" .. tostring(#rareItems)))
+		rareHdr.Text = "   Rare items to tween to: " .. summary
+		allBtn.Text = (selected == #rareItems) and "None" or "All"
+	end
+	for idx, item in ipairs(rareItems) do
+		local opt = Utils.new("TextButton", {
+			Text = "",
+			Font = Enum.Font.GothamSemibold,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, 20),
+			LayoutOrder = idx,
+		}, rareList)
+		rareOptBtns[idx] = opt
+		opt.MouseButton1Click:Connect(function()
+			if type(Config.raretween) ~= "table" then
+				Config.raretween = {}
+			end
+			Config.raretween[item] = (not (Config.raretween[item] == true)) and true or nil
+			refreshRareDropdown()
+			saveConfig()
+		end)
+	end
+	allBtn.MouseButton1Click:Connect(function()
+		if type(Config.raretween) ~= "table" then
+			Config.raretween = {}
+		end
+		local sel = 0
+		for _, it in ipairs(rareItems) do
+			if Config.raretween[it] == true then sel = sel + 1 end
+		end
+		local turnOn = (sel < #rareItems)
+		for _, it in ipairs(rareItems) do
+			Config.raretween[it] = turnOn and true or nil
+		end
+		refreshRareDropdown()
+		saveConfig()
+	end)
+	rareHdr.MouseButton1Click:Connect(function()
+		rareList.Visible = not rareList.Visible
+	end)
+	refreshRareDropdown()
+end
 addButton(fTok, "Token priority order", "Edit", openTokenPrioritiesDrawer, false)
 
 local fSpr = select(2, makeCard(farmR, "Sprout Settings", true, 2))
@@ -6583,9 +6834,15 @@ runTab("quest", function()
 local questPage = makePage("quest", "Quests")
 local qL, qR = makeTwoCols(questPage, 1)
 local qSet = select(2, makeCard(qL, "Quest Settings", true, 1))
+addToggle(qSet, "Enable Auto Quests", function() return Config.autoAcceptQuests end, function(v) Config.autoAcceptQuests = v end, { pageId = "quest", cardTitle = "Quest Settings" })
+addToggle(qSet, "Auto Claim Completed", function() return Config.questAutoClaim ~= false end, function(v) Config.questAutoClaim = v end, { sub = true, pageId = "quest", cardTitle = "Quest Settings" })
+addToggle(qSet, "Auto Accept New", function() return Config.questAutoAccept ~= false end, function(v) Config.questAutoAccept = v end, { sub = true, pageId = "quest", cardTitle = "Quest Settings" })
 addToggle(qSet, "Use Gumdrops for goo quests", function() return Config.questUseGumdrops ~= false end, function(v) Config.questUseGumdrops = v end, { pageId = "quest", cardTitle = "Quest Settings" })
-addToggle(qSet, "Auto Complete / Accept Quests", function() return Config.autoAcceptQuests end, function(v) Config.autoAcceptQuests = v end, { pageId = "quest", cardTitle = "Quest Settings" })
-addDropdown(qSet, "Quest Priority", { "Fastest first", "Oldest first", "Giver order" }, function() return Config.questPriority end, function(v) Config.questPriority = v end, { pageId = "quest", cardTitle = "Quest Settings" })
+addToggle(qSet, "Pause when bag full", function() return Config.questPauseOnBagFull ~= false end, function(v) Config.questPauseOnBagFull = v end, { pageId = "quest", cardTitle = "Quest Settings" })
+addToggle(qSet, "Skip goo quests", function() return Config.questSkipGoo == true end, function(v) Config.questSkipGoo = v end, { pageId = "quest", cardTitle = "Quest Settings" })
+addToggle(qSet, "Skip combat quests", function() return Config.questSkipCombat == true end, function(v) Config.questSkipCombat = v end, { pageId = "quest", cardTitle = "Quest Settings" })
+addSlider(qSet, "Field time limit", 5, 60, function() return tonumber(Config.questFieldLimitSec) or 15 end, function(v) Config.questFieldLimitSec = v end, " s", { pageId = "quest", cardTitle = "Quest Settings" })
+addSlider(qSet, "Sync interval", 30, 300, function() return tonumber(Config.questSyncInterval) or 90 end, function(v) Config.questSyncInterval = v end, " s", { pageId = "quest", cardTitle = "Quest Settings" })
 addButton(qSet, "Sync all quest givers now", "Sync", function()
 	Runtime.lastQuestCheck = 0
 	showToast("Quest sync queued")
@@ -6593,7 +6850,7 @@ end, true)
 
 local qAct = select(2, makeCard(qL, "Active Objective", true, 2))
 local qLiveLbl = Utils.new("TextLabel", {
-	Size = UDim2.new(1, 0, 0, 38),
+	Size = UDim2.new(1, 0, 0, 44),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.Gotham,
 	TextSize = 11,
@@ -6605,85 +6862,115 @@ local qLiveLbl = Utils.new("TextLabel", {
 bindTheme(qLiveLbl, "TextColor3", "mu")
 UI.ActiveQuestLabel = qLiveLbl
 
-local qGiv = select(2, makeCard(qR, "Quest Givers", true, 1))
-addToggle(qGiv, "Polar Bear", function() return Config.questPolarBear end, function(v) Config.questPolarBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Black Bear", function() return Config.questBlackBear end, function(v) Config.questBlackBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Brown Bear", function() return Config.questBrownBear end, function(v) Config.questBrownBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Science Bear", function() return Config.questScienceBear end, function(v) Config.questScienceBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Panda Bear", function() return Config.questPandaBear end, function(v) Config.questPandaBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Spirit Bear", function() return Config.questSpiritBear end, function(v) Config.questSpiritBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Dapper Bear", function() return Config.questDapperBear end, function(v) Config.questDapperBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Bucko Bee", function() return Config.questBuckoBee end, function(v) Config.questBuckoBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Riley Bee", function() return Config.questRileyBee end, function(v) Config.questRileyBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Honey Bee", function() return Config.questHoneyBee end, function(v) Config.questHoneyBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-
+local qGiv = select(2, makeCard(qR, "Quest Givers & Priority", true, 1))
+local giverDefs = {
+	{ label = "Spirit Bear", onKey = "questSpiritBear", prioKey = "questPrioSpiritBear" },
+	{ label = "Black Bear", onKey = "questBlackBear", prioKey = "questPrioBlackBear" },
+	{ label = "Polar Bear", onKey = "questPolarBear", prioKey = "questPrioPolarBear" },
+	{ label = "Science Bear", onKey = "questScienceBear", prioKey = "questPrioScienceBear" },
+	{ label = "Bucko Bee", onKey = "questBuckoBee", prioKey = "questPrioBuckoBee" },
+	{ label = "Riley Bee", onKey = "questRileyBee", prioKey = "questPrioRileyBee" },
+	{ label = "Panda Bear", onKey = "questPandaBear", prioKey = "questPrioPandaBear" },
+	{ label = "Dapper Bear", onKey = "questDapperBear", prioKey = "questPrioDapperBear" },
+	{ label = "Brown Bear", onKey = "questBrownBear", prioKey = "questPrioBrownBear" },
+	{ label = "Honey Bee", onKey = "questHoneyBee", prioKey = "questPrioHoneyBee" },
+}
+for _, g in ipairs(giverDefs) do
+	local box = Utils.new("Frame", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 0.62,
+		ClipsDescendants = true,
+	}, qGiv)
+	bindTheme(box, "BackgroundColor3", "c2")
+	Utils.corner(box, 8)
+	Utils.pad(box, 6, 6, 5, 5)
+	Utils.new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, box)
+	addSlider(box, g.label .. " Priority", 1, 10, function()
+		return tonumber(Config[g.prioKey]) or 5
+	end, function(v)
+		Config[g.prioKey] = v
+	end, "", { pageId = "quest", cardTitle = "Quest Givers & Priority" })
+	addToggle(box, g.label, function()
+		return Config[g.onKey] == true
+	end, function(v)
+		Config[g.onKey] = v
+	end, { pageId = "quest", cardTitle = "Quest Givers & Priority" })
+end
 end)
-
 runTab("plant", function()
 if type(Config.pl) ~= "table" then
 	Config.pl = Utils.copy(DefaultConfig.pl)
 end
 Actions.normalizePlanters(Config.pl)
 local plantPage = makePage("plant", "Planters")
-local pL, pR = makeTwoCols(plantPage, 1)
-local pSet = select(2, makeCard(pL, "Planters", true, 1))
-addToggle(pSet, "Auto planters", function() return Config.planters end, function(v) Config.planters = v end, { pageId = "plant", cardTitle = "Planters" })
-
-local pctSliderWrap
+local card = select(2, makeCard(plantPage, "Planters (BubbleHop)", false, 1))
+local pctWrap
+local nectarToggles = {}
 local nectarRefreshers = {}
-local function applyBhPreset(preset)
+
+local function syncPreset(preset)
 	if Actions.planterPreset(Config.pl, preset) then
-		for _, fn in ipairs(nectarRefreshers) do pcall(fn) end
-		showToast("Applied " .. preset .. " nectar preset")
+		for kind, fn in pairs(nectarToggles) do
+			pcall(fn, Config.pl[kind] == true)
+		end
+		for _, fn in ipairs(nectarRefreshers) do
+			pcall(fn)
+		end
+		showToast("Preset applied: " .. tostring(preset))
 	end
 	saveConfig()
 end
 
-addDropdown(pSet, "Preset", Actions.PlanterChoices.preset, function()
+addToggle(card, "Auto planters", function() return Config.planters == true end, function(v)
+	Config.planters = v
+end, { pageId = "plant", cardTitle = "Planters (BubbleHop)" })
+
+addDropdown(card, "Preset", { "Blue", "Red", "White", "Custom" }, function()
 	return Config.pl.preset or "Custom"
-end, applyBhPreset, { pageId = "plant", cardTitle = "Planters" })
+end, syncPreset, { pageId = "plant", cardTitle = "Planters (BubbleHop)" })
 
-
-addMultiChipSection(pSet, "Allowed planters", Actions.PLANTERS, function(v)
+addMultiChipSection(card, "Allowed planters", Actions.PLANTERS, function(v)
 	return Config.pl.allowed[v] == true
 end, function(v, on)
 	Config.pl.allowed[v] = on and true or nil
 end, true)
 
-addMultiChipSection(pSet, "Allowed fields", Actions.FIELDS, function(v)
+addMultiChipSection(card, "Allowed fields", Actions.FIELDS, function(v)
 	return not Config.pl.fieldsoff[v]
 end, function(v, on)
 	Config.pl.fieldsoff[v] = (not on) and true or nil
 end, true)
 
-addToggle(pSet, "Harvest at percentage", function() return Config.pl.harvestpct == true end, function(v)
+addToggle(card, "Harvest at percentage", function() return Config.pl.harvestpct == true end, function(v)
 	Config.pl.harvestpct = v
-	if pctSliderWrap then pctSliderWrap.Visible = v end
-end, { pageId = "plant", cardTitle = "Planters" })
+	if pctWrap then pctWrap.Visible = v end
+end, { pageId = "plant", cardTitle = "Planters (BubbleHop)" })
 
-pctSliderWrap = Utils.new("Frame", {
+pctWrap = Utils.new("Frame", {
 	Size = UDim2.new(1, 0, 0, 0),
 	AutomaticSize = Enum.AutomaticSize.Y,
 	BackgroundTransparency = 1,
 	ClipsDescendants = true,
 	Visible = Config.pl.harvestpct == true,
-}, pSet)
-Utils.new("UIListLayout", { Padding = UDim.new(0, 4) }, pctSliderWrap)
-addSlider(pctSliderWrap, "Harvest at", 1, 100, function() return tonumber(Config.pl.harvestat) or 100 end, function(v)
+}, card)
+Utils.new("UIListLayout", { Padding = UDim.new(0, 4) }, pctWrap)
+addSlider(pctWrap, "Harvest at", 1, 100, function() return tonumber(Config.pl.harvestat) or 100 end, function(v)
 	Config.pl.harvestat = v
-end, "%", { sub = true, pageId = "plant", cardTitle = "Planters" })
+end, "%", { sub = true, pageId = "plant", cardTitle = "Planters (BubbleHop)" })
 
-addToggle(pSet, "Harvest after time", function() return Config.pl.harvesttime ~= false end, function(v)
+addToggle(card, "Harvest after time", function() return Config.pl.harvesttime ~= false end, function(v)
 	Config.pl.harvesttime = v
-end, { pageId = "plant", cardTitle = "Planters" })
-addSlider(pSet, "Time to harvest", 1, 6, function() return tonumber(Config.pl.timetoharvest) or 2 end, function(v)
-	Config.pl.timetoharvest = v
-end, "h", { sub = true, pageId = "plant", cardTitle = "Planters" })
-addToggle(pSet, "Don't harvest smoking", function() return Config.pl.ignoresmoking == true end, function(v)
-	Config.pl.ignoresmoking = v
-end, { pageId = "plant", cardTitle = "Planters" })
+end, { pageId = "plant", cardTitle = "Planters (BubbleHop)" })
 
-local pNec = select(2, makeCard(pR, "Nectar", true, 1))
+addSlider(card, "Time to harvest", 1, 6, function() return tonumber(Config.pl.timetoharvest) or 2 end, function(v)
+	Config.pl.timetoharvest = v
+end, "h", { sub = true, pageId = "plant", cardTitle = "Planters (BubbleHop)" })
+
+addToggle(card, "Don't harvest smoking", function() return Config.pl.ignoresmoking == true end, function(v)
+	Config.pl.ignoresmoking = v
+end, { pageId = "plant", cardTitle = "Planters (BubbleHop)" })
+
 for _, kind in ipairs({ "comforting", "motivating", "satisfying", "refreshing", "invigorating" }) do
 	local cap = kind:sub(1, 1):upper() .. kind:sub(2)
 	local grp = Utils.new("Frame", {
@@ -6691,33 +6978,40 @@ for _, kind in ipairs({ "comforting", "motivating", "satisfying", "refreshing", 
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0.65,
 		ClipsDescendants = true,
-	}, pNec)
+	}, card)
 	bindTheme(grp, "BackgroundColor3", "c2")
 	Utils.corner(grp, 8)
-	Utils.pad(grp, 6, 6, 4, 6)
+	Utils.pad(grp, 6, 6, 6, 6)
 	Utils.new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, grp)
-	addToggle(grp, "Farm " .. cap .. " nectar", function()
+	local tRow = addToggle(grp, "Farm " .. cap .. " nectar", function()
 		return Config.pl[kind] == true
 	end, function(v)
 		Actions.setPlanterOption(kind, v)
-	end, { pageId = "plant", cardTitle = "Nectar" })
+	end, { pageId = "plant", cardTitle = "Planters (BubbleHop)" })
+	nectarToggles[kind] = function(val)
+		if tRow and type(tRow) == "Instance" then
+			local sw = tRow:FindFirstChildWhichIsA("TextButton")
+			if sw then
+				sw.BackgroundColor3 = val and accentColor() or Utils.hex(UI.theme.c4)
+				local kn = sw:FindFirstChildWhichIsA("Frame")
+				if kn then
+					kn.Position = val and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+				end
+			end
+		end
+	end
 	addSlider(grp, "Priority", 1, 5, function()
 		return tonumber(Config.pl[kind .. "p"]) or 3
 	end, function(v)
 		Actions.setPlanterOption(kind .. "p", v)
-	end, "", { sub = true, pageId = "plant", cardTitle = "Nectar", refreshers = nectarRefreshers })
+	end, "", { sub = true, pageId = "plant", cardTitle = "Planters (BubbleHop)", refreshers = nectarRefreshers })
 	addSlider(grp, "Minimum", 1, 24, function()
 		return tonumber(Config.pl[kind .. "min"]) or 16
 	end, function(v)
 		Actions.setPlanterOption(kind .. "min", v)
-	end, "h", { sub = true, pageId = "plant", cardTitle = "Nectar", refreshers = nectarRefreshers })
-	table.insert(nectarRefreshers, function()
-		refreshSliderStyles()
-	end)
+	end, "h", { sub = true, pageId = "plant", cardTitle = "Planters (BubbleHop)", refreshers = nectarRefreshers })
 end
-
 end)
-
 runTab("toys", function()
 local toysPage = makePage("toys", "Toys")
 local tL, tR = makeTwoCols(toysPage, 1)
@@ -7639,6 +7933,7 @@ task.delay(5.2, function()
 	BgLayer.Visible = true
 	if UI.BootOverlay and UI.BootOverlay.Parent then UI.BootOverlay.Visible = false end
 end)
+local lastWalkTick = 0
 Runtime.walkConn = Services.RunService.Heartbeat:Connect(function()
 	if not Runtime.alive then
 		if Runtime.walkConn then
@@ -7647,6 +7942,11 @@ Runtime.walkConn = Services.RunService.Heartbeat:Connect(function()
 		end
 		return
 	end
+	local nowT = os.clock()
+	if nowT - lastWalkTick < 0.15 then
+		return
+	end
+	lastWalkTick = nowT
 	local _, hum = Game.character()
 	if hum then
 		pcall(Actions.applyWalkSpeed, hum)
