@@ -229,6 +229,13 @@ local BackgroundModes = {
 	{ label = "None", key = "none" },
 }
 
+local BlenderRecipes = {
+	"Red Extract", "Blue Extract", "Enzymes", "Oil", "Glue",
+	"Tropical Drink", "Gumdrops", "Moon Charm", "Glitter",
+	"Star Jelly", "Purple Potion", "Soft Wax", "Hard Wax",
+	"Swirled Wax", "Caustic Wax", "Super Smoothie", "Turpentine",
+}
+
 local FieldsList = {
 	"Pepper Patch", "Clover Field", "Sunflower Field", "Dandelion Field",
 	"Mountain Top Field", "Stump Field", "Coconut Field", "Pine Tree Forest",
@@ -1181,53 +1188,224 @@ function Actions.collectFieldToken(fieldPart, gen)
 	return false
 end
 
-function Actions.findNearbyThreat(radius)
+local function createMinHeap()
+	local heap, size = {}, 0
+	local queue = {}
+	function queue.push(item, score)
+		size = size + 1
+		local index = size
+		heap[index] = { score, item }
+		while index > 1 do
+			local parent = math.floor(index / 2)
+			if heap[parent][1] <= heap[index][1] then
+				break
+			end
+			heap[parent], heap[index] = heap[index], heap[parent]
+			index = parent
+		end
+	end
+	function queue.pop()
+		local top = heap[1]
+		heap[1], heap[size] = heap[size], nil
+		size = size - 1
+		local index = 1
+		while true do
+			local left, smallest = index * 2, index
+			if left <= size and heap[left][1] < heap[smallest][1] then
+				smallest = left
+			end
+			if left + 1 <= size and heap[left + 1][1] < heap[smallest][1] then
+				smallest = left + 1
+			end
+			if smallest == index then
+				break
+			end
+			heap[smallest], heap[index] = heap[index], heap[smallest]
+			index = smallest
+		end
+		return top[2]
+	end
+	function queue.size()
+		return size
+	end
+	return queue
+end
+
+local function avoidGridPath(fromX, fromZ, toX, toZ, halfX, halfZ, blocked, step)
+	step = step or 3
+	local nx, nz = math.max(1, math.floor(halfX * 2 / step)), math.max(1, math.floor(halfZ * 2 / step))
+	local function cell(x, z)
+		return math.clamp(math.floor((x + halfX) / step + 0.5), 0, nx), math.clamp(math.floor((z + halfZ) / step + 0.5), 0, nz)
+	end
+	local function coords(i, k)
+		return -halfX + i * step, -halfZ + k * step
+	end
+	local si, sk = cell(fromX, fromZ)
+	local gi, gk = cell(toX, toZ)
+	local width = nz + 1
+	local goalKey = gi * width + gk
+	local cache = {}
+	local function open(i, k)
+		local key = i * width + k
+		if key == goalKey then
+			return true
+		end
+		local value = cache[key]
+		if value == nil then
+			value = not blocked(coords(i, k))
+			cache[key] = value
+		end
+		return value
+	end
+	local queue, distances, previous = createMinHeap(), { [si * width + sk] = 0 }, {}
+	local closed, expanded = {}, 0
+	queue.push(si * width + sk, 0)
+	while queue.size() > 0 and expanded < 6000 do
+		local key = queue.pop()
+		if not closed[key] then
+			closed[key] = true
+			expanded = expanded + 1
+			if key == goalKey then
+				local cells = {}
+				while key do
+					table.insert(cells, 1, key)
+					key = previous[key]
+				end
+				local points = {}
+				for index = 2, #cells - 1 do
+					if cells[index + 1] - cells[index] ~= cells[index] - cells[index - 1] then
+						local x, z = coords(math.floor(cells[index] / width), cells[index] % width)
+						points[#points + 1] = { x, z }
+					end
+				end
+				points[#points + 1] = { toX, toZ }
+				return points
+			end
+			local i, k = math.floor(key / width), key % width
+			for di = -1, 1 do
+				for dk = -1, 1 do
+					local ni, nk = i + di, k + dk
+					if (di ~= 0 or dk ~= 0) and ni >= 0 and ni <= nx and nk >= 0 and nk <= nz and open(ni, nk) and (di == 0 or dk == 0 or (open(i + di, k) and open(i, k + dk))) then
+						local nextKey = ni * width + nk
+						local cost = distances[key] + ((di ~= 0 and dk ~= 0) and 1.4142 or 1) * step
+						if cost < (distances[nextKey] or math.huge) then
+							distances[nextKey], previous[nextKey] = cost, key
+							local hx, hz = (ni - gi) * step, (nk - gk) * step
+							queue.push(nextKey, cost + math.sqrt(hx * hx + hz * hz))
+						end
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+function Actions.destroyPlatform()
+	if Runtime.avoidPlatform then
+		pcall(function() Runtime.avoidPlatform:Destroy() end)
+		Runtime.avoidPlatform = nil
+	end
+end
+
+function Actions.createPlatform(field, height)
+	Actions.destroyPlatform()
+	local plat = Instance.new("Part")
+	plat.Name = "CRYVEX_AvoidPlatform"
+	plat.Anchored = true
+	plat.CanCollide = true
+	plat.Transparency = 1
+	plat.Size = Vector3.new(field.Size.X + 20, 1, field.Size.Z + 20)
+	plat.Position = field.Position + Vector3.new(0, height or 20, 0)
+	plat.Parent = workspace
+	Runtime.avoidPlatform = plat
+	return plat
+end
+
+function Actions.collectAvoidZones(radius)
+	local zones = {}
 	local monsters = workspace:FindFirstChild("Monsters")
 	if not monsters then
-		return nil, nil
+		return zones
 	end
-	local _, _, root = Game.character()
-	if not root then
-		return nil, nil
-	end
-	local best, bestPart, bestDist = nil, nil, radius
 	for _, m in ipairs(monsters:GetChildren()) do
 		local hum = m:FindFirstChildOfClass("Humanoid")
 		local mr = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
 		if mr and (not hum or hum.Health > 0) then
-			local d = Vector3.new(mr.Position.X - root.Position.X, 0, mr.Position.Z - root.Position.Z).Magnitude
-			if d < bestDist then
-				best = m
-				bestPart = mr
-				bestDist = d
-			end
+			table.insert(zones, { position = mr.Position, radius = radius, model = m })
 		end
 	end
-	return best, bestPart
+	return zones
 end
 
 function Actions.dodgeMobs(gen)
 	if not Config.autoDodgeMobs then
-		return false
-	end
-	local radius = tonumber(Config.dodgeMobRadius) or 18
-	local threat, mr = Actions.findNearbyThreat(radius)
-	if not threat or not mr then
+		Actions.destroyPlatform()
 		return false
 	end
 	local _, _, root = Game.character()
 	if not root then
 		return false
 	end
-	local diff = Vector3.new(root.Position.X - mr.Position.X, 0, root.Position.Z - mr.Position.Z)
-	local dir = diff.Magnitude > 0.1 and diff.Unit or Vector3.new(1, 0, 0)
-	local safePos = root.Position + dir * (radius + 6) + Vector3.new(0, 8, 0)
-	local mType = threat:FindFirstChild("MonsterType")
-	local mName = mType and tostring(mType.Value) or threat.Name
-	Stats.currentTask = "Dodging " .. mName
-	Logger.task("[Dodge] Avoiding " .. mName)
-	Mover.moveTo(safePos, gen, true)
-	return true
+	local radius = tonumber(Config.dodgeMobRadius) or 18
+	local zones = Actions.collectAvoidZones(radius)
+	local threat = nil
+	for _, z in ipairs(zones) do
+		local d = Vector3.new(root.Position.X - z.position.X, 0, root.Position.Z - z.position.Z).Magnitude
+		if d < z.radius then
+			threat = z
+			break
+		end
+	end
+	if not threat then
+		Actions.destroyPlatform()
+		return false
+	end
+	local field = Game.fieldPart(Game.activeFieldName())
+	if field then
+		local halfX, halfZ = field.Size.X * 0.45, field.Size.Z * 0.45
+		local fx, fz = root.Position.X - field.Position.X, root.Position.Z - field.Position.Z
+		local bestScore, bestX, bestZ = -1, nil, nil
+		for _, cx in ipairs({ -halfX, 0, halfX }) do
+			for _, cz in ipairs({ -halfZ, 0, halfZ }) do
+				local wx, wz = field.Position.X + cx, field.Position.Z + cz
+				local minMob = math.huge
+				for _, z in ipairs(zones) do
+					local md = Vector3.new(wx - z.position.X, 0, wz - z.position.Z).Magnitude
+					if md < minMob then minMob = md end
+				end
+				if minMob > bestScore then
+					bestScore, bestX, bestZ = minMob, cx, cz
+				end
+			end
+		end
+		if bestX and bestScore >= radius then
+			local function isBlocked(lx, lz)
+				local wx, wz = field.Position.X + lx, field.Position.Z + lz
+				for _, z in ipairs(zones) do
+					local md = Vector3.new(wx - z.position.X, 0, wz - z.position.Z).Magnitude
+					if md < z.radius * 0.85 then return true end
+				end
+				return false
+			end
+			local path = avoidGridPath(fx, fz, bestX, bestZ, halfX, halfZ, isBlocked, 3)
+			if path then
+				Stats.currentTask = "Avoiding Mobs"
+				Logger.task("[Avoid] Grid detour around mob (" .. tostring(#path) .. " pts)")
+				for _, pt in ipairs(path) do
+					if not Mover.isValid(gen) then break end
+					Mover.moveTo(Vector3.new(field.Position.X + pt[1], field.Position.Y + 3, field.Position.Z + pt[2]), gen, true)
+				end
+				return true
+			end
+		end
+		local plat = Actions.createPlatform(field, 20)
+		Stats.currentTask = "Safe Platform"
+		Logger.task("[Avoid] Hovering on safe platform above " .. field.Name)
+		Mover.moveTo(Vector3.new(root.Position.X, plat.Position.Y + 4, root.Position.Z), gen, true)
+		return true
+	end
+	return false
 end
 
 function Actions.findMonster(allowedCheck)
@@ -1459,8 +1637,12 @@ Tasks["Toys"] = {
 		Runtime.lastToyCheck = os.clock()
 		Stats.currentTask = "Toys"
 		if Config.autoBlender then
+			local recipe = Config.blenderRecipe or "Glue"
+			local count = math.max(1, math.floor(tonumber(Config.blenderCount) or 1))
+			Game.fireRemote("BlenderCommand", "CollectOrder")
+			Game.fireRemote("BlenderCommand", "PlaceOrder", { Recipe = recipe, Count = count })
 			Game.fireRemote("ToyEvent", "Blender")
-			Logger.task("[Toys] Checked Blender (" .. Config.blenderRecipe .. " x" .. tostring(Config.blenderCount) .. ")")
+			Logger.task("[Blender] Collected & ordered " .. recipe .. " x" .. tostring(count))
 		end
 		if Config.autoBeequipShop then
 			Logger.info("[Toys] Checked Dapper Bear Shop (slot 1-" .. tostring(Config.lastShopSlot) .. ")")
@@ -1469,14 +1651,131 @@ Tasks["Toys"] = {
 	end,
 }
 
+local PlanterHours = {
+	["Paper"] = 1,
+	["Plastic"] = 2,
+	["Candy"] = 4,
+	["Red Clay"] = 6,
+	["Blue Clay"] = 6,
+	["Tacky"] = 8,
+	["Pesticide"] = 10,
+	["Heat-Treated"] = 12,
+	["Hydroponic"] = 12,
+	["Petal"] = 14,
+	["Planter Of Plenty"] = 16,
+	["Plenty"] = 16,
+}
+
+local function getLocalPlanters()
+	if not Runtime.localPlantersMod then
+		local ok, mod = pcall(function()
+			return require(Services.ReplicatedStorage.LocalPlanters)
+		end)
+		Runtime.localPlantersMod = ok and mod or nil
+	end
+	local mod = Runtime.localPlantersMod
+	if not mod or type(mod.LoadPlanter) ~= "function" then
+		return {}
+	end
+	local ok, list = pcall(function()
+		if type(mod.GetPlanters) == "function" then
+			return mod.GetPlanters()
+		end
+		return mod.Planters or {}
+	end)
+	local owned = {}
+	if ok and type(list) == "table" then
+		for _, pl in pairs(list) do
+			if type(pl) == "table" and pl.Owner == LocalPlayer and pl.Active ~= false and pl.Pos then
+				table.insert(owned, pl)
+			end
+		end
+	end
+	return owned
+end
+
+function Actions.lootPlanterDrops(origin, radius, gen)
+	local cols = workspace:FindFirstChild("Collectibles")
+	if not cols then
+		return
+	end
+	local deadline = os.clock() + 6
+	while Mover.isValid(gen) and os.clock() < deadline do
+		local found = nil
+		local bestD = radius
+		for _, tok in ipairs(cols:GetChildren()) do
+			if tok:IsA("BasePart") and tok.Transparency < 0.9 then
+				local d = Vector3.new(tok.Position.X - origin.X, 0, tok.Position.Z - origin.Z).Magnitude
+				if d < bestD then
+					bestD = d
+					found = tok
+				end
+			end
+		end
+		if not found then
+			break
+		end
+		Mover.moveTo(found.Position + Vector3.new(0, 1.5, 0), gen, true)
+		Stats.tokensCollected = Stats.tokensCollected + 1
+		task.wait(0.08)
+	end
+end
+
+function Actions.findBubbleHopPlanter()
+	local owned = getLocalPlanters()
+	local minPct = math.clamp((tonumber(Config.planterHarvestAt) or 100) / 100, 0.05, 1)
+	local minHrs = tonumber(Config.minNectarHours) or 0
+	for _, pl in ipairs(owned) do
+		local growth = tonumber(pl.GrowthPercent) or 0
+		local pType = tostring(pl.Type or "")
+		local totalHrs = PlanterHours[pType] or 2
+		local grownHrs = growth * totalHrs
+		if growth >= minPct or (minHrs > 0 and grownHrs >= minHrs) then
+			return pl, true
+		end
+	end
+	return nil, false
+end
+
 Tasks["Planters"] = {
 	ready = function()
 		if not Config.autoPlant then
 			return false
 		end
+		local pl = Actions.findBubbleHopPlanter()
+		if pl then
+			return true
+		end
 		return Actions.findReadyPlanter() ~= nil
 	end,
 	run = function(gen)
+		local pl = Actions.findBubbleHopPlanter()
+		if pl then
+			local pType = tostring(pl.Type or Config.planterCycle)
+			local origin = pl.Pos + Vector3.new(0, 3, 0)
+			Stats.currentTask = "Planters"
+			Logger.task("[Planter] Harvesting " .. pType .. " (" .. tostring(math.floor((pl.GrowthPercent or 0) * 100)) .. "%)")
+			if Mover.moveTo(origin, gen, true) then
+				for _ = 1, 2 do
+					if pl.Active == false or (pl.PotModel and not pl.PotModel.Parent) then
+						break
+					end
+					Game.fireRemote("PlanterModelCollect", pl.ActorID)
+					local dl = os.clock() + 2.5
+					repeat
+						task.wait(0.2)
+					until not Mover.isValid(gen) or pl.Active == false or (pl.PotModel and not pl.PotModel.Parent) or os.clock() > dl
+				end
+				Stats.plantersHarvested = Stats.plantersHarvested + 1
+				Logger.info("[Planter] Looting drops from " .. pType)
+				Actions.lootPlanterDrops(origin, 45, gen)
+				local replantName = Config.planterCycle == "Plenty" and "Planter Of Plenty" or (Config.planterCycle .. " Planter")
+				Game.fireRemote("PlayerActivesCommand", { Name = replantName })
+				Logger.task("[Planter] Replanted " .. replantName)
+				return true
+			end
+			return false
+		end
 		local p = Actions.findReadyPlanter()
 		if not p then
 			return false
@@ -1492,12 +1791,13 @@ Tasks["Planters"] = {
 			local aidVal = (aid and aid.Value) or (p.GetAttribute and p:GetAttribute("ActorID")) or nil
 			if aidVal ~= nil then
 				Game.fireRemote("PlanterModelCollect", aidVal)
-				Stats.plantersHarvested = Stats.plantersHarvested + 1
 			else
 				Game.fireRemote("PlanterModelCollect", p)
 			end
-			task.wait(0.6)
-			Game.fireRemote("PlayerActivesCommand", { Name = Config.planterCycle .. " Planter" })
+			Stats.plantersHarvested = Stats.plantersHarvested + 1
+			Actions.lootPlanterDrops(part.Position + Vector3.new(0, 3, 0), 45, gen)
+			local replantName = Config.planterCycle == "Plenty" and "Planter Of Plenty" or (Config.planterCycle .. " Planter")
+			Game.fireRemote("PlayerActivesCommand", { Name = replantName })
 			return true
 		end
 		return false
@@ -3071,10 +3371,24 @@ local function showPage(id)
 	end
 	for bid, btn in pairs(UI.navButtons) do
 		local active = (bid == id)
-		Services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-			BackgroundTransparency = active and 0.72 or 1,
-			TextColor3 = active and accentColor() or Utils.hex(UI.theme.mu),
+		local bar = UI.navBars and UI.navBars[bid]
+		local ico = UI.navIconsObj and UI.navIconsObj[bid]
+		Services.TweenService:Create(btn, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+			BackgroundTransparency = active and 0.25 or 1,
+			BackgroundColor3 = active and Utils.hex(UI.theme.c3) or Utils.hex(UI.theme.c1),
+			TextColor3 = active and Utils.hex(UI.theme.tx) or Utils.hex(UI.theme.mu),
 		}):Play()
+		if bar then
+			Services.TweenService:Create(bar, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				Size = UDim2.fromOffset(3, active and 18 or 0),
+				BackgroundTransparency = active and 0 or 1,
+			}):Play()
+		end
+		if ico then
+			Services.TweenService:Create(ico, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				ImageColor3 = active and accentColor() or Utils.hex(UI.theme.mu),
+			}):Play()
+		end
 	end
 	if id == "console" and UI.redrawConsole then
 		pcall(UI.redrawConsole)
@@ -3099,20 +3413,24 @@ local NavIcons = {
 }
 
 local NavGroups = {
-	{ "OVERVIEW", { { "home", "⌂", false }, { "stats", "▤", false } } },
-	{ "PRIORITIES", { { "prio", "≡", false } } },
+	{ "OVERVIEW", { { "home", "H", false }, { "stats", "#", false } } },
+	{ "PRIORITIES", { { "prio", "=", false } } },
 	{ "ACTIVITIES", {
-		{ "farm", "⠿", true },
-		{ "combat", "⚔", false },
-		{ "quest", "☑", false },
-		{ "plant", "❀", true },
-		{ "toys", "▣", false },
-		{ "hive", "⬡", false },
-		{ "rbc", "◉", false },
+		{ "farm", "+", false },
+		{ "combat", "!", false },
+		{ "quest", "Q", false },
+		{ "plant", "*", false },
+		{ "toys", "T", false },
+		{ "hive", "O", false },
+		{ "rbc", "R", false },
 	} },
-	{ "SETTINGS", { { "config", "⚙", false } } },
-	{ "DIAGNOSTICS", { { "debug", "✳", false }, { "console", ">_", false } } },
+	{ "SETTINGS", { { "config", "S", false } } },
+	{ "DIAGNOSTICS", { { "debug", "D", false }, { "console", ">_", false } } },
 }
+
+UI.navBars = {}
+UI.navIconsObj = {}
+UI.navDots = {}
 
 local navOrder = 0
 for _, group in ipairs(NavGroups) do
@@ -3143,8 +3461,18 @@ for _, group in ipairs(NavGroups) do
 			LayoutOrder = navOrder,
 		}, NavFrame)
 		Utils.corner(b, 9)
-		bindTheme(b, "BackgroundColor3", "am")
+		bindTheme(b, "BackgroundColor3", "c3")
 		bindTheme(b, "TextColor3", "mu")
+		local bar = Utils.new("Frame", {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 2, 0.5, 0),
+			Size = UDim2.fromOffset(3, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+		}, b)
+		Utils.corner(bar, 3)
+		bindTheme(bar, "BackgroundColor3", "am")
+		UI.navBars[id] = bar
 		if iconId then
 			local ico = Utils.new("ImageLabel", {
 				AnchorPoint = Vector2.new(0, 0.5),
@@ -3154,16 +3482,19 @@ for _, group in ipairs(NavGroups) do
 				Image = iconId,
 			}, b)
 			bindTheme(ico, "ImageColor3", "mu")
+			UI.navIconsObj[id] = ico
 		end
-		if dotOn then
+		if id == "farm" or id == "plant" or id == "quest" then
 			local nd = Utils.new("Frame", {
 				AnchorPoint = Vector2.new(1, 0.5),
 				Position = UDim2.new(1, -8, 0.5, 0),
 				Size = UDim2.fromOffset(6, 6),
 				BorderSizePixel = 0,
+				Visible = false,
 			}, b)
 			Utils.corner(nd, 6)
 			bindTheme(nd, "BackgroundColor3", "gn")
+			UI.navDots[id] = nd
 		end
 		b.MouseEnter:Connect(function()
 			if UI.activePage ~= id then
@@ -3323,7 +3654,7 @@ local function addToggle(cb, label, getFn, setFn, opts)
 		Font = Enum.Font.Gotham,
 		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		Text = (opts.warn and "⚠ " or "") .. label,
+		Text = (opts.warn and "! " or "") .. label,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, row)
 	bindTheme(lbl, "TextColor3", opts.warn and "am" or "tx")
@@ -3336,7 +3667,7 @@ local function addToggle(cb, label, getFn, setFn, opts)
 			BackgroundTransparency = 1,
 			Font = Enum.Font.Gotham,
 			TextSize = 13,
-			Text = "⚙",
+			Text = "*",
 			AutoButtonColor = false,
 		}, row)
 		bindTheme(gb, "TextColor3", "mu")
@@ -3412,7 +3743,7 @@ local function addDropdown(cb, label, options, getFn, setFn, opts)
 		Size = UDim2.fromOffset(122, 26),
 		Font = Enum.Font.Gotham,
 		TextSize = 11,
-		Text = tostring(getFn()) .. " ▾",
+		Text = tostring(getFn()) .. " v",
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		AutoButtonColor = false,
 	}, row)
@@ -3425,7 +3756,7 @@ local function addDropdown(cb, label, options, getFn, setFn, opts)
 		openDropdown(btn, options, getFn(), function(nv)
 			setFn(nv)
 			saveConfig()
-			btn.Text = tostring(nv) .. " ▾"
+			btn.Text = tostring(nv) .. " v"
 		end)
 	end)
 	if opts.pageId then
@@ -3894,7 +4225,7 @@ local plantPage = makePage("plant", "Planters")
 local pL, pR = makeTwoCols(plantPage, 1)
 local _, pSet = makeCard(pL, "Planters", true, 1)
 addToggle(pSet, "Auto Plant", function() return Config.autoPlant end, function(v) Config.autoPlant = v end, { pageId = "plant", cardTitle = "Planters" })
-addDropdown(pSet, "Planter Cycle", { "Paper", "Plastic", "Candy", "Plenty" }, function() return Config.planterCycle end, function(v) Config.planterCycle = v end, { pageId = "plant", cardTitle = "Planters" })
+addDropdown(pSet, "Planter Cycle", { "Paper", "Plastic", "Candy", "Red Clay", "Blue Clay", "Tacky", "Pesticide", "Heat-Treated", "Hydroponic", "Petal", "Plenty" }, function() return Config.planterCycle end, function(v) Config.planterCycle = v end, { pageId = "plant", cardTitle = "Planters" })
 addSlider(pSet, "Harvest At", 50, 100, function() return Config.planterHarvestAt end, function(v) Config.planterHarvestAt = v end, "%", { sub = true, pageId = "plant", cardTitle = "Planters" })
 addToggle(pSet, "Place Near Hive", function() return Config.planterNearHive end, function(v) Config.planterNearHive = v end, { pageId = "plant", cardTitle = "Planters" })
 
@@ -3913,16 +4244,16 @@ runTab("toys", function()
 local toysPage = makePage("toys", "Toys")
 local tL, tR = makeTwoCols(toysPage, 1)
 local _, tBl = makeCard(tL, "Blender Crafting", true, 1)
-addNote(tBl, "Requires Farming › Auto Farm")
+addNote(tBl, "Requires Farming > Auto Farm")
 addToggle(tBl, "Auto Blender Craft / Claim", function() return Config.autoBlender end, function(v) Config.autoBlender = v end, { pageId = "toys", cardTitle = "Blender Crafting" })
 addToggle(tBl, "Spends Ingredients & Tickets", function() return Config.blenderSpend end, function(v) Config.blenderSpend = v end, { warn = true, pageId = "toys", cardTitle = "Blender Crafting" })
 addToggle(tBl, "Craft missing ingredients", function() return Config.blenderCraftMissing end, function(v) Config.blenderCraftMissing = v end, { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
 addToggle(tBl, "Use tickets to speed up", function() return Config.blenderSpeedTickets end, function(v) Config.blenderSpeedTickets = v end, { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
-addDropdown(tBl, "Recipe", { "Turpentine", "Purple Potion", "Super Smoothie" }, function() return Config.blenderRecipe end, function(v) Config.blenderRecipe = v end, { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
+addDropdown(tBl, "Recipe", BlenderRecipes, function() return Config.blenderRecipe end, function(v) Config.blenderRecipe = v end, { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
 addSlider(tBl, "Count", 1, 20, function() return Config.blenderCount end, function(v) Config.blenderCount = v end, "", { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
 
 local _, tDb = makeCard(tR, "Dapper Bear Shop", true, 1)
-addNote(tDb, "Requires Farming › Auto Farm")
+addNote(tDb, "Requires Farming > Auto Farm")
 addToggle(tDb, "Auto Beequip Shop", function() return Config.autoBeequipShop end, function(v) Config.autoBeequipShop = v end, { pageId = "toys", cardTitle = "Dapper Bear Shop" })
 addDropdown(tDb, "Allowed Beequips", { "3 / 22", "None", "All 22" }, function() return Config.allowedBeequips end, function(v) Config.allowedBeequips = v end, { sub = true, pageId = "toys", cardTitle = "Dapper Bear Shop" })
 addSlider(tDb, "Last shop slot", 1, 5, function() return Config.lastShopSlot end, function(v) Config.lastShopSlot = v end, "", { sub = true, pageId = "toys", cardTitle = "Dapper Bear Shop" })
@@ -4335,7 +4666,7 @@ runTab("console", function()
 local conPage = makePage("console", "Console")
 local conFilter = "All"
 local conBar = Utils.new("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, LayoutOrder = 1 }, conPage)
-local filterBtn = Utils.new("TextButton", { Size = UDim2.fromOffset(96, 26), Font = Enum.Font.GothamMedium, TextSize = 11, Text = "Level: All ▾", AutoButtonColor = false }, conBar)
+local filterBtn = Utils.new("TextButton", { Size = UDim2.fromOffset(96, 26), Font = Enum.Font.GothamMedium, TextSize = 11, Text = "Level: All v", AutoButtonColor = false }, conBar)
 bindTheme(filterBtn, "BackgroundColor3", "c2")
 bindTheme(filterBtn, "TextColor3", "tx")
 Utils.corner(filterBtn, 7)
@@ -4422,7 +4753,7 @@ local filterOpts = { "All", "INFO", "TASK", "WARN", "ERROR" }
 filterBtn.MouseButton1Click:Connect(function()
 	openDropdown(filterBtn, filterOpts, conFilter, function(nv)
 		conFilter = nv
-		filterBtn.Text = "Level: " .. conFilter .. " ▾"
+		filterBtn.Text = "Level: " .. conFilter .. " v"
 		redrawConsole()
 	end)
 end)
@@ -4463,7 +4794,7 @@ local function runSearch()
 			end
 			local t1 = Utils.new("TextLabel", { Position = UDim2.fromOffset(10, 3), Size = UDim2.new(1, -74, 0, 16), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, RichText = true, Text = richTxt }, it)
 			bindTheme(t1, "TextColor3", "tx")
-			local t2 = Utils.new("TextLabel", { Position = UDim2.fromOffset(8, 19), Size = UDim2.new(1, -68, 0, 13), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, Text = (PageNames[item.pageId] or item.pageId) .. " › " .. item.cardTitle }, it)
+			local t2 = Utils.new("TextLabel", { Position = UDim2.fromOffset(8, 19), Size = UDim2.new(1, -68, 0, 13), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, Text = (PageNames[item.pageId] or item.pageId) .. " > " .. item.cardTitle }, it)
 			bindTheme(t2, "TextColor3", "mu")
 			local vl = Utils.new("TextLabel", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(56, 16), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right, Text = item.getVal and item.getVal() or "" }, it)
 			bindTheme(vl, "TextColor3", "am")
@@ -4614,6 +4945,11 @@ task.spawn(function()
 		local okB, ratio, p, c = pcall(Game.bagRatio)
 		if not okB then ratio, p, c = 0, 0, 0 end
 		pcall(function()
+			if UI.navDots then
+				if UI.navDots.farm then UI.navDots.farm.Visible = Config.running and Config.autoFarm end
+				if UI.navDots.plant then UI.navDots.plant.Visible = Config.running and Config.autoPlant end
+				if UI.navDots.quest then UI.navDots.quest.Visible = Config.running and Config.autoAcceptQuests end
+			end
 			botTaskTitle.Text = Stats.currentTask
 			botFieldSub.Text = Stats.currentField
 			botHoneyH.Text = hh
