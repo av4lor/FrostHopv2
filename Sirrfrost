@@ -1,4 +1,3 @@
-
 local _cryvexOk, _cryvexErr = xpcall(function()
 local PlaceId = 1537690962
 if game.PlaceId ~= 0 and game.PlaceId ~= PlaceId then
