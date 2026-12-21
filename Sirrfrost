@@ -1813,24 +1813,27 @@ end
 
 local function makeDraggable(frame, handle)
 	local dragging, dragStart, startPos = false, nil, nil
+	handle.Active = true
 	handle.InputBegan:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			dragStart = inp.Position
 			startPos = frame.Position
-			inp.Changed:Connect(function()
-				if inp.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
-			end)
 		end
 	end)
-	Services.UserInputService.InputChanged:Connect(function(inp)
+	local cEnd = Services.UserInputService.InputEnded:Connect(function(inp)
+		if dragging and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+			dragging = false
+		end
+	end)
+	local cChg = Services.UserInputService.InputChanged:Connect(function(inp)
 		if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
 			local delta = inp.Position - dragStart
 			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 		end
 	end)
+	table.insert(Runtime.connections, cEnd)
+	table.insert(Runtime.connections, cChg)
 end
 
 local RootFrame = Utils.new("Frame", {
@@ -1853,7 +1856,7 @@ local RootScale = Utils.new("UIScale", {
 
 local MainWindow = Utils.new("Frame", {
 	Name = "AppWindow",
-	Size = UDim2.new(1, -108, 1, 0),
+	Size = UDim2.fromScale(1, 1),
 	Position = UDim2.fromOffset(0, 0),
 	ClipsDescendants = true,
 }, RootFrame)
@@ -2130,7 +2133,7 @@ bindTheme(BrandLabel, "TextColor3", "tx")
 
 local SearchBox = Utils.new("Frame", {
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -48, 0.5, 0),
+	Position = UDim2.new(1, -82, 0.5, 0),
 	Size = UDim2.fromOffset(216, 30),
 	ZIndex = 12,
 }, TopBar)
@@ -2167,7 +2170,56 @@ bindTheme(SearchBadge, "BackgroundColor3", "c2")
 bindTheme(SearchBadge, "TextColor3", "mu")
 Utils.corner(SearchBadge, 10)
 
+local RestorePill = Utils.new("TextButton", {
+	Name = "RestorePill",
+	Position = UDim2.fromOffset(18, 18),
+	Size = UDim2.fromOffset(118, 34),
+	Font = Enum.Font.GothamBold,
+	TextSize = 12,
+	Text = "   CRYVEX",
+	Visible = false,
+	AutoButtonColor = false,
+	ZIndex = 100,
+}, ScreenGui)
+bindTheme(RestorePill, "BackgroundColor3", "pn")
+bindTheme(RestorePill, "TextColor3", "tx")
+Utils.corner(RestorePill, 17)
+local rpSt = Utils.stroke(RestorePill, accentColor(), 1.2, 0.25)
+bindTheme(rpSt, "Color", "am")
+local rpDot = Utils.new("Frame", {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 12, 0.5, 0),
+	Size = UDim2.fromOffset(8, 8),
+	BorderSizePixel = 0,
+	ZIndex = 101,
+}, RestorePill)
+Utils.corner(rpDot, 8)
+bindTheme(rpDot, "BackgroundColor3", "gn")
+makeDraggable(RestorePill, RestorePill)
+RestorePill.MouseButton1Click:Connect(function()
+	RootFrame.Visible = true
+	RestorePill.Visible = false
+end)
+
 local MinBtn = Utils.new("TextButton", {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -44, 0.5, 0),
+	Size = UDim2.fromOffset(28, 28),
+	Font = Enum.Font.GothamBold,
+	TextSize = 15,
+	Text = "—",
+	AutoButtonColor = false,
+	ZIndex = 12,
+}, TopBar)
+bindTheme(MinBtn, "BackgroundColor3", "c2")
+bindTheme(MinBtn, "TextColor3", "mu")
+Utils.corner(MinBtn, 8)
+MinBtn.MouseButton1Click:Connect(function()
+	RootFrame.Visible = false
+	RestorePill.Visible = true
+end)
+
+local CloseBtn = Utils.new("TextButton", {
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -12, 0.5, 0),
 	Size = UDim2.fromOffset(28, 28),
@@ -2177,11 +2229,13 @@ local MinBtn = Utils.new("TextButton", {
 	AutoButtonColor = false,
 	ZIndex = 12,
 }, TopBar)
-bindTheme(MinBtn, "BackgroundColor3", "c2")
-bindTheme(MinBtn, "TextColor3", "mu")
-Utils.corner(MinBtn, 8)
-MinBtn.MouseButton1Click:Connect(function()
-	RootFrame.Visible = not RootFrame.Visible
+bindTheme(CloseBtn, "BackgroundColor3", "c2")
+bindTheme(CloseBtn, "TextColor3", "rd")
+Utils.corner(CloseBtn, 8)
+CloseBtn.MouseButton1Click:Connect(function()
+	if env.__CRYVEX and env.__CRYVEX.shutdown then
+		env.__CRYVEX.shutdown()
+	end
 end)
 
 local SearchResults = Utils.new("Frame", {
@@ -2321,39 +2375,40 @@ local StopAllBtn = Utils.new("TextButton", {
 bindTheme(StopAllBtn, "BackgroundColor3", "am")
 Utils.corner(StopAllBtn, 8)
 
-local WidgetsCol = Utils.new("Frame", {
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.fromScale(1, 0),
-	Size = UDim2.fromOffset(98, 380),
-	BackgroundTransparency = 1,
-	ZIndex = 8,
-}, RootFrame)
-Utils.new("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, WidgetsCol)
-
-local function mkWidget(order, height)
+local function mkWidget(defaultPos, height)
 	local w = Utils.new("Frame", {
-		Size = UDim2.new(1, 0, 0, height),
-		BackgroundTransparency = 0.14,
-		LayoutOrder = order,
-	}, WidgetsCol)
+		Position = defaultPos,
+		Size = UDim2.fromOffset(102, height),
+		BackgroundTransparency = 0.12,
+		Active = true,
+		ZIndex = 20,
+	}, ScreenGui)
 	bindTheme(w, "BackgroundColor3", "pn")
 	Utils.corner(w, 14)
-	local ws = Utils.stroke(w, accentColor(), 1, 0.72)
+	local ws = Utils.stroke(w, accentColor(), 1, 0.65)
 	bindTheme(ws, "Color", "ln")
-	Utils.pad(w, 6, 6, 8, 8)
-	local grip = Utils.new("TextLabel", {
-		Size = UDim2.new(1, 0, 0, 10),
+	Utils.pad(w, 6, 6, 6, 8)
+	local grip = Utils.new("Frame", {
+		Size = UDim2.new(1, 0, 0, 18),
+		BackgroundTransparency = 1,
+		Active = true,
+		ZIndex = 21,
+	}, w)
+	local gripTxt = Utils.new("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.Code,
-		TextSize = 10,
+		TextSize = 11,
 		Text = "::::",
-	}, w)
-	bindTheme(grip, "TextColor3", "mu")
+		ZIndex = 22,
+	}, grip)
+	bindTheme(gripTxt, "TextColor3", "mu")
 	makeDraggable(w, grip)
+	makeDraggable(w, w)
 	return w
 end
 
-local StatusWidget = mkWidget(1, 200)
+local StatusWidget = mkWidget(UDim2.new(1, -118, 0.5, -195), 204)
 local SWLogo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 1 }, StatusWidget)
 registerLogo(SWLogo, 28)
 local SWDotHalo = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 47), Size = UDim2.fromOffset(13, 13), BackgroundTransparency = 0.65, BorderSizePixel = 0 }, StatusWidget)
@@ -2387,7 +2442,7 @@ bindTheme(SWBtn, "BackgroundColor3", "c4")
 bindTheme(SWBtn, "TextColor3", "tx")
 Utils.corner(SWBtn, 7)
 
-local FPSWidget = mkWidget(2, 168)
+local FPSWidget = mkWidget(UDim2.new(1, -118, 0.5, 22), 172)
 local FWDot = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.fromOffset(7, 7), BorderSizePixel = 0 }, FPSWidget)
 Utils.corner(FWDot, 7)
 bindTheme(FWDot, "BackgroundColor3", "gn")
@@ -2636,6 +2691,12 @@ local function showPage(id)
 		btn.TextColor3 = active and accentColor() or Utils.hex(UI.theme.mu)
 	end
 	PagesFrame.CanvasPosition = Vector2.new(0, 0)
+	task.defer(function()
+		local pg = UI.pages[id]
+		if pg then
+			PagesFrame.CanvasSize = UDim2.fromOffset(0, math.max(PagesFrame.AbsoluteSize.Y, pg.AbsoluteSize.Y + 32))
+		end
+	end)
 end
 
 local NavGroups = {
@@ -3545,7 +3606,7 @@ playBootIntro = function()
 			Services.TweenService:Create(UI.BootTitle, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
 			Services.TweenService:Create(UI.BootText, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
 			task.delay(0.38, function()
-				if UI.BootOverlay.Parent then
+				if UI.BootOverlay and UI.BootOverlay.Parent then
 					UI.BootOverlay.Visible = false
 				end
 			end)
@@ -3867,7 +3928,12 @@ end
 SearchInput:GetPropertyChangedSignal("Text"):Connect(runSearch)
 
 local kbConn = Services.UserInputService.InputBegan:Connect(function(inp, gp)
-	if not gp and inp.KeyCode == Enum.KeyCode.F and Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+	if gp then return end
+	if inp.KeyCode == Enum.KeyCode.RightShift then
+		local show = not RootFrame.Visible
+		RootFrame.Visible = show
+		RestorePill.Visible = not show
+	elseif inp.KeyCode == Enum.KeyCode.F and Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
 		SearchInput:CaptureFocus()
 	end
 end)
@@ -3971,7 +4037,8 @@ table.insert(Runtime.connections, rsConn)
 
 task.spawn(function()
 	while Runtime.alive do
-		Stats.update()
+		local okS, errS = pcall(function()
+			Stats.update()
 		local hh = Utils.fmtHoney(Stats.honeyPerHour)
 		local sh = Utils.fmtHoney(Stats.sessionHoney)
 		local up = Utils.fmtTime(Stats.uptime())
@@ -3996,11 +4063,18 @@ task.spawn(function()
 		FWMin.Text = tostring(Stats.fpsMin == 999 and Stats.fps or Stats.fpsMin)
 		FWMax.Text = tostring(Stats.fpsMax == 0 and Stats.fps or Stats.fpsMax)
 		local maxScale = math.max(60, Stats.fpsMax)
-		for i = 1, 40 do
-			local v = Stats.fpsHistory[i] or 0
-			UI.SparkBars[i].Size = UDim2.new(1 / 40, -2, math.clamp(v / maxScale, 0.04, 1), 0)
+			for i = 1, 40 do
+				local bar = UI.SparkBars and UI.SparkBars[i]
+				if bar and bar.Parent then
+					local v = Stats.fpsHistory[i] or 0
+					bar.Size = UDim2.new(1 / 40, -2, math.clamp(v / maxScale, 0.04, 1), 0)
+				end
+			end
+		end)
+		if not okS and Config.verboseLogging then
+			warn("[CRYVEX Stats] " .. tostring(errS))
 		end
-		task.wait(0.5)
+		task.wait(0.35)
 	end
 end)
 
@@ -4031,7 +4105,8 @@ env.__CRYVEX = {
 StatusWidget.Visible = Config.statusWidget
 FPSWidget.Visible = Config.fpsMonitor
 showPage("home")
-playBootIntro()
+pcall(playBootIntro)
+task.delay(2.2, function() if UI.BootOverlay and UI.BootOverlay.Parent then UI.BootOverlay.Visible = false end end)
 Logger.info("[CRYVEX] Hub initialized for " .. LocalPlayer.Name)
 print("[CRYVEX] Loaded UI successfully into " .. tostring(ScreenGui.Parent))
 Coordinator.startLoop()
