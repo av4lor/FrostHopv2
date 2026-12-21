@@ -69,6 +69,33 @@ Compat.CFG_FILE = Compat.FOLDER .. "/config_" .. tostring(LocalPlayer.UserId) ..
 Compat.PROFILES_FILE = Compat.FOLDER .. "/profiles_" .. tostring(LocalPlayer.UserId) .. ".json"
 
 local Utils = {}
+function Utils.number(value, fallback, minimum, maximum)
+	local number = (type(value) == "number" or type(value) == "string") and tonumber(value)
+	if not number or number ~= number or math.abs(number) == math.huge then
+		return fallback
+	end
+	return math.clamp(number, minimum or -math.huge, maximum or math.huge)
+end
+
+function Utils.orderWithDefaults(saved, defaults)
+	local out, seen = {}, {}
+	if type(saved) == "table" then
+		for _, name in ipairs(saved) do
+			if type(name) == "string" and not seen[name] and table.find(defaults, name) then
+				seen[name] = true
+				table.insert(out, name)
+			end
+		end
+	end
+	for _, name in ipairs(defaults) do
+		if not seen[name] then
+			seen[name] = true
+			table.insert(out, name)
+		end
+	end
+	return out
+end
+
 function Utils.hex(str, alpha)
 	str = tostring(str or "#ffc23d"):gsub("#", "")
 	if #str ~= 6 then
@@ -303,12 +330,43 @@ local DefaultConfig = {
 	fieldInterval = 10,
 	farmDigitalSmiley = true,
 	farmDigitalDuped = true,
-	fastTweenRares = false,
-	raresList = "None",
+	fastrare = false,
+	raretween = {
+		["Gold Egg"] = true,
+		["Diamond Egg"] = true,
+		["Mythic Egg"] = true,
+		["Gifted Gold Egg"] = true,
+		["Gifted Diamond Egg"] = true,
+		["Gifted Mythic Egg"] = true,
+		["Star Egg"] = true,
+		["Star Treat"] = true,
+		["Star Jelly"] = true,
+		["Magic Bean"] = true,
+		["Blue Extract"] = true,
+		["Red Extract"] = true,
+		Glue = true,
+		Glitter = true,
+		Oil = true,
+		Enzymes = true,
+		["Caustic Wax"] = true,
+		["Swirled Wax"] = true,
+		Turpentine = true,
+	},
 	autoConvert = true,
 	standCrosshair = true,
 	standCrosshairAt = 90,
 	farmPreciseCrosshairs = false,
+	farmBubbles = true,
+	farmFuzzBombs = true,
+	faceBubbles = true,
+	convertHiveBalloon = false,
+	balloonMaxPollenB = 1000,
+	balloonConvertMins = 15,
+	walkspeedon = false,
+	walkspeed = 50,
+	walkdynamic = false,
+	walkmult = 1.5,
+	tweenSpeed = 6,
 	farmSprouts = false,
 	sproutpriority = {},
 	farmbasic = true,
@@ -325,7 +383,6 @@ local DefaultConfig = {
 	plantNightOnly = false,
 	farmPuffshrooms = true,
 	puffHighPriority = false,
-	maintain100xBlessing = true,
 	puffMinLevel = 1,
 	puffMaxLevel = 15,
 	collectCoconuts = false,
@@ -355,7 +412,6 @@ local DefaultConfig = {
 	bossCommandoChick = false,
 	bossMinHoneyStock = 30,
 	autoAcceptQuests = true,
-	craftQuestItems = false,
 	questPriority = "Fastest first",
 	questPolarBear = true,
 	questBlackBear = true,
@@ -369,10 +425,32 @@ local DefaultConfig = {
 	questDapperBear = false,
 	questUseGumdrops = true,
 	autoload = true,
-	autoPlant = true,
-	planterCycle = "Candy",
-	planterHarvestAt = 100,
-	planterNearHive = false,
+	planters = false,
+	pl = {
+		preset = "Custom",
+		allowed = {},
+		fieldsoff = {},
+		ignoresmoking = false,
+		harvestpct = false,
+		harvestat = 100,
+		harvesttime = true,
+		timetoharvest = 2,
+		comforting = false,
+		motivating = false,
+		satisfying = false,
+		refreshing = false,
+		invigorating = false,
+		comfortingp = 1,
+		motivatingp = 2,
+		satisfyingp = 3,
+		refreshingp = 4,
+		invigoratingp = 5,
+		comfortingmin = 16,
+		motivatingmin = 16,
+		satisfyingmin = 16,
+		refreshingmin = 16,
+		invigoratingmin = 16,
+	},
 	pl = {
 		preset = "Custom",
 		allowed = {},
@@ -433,16 +511,8 @@ local DefaultConfig = {
 	selectedHiveSlots = {},
 	autoBlender = true,
 	blenderSpend = false,
-	blenderCraftMissing = true,
-	blenderSpeedTickets = true,
 	blenderRecipe = "Turpentine",
 	blenderCount = 4,
-	autoBeequipShop = true,
-	allowedBeequips = "3 / 22",
-	lastShopSlot = 5,
-	showRealPotBeequip = true,
-	autoMoonAmulet = false,
-	autoStarAmulet = false,
 	autoClaimHive = true,
 	hiveSlot = "Any",
 	autoHatchEggs = false,
@@ -510,6 +580,9 @@ local function loadConfig()
 			local raw = readfile(Compat.CFG_FILE)
 			local decoded = Services.HttpService:JSONDecode(raw)
 			if type(decoded) == "table" then
+				if type(decoded.taskPriorities) == "table" then
+					decoded.taskPriorities = Utils.orderWithDefaults(decoded.taskPriorities, TaskPriorityDefault)
+				end
 				Utils.merge(Config, decoded)
 			end
 		end
@@ -522,7 +595,11 @@ local function loadConfig()
 					ActiveProfile = decoded.active
 				end
 				if Config.autoload ~= false and ActiveProfile and type(Profiles[ActiveProfile]) == "table" then
-					Utils.merge(Config, Profiles[ActiveProfile])
+					local profile = Profiles[ActiveProfile]
+					if type(profile.taskPriorities) == "table" then
+						profile.taskPriorities = Utils.orderWithDefaults(profile.taskPriorities, TaskPriorityDefault)
+					end
+					Utils.merge(Config, profile)
 				end
 			end
 		end
@@ -672,10 +749,8 @@ local Runtime = {
 	fieldRotateIdx = 1,
 	lastToyCheck = 0,
 	lastQuestCheck = 0,
-	lastPlanterCheck = 0,
 	lastConvertCheck = 0,
 	rbcStartedAt = 0,
-	beequipResets = 0,
 	pathPart = nil,
 	completedSprouts = {},
 	unknownSproutColours = {},
@@ -836,11 +911,39 @@ end
 local Mover = {}
 
 function Mover.cancel()
+	Runtime.moveSerial = (Runtime.moveSerial or 0) + 1
 	if Runtime.activeTween then
 		pcall(function()
 			Runtime.activeTween:Cancel()
 		end)
 		Runtime.activeTween = nil
+	end
+	if Runtime.moveObjects then
+		for _, obj in ipairs(Runtime.moveObjects) do
+			pcall(function()
+				obj:Destroy()
+			end)
+		end
+		Runtime.moveObjects = nil
+	end
+	if Runtime.moveCollision then
+		for part, orig in pairs(Runtime.moveCollision) do
+			if part and part.Parent then
+				pcall(function()
+					part.CanCollide = orig
+				end)
+			end
+		end
+		Runtime.moveCollision = nil
+	end
+	if Runtime.flightHumanoid then
+		local fh = Runtime.flightHumanoid
+		Runtime.flightHumanoid = nil
+		pcall(function()
+			if fh.Parent and fh.Health > 0 then
+				fh:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end)
 	end
 end
 
@@ -875,38 +978,84 @@ function Mover.isValid(gen)
 end
 
 function Mover.tweenTo(targetPos, gen, speed, interruptFn)
-	local _, hum, root = Game.character()
-	if not hum or not root then
+	local char, hum, root = Game.character()
+	if not char or not hum or not root then
 		return false
 	end
 	Mover.cancel()
+	local serial = Runtime.moveSerial or 0
 	local startPos = root.Position
 	local dist = (startPos - targetPos).Magnitude
 	if dist < 4 then
 		return true
 	end
 	Mover.updatePathVisual(startPos, targetPos)
-	speed = math.clamp(tonumber(speed) or 78, 28, 130)
-	local elapsed = 0
-	local dur = math.max(0.08, dist / speed)
-	while elapsed < dur do
-		if not Mover.isValid(gen) or (interruptFn and interruptFn()) or not root.Parent then
-			return false
-		end
-		local dt = math.min(Services.RunService.Heartbeat:Wait(), 0.08)
-		elapsed = elapsed + dt
-		local alpha = math.clamp(elapsed / dur, 0, 1)
-		local cur = startPos:Lerp(targetPos, alpha)
-		root.CFrame = CFrame.new(cur)
-		pcall(function()
-			root.AssemblyLinearVelocity = Vector3.zero
-		end)
-		if (root.Position - targetPos).Magnitude < 4.5 then
-			return true
+	local overrideSpeed = speed and tonumber(speed) or nil
+	local curSpeed = overrideSpeed or (math.clamp(tonumber(Config.tweenSpeed) or 6, 1, 12) * 10)
+	local colMap = {}
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") and part.Parent then
+			colMap[part] = part.CanCollide
+			part.CanCollide = false
 		end
 	end
-	root.CFrame = CFrame.new(targetPos)
-	return true
+	Runtime.moveCollision = colMap
+	Runtime.flightHumanoid = hum
+	pcall(function()
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		hum:ChangeState(Enum.HumanoidStateType.Physics)
+	end)
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "VYTRIXMovement"
+	attachment.Parent = root
+	local align = Instance.new("AlignPosition")
+	align.Mode = Enum.PositionAlignmentMode.OneAttachment
+	align.Attachment0 = attachment
+	align.Position = targetPos
+	align.MaxForce = math.huge
+	align.MaxVelocity = curSpeed
+	align.Responsiveness = 20
+	align.Parent = root
+	local orient = Instance.new("AlignOrientation")
+	orient.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	orient.Attachment0 = attachment
+	orient.CFrame = root.CFrame.Rotation
+	orient.MaxTorque = math.huge
+	orient.Responsiveness = 20
+	orient.RigidityEnabled = true
+	orient.Parent = root
+	Runtime.moveObjects = { align, orient, attachment }
+	local maximum = os.clock() + 30
+	local deadline = math.min(maximum, os.clock() + dist / math.max(10, curSpeed) + 3)
+	while Mover.isValid(gen)
+		and Runtime.moveSerial == serial
+		and root.Parent
+		and hum.Health > 0
+		and (root.Position - targetPos).Magnitude > 2
+		and os.clock() < deadline
+		and (not interruptFn or not interruptFn())
+	do
+		local vel = overrideSpeed or (math.clamp(tonumber(Config.tweenSpeed) or 6, 1, 12) * 10)
+		if align.MaxVelocity ~= vel then
+			align.MaxVelocity = vel
+			deadline = math.min(maximum, os.clock() + (root.Position - targetPos).Magnitude / math.max(10, vel) + 3)
+		end
+		pcall(function()
+			root.AssemblyAngularVelocity = Vector3.zero
+		end)
+		task.wait(0.05)
+	end
+	local arrived = Mover.isValid(gen)
+		and Runtime.moveSerial == serial
+		and root.Parent ~= nil
+		and hum.Health > 0
+		and (root.Position - targetPos).Magnitude <= 6
+		and (not interruptFn or not interruptFn())
+	if Runtime.moveSerial == serial then
+		Mover.cancel()
+	end
+	return arrived
 end
 
 function Mover.moveTo(targetPos, gen, useTween, interruptFn)
@@ -919,7 +1068,7 @@ function Mover.moveTo(targetPos, gen, useTween, interruptFn)
 		return true
 	end
 	if useTween or dist > 90 then
-		return Mover.tweenTo(targetPos, gen, useTween and 95 or 75, interruptFn)
+		return Mover.tweenTo(targetPos, gen, nil, interruptFn)
 	end
 	Mover.updatePathVisual(root.Position, targetPos)
 	local t0 = os.clock()
@@ -1161,14 +1310,35 @@ function Actions.hatchEggs(gen)
 	return hatched > 0
 end
 
-local RareKeywords = {
-	"diamond", "star", "mythic", "treat", "ticket", "stinger", "gumdrop",
-	"magic bean", "egg", "royal jelly", "glitter", "oil", "enzyme",
-	"tropical", "super smoothie", "turpentine", "wax", "sticker", "petal",
-}
+function Actions.lootSkipped(icon)
+	return icon == "1472135114" or icon == "2028574353"
+end
+
+function Actions.tweenLoot(config, icon)
+	if not (config and config.fastrare) or Actions.lootSkipped(icon) then
+		return false
+	end
+	for name, selected in pairs(config.raretween or {}) do
+		if selected and table.find(Actions.SproutLoot[name] or {}, icon) then
+			return true
+		end
+	end
+	return false
+end
+
+function Actions.LootItems()
+	local items = {}
+	for name in pairs(Actions.SproutLoot) do
+		if type(name) == "string" then
+			items[#items + 1] = name
+		end
+	end
+	table.sort(items)
+	return items
+end
 
 function Actions.findRareToken()
-	if Config.raresList == "None" then
+	if not Config.fastrare then
 		return nil
 	end
 	local cols = workspace:FindFirstChild("Collectibles")
@@ -1181,33 +1351,11 @@ function Actions.findRareToken()
 	end
 	local best, bestDist = nil, math.huge
 	for _, tok in ipairs(cols:GetChildren()) do
-		if tok:IsA("BasePart") and tok.Transparency < 0.9 then
-			local n = string.lower(tok.Name)
-			local match = (Config.raresList == "All 28")
-			if not match then
-				for _, kw in ipairs(RareKeywords) do
-					if string.find(n, kw, 1, true) then
-						match = true
-						break
-					end
-				end
-				if not match then
-					local dec = tok:FindFirstChildOfClass("Decal")
-					local tex = dec and string.lower(tostring(dec.Texture)) or ""
-					for _, kw in ipairs(RareKeywords) do
-						if string.find(tex, kw, 1, true) then
-							match = true
-							break
-						end
-					end
-				end
-			end
-			if match then
-				local d = (tok.Position - root.Position).Magnitude
-				if d < bestDist then
-					best = tok
-					bestDist = d
-				end
+		if tok:IsA("BasePart") and tok.Transparency < 0.9 and Actions.tweenLoot(Config, Actions.tokenIcon(tok)) then
+			local d = (tok.Position - root.Position).Magnitude
+			if d < bestDist then
+				best = tok
+				bestDist = d
 			end
 		end
 	end
@@ -1223,6 +1371,387 @@ local function isTokenLink(tok)
 		end
 	end
 	return false
+end
+
+function Actions.restoreWalkMass()
+	if not Runtime.walkMassChanges then
+		return
+	end
+	for part, state in pairs(Runtime.walkMassChanges) do
+		if part and part.Parent and part.CustomPhysicalProperties == state.applied then
+			pcall(function()
+				part.CustomPhysicalProperties = state.original
+			end)
+		end
+	end
+	Runtime.walkMassChanges = nil
+end
+
+function Actions.applyWalkMass(char, enabled)
+	if not enabled or not char then
+		Actions.restoreWalkMass()
+		return
+	end
+	Runtime.walkMassChanges = Runtime.walkMassChanges or {}
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") and part.Parent then
+			local state = Runtime.walkMassChanges[part]
+			local original = part.CustomPhysicalProperties
+			if not state
+				or original ~= state.applied
+				or (state.original == nil and part.Material ~= state.material)
+			then
+				if state and original == state.applied then
+					part.CustomPhysicalProperties = state.original
+					original = state.original
+				end
+				local base = part.CurrentPhysicalProperties
+				local applied = PhysicalProperties.new(
+					math.clamp(base.Density * 3, 0.01, 100),
+					base.Friction,
+					base.Elasticity,
+					base.FrictionWeight,
+					base.ElasticityWeight
+				)
+				part.CustomPhysicalProperties = applied
+				Runtime.walkMassChanges[part] = { original = original, applied = applied, material = part.Material }
+			end
+		end
+	end
+end
+
+function Actions.applyWalkSpeed(humanoid)
+	if not humanoid then
+		Actions.restoreWalkMass()
+		return
+	end
+	local enabled = Runtime.alive and (Config.walkspeedon or Config.walkdynamic)
+	Actions.applyWalkMass(humanoid.Parent, enabled)
+	if enabled then
+		if Runtime.speedHumanoid ~= humanoid then
+			Runtime.speedHumanoid = humanoid
+			Runtime.baseWalkSpeed = humanoid.WalkSpeed
+			Runtime.appliedWalkSpeed = nil
+		elseif Runtime.appliedWalkSpeed and math.abs(humanoid.WalkSpeed - Runtime.appliedWalkSpeed) > 0.01 then
+			Runtime.baseWalkSpeed = humanoid.WalkSpeed
+		end
+		local target
+		if Config.walkdynamic then
+			local mult = math.clamp(tonumber(Config.walkmult) or 1.5, 1, 3)
+			target = (Runtime.baseWalkSpeed or 16) * mult
+		else
+			target = math.clamp(tonumber(Config.walkspeed) or 50, 25, 90)
+		end
+		Runtime.appliedWalkSpeed = target
+		humanoid.WalkSpeed = target
+	elseif Runtime.speedHumanoid == humanoid then
+		if Runtime.baseWalkSpeed and (not Runtime.appliedWalkSpeed or math.abs(humanoid.WalkSpeed - Runtime.appliedWalkSpeed) <= 0.01) then
+			humanoid.WalkSpeed = Runtime.baseWalkSpeed
+		end
+		Runtime.speedHumanoid = nil
+		Runtime.baseWalkSpeed = nil
+		Runtime.appliedWalkSpeed = nil
+	end
+end
+
+function Actions.parseSuffixNumber(str)
+	if type(str) == "number" then
+		return str
+	end
+	if type(str) ~= "string" then
+		return nil
+	end
+	local clean = str:gsub(",", ""):gsub("%s+", ""):upper()
+	local numStr, suf = clean:match("([%d%.]+)([KMBTQ]?)")
+	local n = tonumber(numStr)
+	if not n then
+		return nil
+	end
+	local mult = 1
+	if suf == "K" then
+		mult = 1e3
+	elseif suf == "M" then
+		mult = 1e6
+	elseif suf == "B" then
+		mult = 1e9
+	elseif suf == "T" then
+		mult = 1e12
+	elseif suf == "Q" then
+		mult = 1e15
+	end
+	return n * mult
+end
+
+function Actions.balloonBlessingRemaining()
+	local ok, started = pcall(function()
+		local bt = require(ReplicatedStorage.Gui.TileDisplay.BuffTile)
+		return bt.GetBuffInfo("Balloon Blessing")
+	end)
+	if not ok or type(started) ~= "number" or started > os.time() then
+		return nil
+	end
+	return math.max(0, 3600 - (os.time() - started))
+end
+
+function Actions.balloonRootOf(balloon)
+	if not balloon then
+		return nil
+	end
+	local r = balloon:FindFirstChild("BalloonRoot")
+	if r and r:IsA("BasePart") then
+		return r
+	end
+	if balloon:IsA("BasePart") then
+		return balloon
+	end
+	if balloon:IsA("Model") then
+		return balloon.PrimaryPart or balloon:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return balloon:FindFirstChildWhichIsA("BasePart", true)
+end
+
+function Actions.findOwnHiveBalloon()
+	local balloonsFolder = workspace:FindFirstChild("Balloons")
+	local hiveBalloons = balloonsFolder and balloonsFolder:FindFirstChild("HiveBalloons")
+	if not hiveBalloons then
+		return nil, nil
+	end
+	local ownHive = Game.ownHive()
+	local ownHivePos = Game.hivePosition()
+	local ownHiveId = ownHive and (ownHive:GetAttribute("HiveID") or ownHive:FindFirstChild("HiveID") and ownHive.HiveID.Value) or nil
+	local fallbackBalloon, fallbackRoot, fallbackDist = nil, nil, math.huge
+	for _, b in ipairs(hiveBalloons:GetChildren()) do
+		local root = Actions.balloonRootOf(b)
+		if root then
+			local ownerMatch = false
+			for _, attrName in ipairs({ "Owner", "Player", "PlayerName", "UserId" }) do
+				local av = b:GetAttribute(attrName)
+				if av == LocalPlayer or av == LocalPlayer.Name or av == LocalPlayer.UserId then
+					ownerMatch = true
+					break
+				end
+			end
+			if not ownerMatch then
+				for _, childName in ipairs({ "Owner", "PlayerRef", "Player" }) do
+					local cv = b:FindFirstChild(childName, true)
+					if cv and cv:IsA("ValueBase") then
+						if cv.Value == LocalPlayer or cv.Value == LocalPlayer.Name or cv.Value == LocalPlayer.UserId then
+							ownerMatch = true
+							break
+						end
+					end
+				end
+			end
+			if not ownerMatch and ownHiveId ~= nil then
+				local bh = b:GetAttribute("HiveID") or (b:FindFirstChild("HiveID", true) and b:FindFirstChild("HiveID", true).Value)
+				if bh == ownHiveId then
+					ownerMatch = true
+				end
+			end
+			if ownerMatch then
+				return b, root
+			end
+			if ownHivePos then
+				local d = Vector3.new(root.Position.X - ownHivePos.X, 0, root.Position.Z - ownHivePos.Z).Magnitude
+				if d < 18 and d < fallbackDist then
+					fallbackDist = d
+					fallbackBalloon = b
+					fallbackRoot = root
+				end
+			end
+		end
+	end
+	return fallbackBalloon, fallbackRoot
+end
+
+function Actions.readBalloonPollen(balloon)
+	if not balloon then
+		return 0
+	end
+	for _, attrName in ipairs({ "Pollen", "Honey", "Amount" }) do
+		local av = balloon:GetAttribute(attrName)
+		if type(av) == "number" and av >= 0 then
+			return av
+		elseif type(av) == "string" then
+			local pn = Actions.parseSuffixNumber(av)
+			if pn and pn >= 0 then
+				return pn
+			end
+		end
+	end
+	for _, d in ipairs(balloon:GetDescendants()) do
+		if d:IsA("ValueBase") then
+			local nl = d.Name:lower()
+			if nl:find("pollen", 1, true) or nl:find("honey", 1, true) or nl:find("amount", 1, true) then
+				local pn = Actions.parseSuffixNumber(d.Value)
+				if pn and pn >= 0 then
+					return pn
+				end
+			end
+		elseif d:IsA("TextLabel") then
+			local txt = d.Text or ""
+			if txt ~= "" and txt:match("%d") then
+				local pn = Actions.parseSuffixNumber(txt)
+				if pn and pn >= 0 then
+					return pn
+				end
+			end
+		end
+	end
+	return 0
+end
+
+function Actions.shouldConvertHiveBalloon()
+	if not Config.convertHiveBalloon then
+		return false, nil
+	end
+	local balloon = Actions.findOwnHiveBalloon()
+	if not balloon then
+		return false, nil
+	end
+	local maxPollen = math.clamp(tonumber(Config.balloonMaxPollenB) or 1000, 1, 1000) * 1e9
+	local pollen = Actions.readBalloonPollen(balloon)
+	if pollen > 0 and pollen >= maxPollen then
+		return true, "Balloon pollen"
+	end
+	local rem = Actions.balloonBlessingRemaining()
+	local thresh = math.clamp(tonumber(Config.balloonConvertMins) or 15, 5, 55) * 60
+	if rem and rem > 0 and rem <= thresh then
+		return true, "Blessing time"
+	end
+	return false, nil
+end
+
+function Actions.particlePart(obj)
+	if not obj then
+		return nil
+	end
+	if obj:IsA("BasePart") then
+		return obj
+	end
+	if obj:IsA("Model") then
+		return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return nil
+end
+
+function Actions.classifyParticleTarget(obj)
+	if not obj then
+		return nil, 99
+	end
+	local nl = obj.Name:lower()
+	local part = Actions.particlePart(obj)
+	if not part then
+		return nil, 99
+	end
+	if nl:find("bubble", 1, true) then
+		if nl:find("gold", 1, true) or nl:find("golden", 1, true) then
+			return "gold_bubble", 1
+		end
+		local ok, h, s, v = pcall(function()
+			return part.Color:ToHSV()
+		end)
+		if ok and h >= 0.08 and h <= 0.17 and s >= 0.45 and v >= 0.55 then
+			return "gold_bubble", 1
+		end
+		return "bubble", 3
+	end
+	if nl:find("fuzz", 1, true) then
+		return "fuzz_bomb", 2
+	end
+	return nil, 99
+end
+
+function Actions.findParticleTarget(fieldPart)
+	if not Config.farmBubbles and not Config.farmFuzzBombs then
+		return nil, nil, nil
+	end
+	local particles = workspace:FindFirstChild("Particles")
+	local _, _, root = Game.character()
+	if not particles or not root or not fieldPart then
+		return nil, nil, nil
+	end
+	local frame = fieldPart.CFrame
+	local halfX, halfZ = fieldPart.Size.X * 0.5 + 4, fieldPart.Size.Z * 0.5 + 4
+	local bestObj, bestPart, bestKind = nil, nil, nil
+	local bestPrio, bestDist = 99, math.huge
+	for _, obj in ipairs(particles:GetChildren()) do
+		local kind, prio = Actions.classifyParticleTarget(obj)
+		if kind then
+			local allowed = (kind == "fuzz_bomb" and Config.farmFuzzBombs) or ((kind == "gold_bubble" or kind == "bubble") and Config.farmBubbles)
+			if allowed then
+				local p = Actions.particlePart(obj)
+				if p and p.Parent and p.Transparency < 0.95 then
+					local lp = frame:PointToObjectSpace(p.Position)
+					if math.abs(lp.X) <= halfX and math.abs(lp.Z) <= halfZ and math.abs(lp.Y) <= 22 then
+						local d = Vector3.new(p.Position.X - root.Position.X, 0, p.Position.Z - root.Position.Z).Magnitude
+						if prio < bestPrio or (prio == bestPrio and d < bestDist) then
+							bestPrio = prio
+							bestDist = d
+							bestObj = obj
+							bestPart = p
+							bestKind = kind
+						end
+					end
+				end
+			end
+		end
+	end
+	return bestObj, bestPart, bestKind
+end
+
+function Actions.facePosition(pos)
+	local _, _, root = Game.character()
+	if not root or not pos then
+		return
+	end
+	local flat = Vector3.new(pos.X, root.Position.Y, pos.Z)
+	if (flat - root.Position).Magnitude > 0.25 then
+		pcall(function()
+			root.CFrame = CFrame.lookAt(root.Position, flat)
+		end)
+	end
+end
+
+function Actions.farmParticleTarget(fieldPart, gen)
+	local obj, part, kind = Actions.findParticleTarget(fieldPart)
+	local _, hum, root = Game.character()
+	if not obj or not part or not hum or not root then
+		return false
+	end
+	local targetPos = part.Position
+	local isBubble = (kind == "gold_bubble" or kind == "bubble")
+	if isBubble and Config.faceBubbles then
+		Actions.facePosition(targetPos)
+	end
+	local walkPos = Vector3.new(targetPos.X, root.Position.Y, targetPos.Z)
+	local dist = (walkPos - root.Position).Magnitude
+	Actions.dig()
+	if dist <= 22 then
+		hum:MoveTo(walkPos)
+		local dl = os.clock() + math.clamp(dist / 24, 0.2, 1.0)
+		while Mover.isValid(gen) and obj.Parent and part.Parent and part.Transparency < 0.95 and os.clock() < dl do
+			local _, _, r = Game.character()
+			if not r then
+				break
+			end
+			if isBubble and Config.faceBubbles then
+				Actions.facePosition(part.Position)
+			end
+			local curDist = Vector3.new(part.Position.X - r.Position.X, 0, part.Position.Z - r.Position.Z).Magnitude
+			if curDist <= 3.2 then
+				break
+			end
+			hum:MoveTo(Vector3.new(part.Position.X, r.Position.Y, part.Position.Z))
+			task.wait(0.05)
+		end
+	else
+		Mover.moveTo(Vector3.new(targetPos.X, targetPos.Y + 1.5, targetPos.Z), gen, false)
+		if isBubble and Config.faceBubbles then
+			Actions.facePosition(part.Position)
+		end
+	end
+	return true
 end
 
 function Actions.collectFieldToken(fieldPart, gen)
@@ -2075,121 +2604,184 @@ function Actions.findPuffshroom()
 	return best
 end
 
-local PlanterChoices = { preset = { "Blue", "Red", "White", "Custom" } }
-local PlanterPresets = {
+Actions.PlanterChoices = { preset = { "Blue", "Red", "White", "Custom" } }
+Actions.PlanterPresets = {
 	Blue = { "comforting", "motivating", "satisfying", "refreshing", "invigorating" },
 	Red = { "invigorating", "refreshing", "motivating", "satisfying", "comforting" },
 	White = { "satisfying", "motivating", "refreshing", "comforting", "invigorating" },
 }
-local NectarFields = {
+Actions.FIELDS = {
+	"Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field", "Clover Field", "Spider Field",
+	"Strawberry Field", "Bamboo Field", "Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch",
+	"Pine Tree Forest", "Rose Field", "Mountain Top Field", "Pepper Patch", "Coconut Field", "Ant Field",
+	"Blue Brick Field", "Hub Field", "Mixed Brick Field", "Red Brick Field", "White Brick Field",
+}
+Actions.PLANTERS = {
+	"Paper Planter", "Ticket Planter", "Sticker Planter", "Festive Planter", "Plastic Planter", "Candy Planter",
+	"Red Clay Planter", "Blue Clay Planter", "Tacky Planter", "Pesticide Planter", "Petal Planter",
+	"Heat-Treated Planter", "Hydroponic Planter", "The Planter Of Plenty",
+}
+Actions.NectarFields = {
 	comforting = { "Pine Tree Forest", "Bamboo Field", "Dandelion Field" },
 	invigorating = { "Pepper Patch", "Mountain Top Field", "Cactus Field", "Clover Field" },
 	refreshing = { "Coconut Field", "Strawberry Field", "Blue Flower Field" },
 	satisfying = { "Pumpkin Patch", "Pineapple Patch", "Sunflower Field" },
 	motivating = { "Rose Field", "Spider Field", "Stump Field", "Mushroom Field" },
 }
-local NectarIcons = {
+Actions.NectarIcons = {
 	["8137322789"] = "comforting",
 	["8137317537"] = "motivating",
 	["8137320184"] = "satisfying",
 	["8137318809"] = "refreshing",
 	["8137321630"] = "invigorating",
 }
-local PlanterDefaults = {
-	preset = "Custom", allowed = {}, fieldsoff = {}, ignoresmoking = false,
-	harvestpct = false, harvestat = 100, harvesttime = true, timetoharvest = 2,
-	comforting = false, motivating = false, satisfying = false, refreshing = false, invigorating = false,
-	comfortingp = 1, motivatingp = 2, satisfyingp = 3, refreshingp = 4, invigoratingp = 5,
-	comfortingmin = 16, motivatingmin = 16, satisfyingmin = 16, refreshingmin = 16, invigoratingmin = 16,
+Actions.PlanterRank = {
+	["Plastic Planter"] = 2,
+	["Candy Planter"] = 4,
+	["Red Clay Planter"] = 6,
+	["Blue Clay Planter"] = 6,
+	["Tacky Planter"] = 8,
+	["Pesticide Planter"] = 10,
+	["Hydroponic Planter"] = 12,
+	["Heat-Treated Planter"] = 12,
+	["Petal Planter"] = 14,
+	["The Planter Of Plenty"] = 16,
 }
-local PLANTER_BACKOFF_STEPS = { 15, 120, 600 }
-local PLANTER_BACKOFF_FORGET = 3600
+Actions.PlanterHours = table.clone(Actions.PlanterRank)
+Actions.PlanterHours["Paper Planter"], Actions.PlanterHours["Ticket Planter"] = 1, 2
+Actions.PlanterHours["Sticker Planter"], Actions.PlanterHours["Festive Planter"] = 3, 4
+Actions.PLANTER_BACKOFF_STEPS = { 15, 120, 600 }
+Actions.PLANTER_BACKOFF_FORGET = 3600
 
-local function planterNumber(v, default, lo, hi)
-	local n = tonumber(v)
-	if n == nil then return default end
-	return math.clamp(n, lo or -math.huge, hi or math.huge)
-end
-
-local function planterBackoffLeft(key)
-	local all = Stats.backoff
-	local entry = type(all) == "table" and all[key]
-	return type(entry) == "table" and math.max(0, planterNumber(entry.at, 0, 0) - os.time()) or 0
-end
-
-local function planterBackoffFail(key)
-	local now = os.time()
-	local all = type(Stats.backoff) == "table" and Stats.backoff or {}
-	for name, entry in pairs(all) do
-		if type(entry) ~= "table" or now - planterNumber(entry.at, 0, 0) > PLANTER_BACKOFF_FORGET then
-			all[name] = nil
+function Actions.setPlanterOption(key, value)
+	if Config.pl[key] == value then
+		return true
+	end
+	if key == "preset" then
+		if not Actions.planterPreset(Config.pl, value) then
+			return false
+		end
+	else
+		Config.pl[key] = value
+		if key:match("p$") or key:match("min$") or Actions.NectarFields[key] then
+			Config.pl.preset = "Custom"
 		end
 	end
-	local fails = planterNumber(type(all[key]) == "table" and all[key].n, 0, 0) + 1
-	local delay = PLANTER_BACKOFF_STEPS[math.min(fails, #PLANTER_BACKOFF_STEPS)]
-	all[key] = { n = fails, at = now + delay }
-	Stats.backoff = all
-	return fails, delay
-end
-
-local function planterBackoffClear(key)
-	if type(Stats.backoff) == "table" then
-		Stats.backoff[key] = nil
-	end
-end
-
-local plProblem
-
-local function plNormalize(opts)
-	for key, default in pairs(PlanterDefaults) do
-		if type(default) == "boolean" and type(opts[key]) ~= "boolean" then
-			opts[key] = default
-		elseif type(default) == "table" and type(opts[key]) ~= "table" then
-			opts[key] = {}
-		end
-	end
-	opts.harvestat = planterNumber(opts.harvestat, 100, 1, 100)
-	opts.timetoharvest = planterNumber(opts.timetoharvest, 2, 1, 6)
-	if not table.find(PlanterChoices.preset, opts.preset) then
-		opts.preset = "Custom"
-	end
-	for nectar in pairs(NectarFields) do
-		opts[nectar .. "p"] = planterNumber(opts[nectar .. "p"], PlanterDefaults[nectar .. "p"], 1, 5)
-		opts[nectar .. "min"] = planterNumber(opts[nectar .. "min"], 16, 1, 24)
-	end
-	for name, selected in pairs(opts.allowed) do
-		if selected ~= true then opts.allowed[name] = nil end
-	end
-	for name, excluded in pairs(opts.fieldsoff) do
-		if excluded ~= true then opts.fieldsoff[name] = nil end
-	end
-	return opts
-end
-
-local function plReady(opts)
-	if next(opts.allowed) == nil then return false, "Pick at least one planter" end
-	local selected = false
-	for nectar in pairs(NectarFields) do
-		selected = selected or opts[nectar] == true
-	end
-	if not selected then return false, "Pick at least one nectar" end
-	if not opts.harvestpct and not opts.harvesttime then return false, "Pick a harvest rule" end
 	return true
 end
 
-local function plName(p)
-	local t = tostring(p.Type or "")
-	if t == "Plenty" then return "The Planter Of Plenty" end
-	return t:find("Planter", 1, true) and t or (t .. " Planter")
+function Actions.planterPreset(options, preset)
+	if preset ~= "Custom" and not Actions.PlanterPresets[preset] then
+		return false
+	end
+	local anyOn = false
+	for _, nectar in ipairs(Actions.PlanterPresets.Red) do
+		anyOn = anyOn or options[nectar] == true
+	end
+	for priority, nectar in ipairs(Actions.PlanterPresets[preset] or {}) do
+		if not anyOn then
+			options[nectar] = true
+		end
+		options[nectar .. "p"] = priority
+		options[nectar .. "min"] = priority <= 3 and 18 or priority == 4 and 15 or 10
+	end
+	options.preset = preset
+	return true
 end
 
-local function plSmoking(p)
-	if p.Puffshroom == true then return true end
-	local emitter = p.BulbPart and p.BulbPart:FindFirstChild("PuffshroomSpores")
+function Actions.normalizePlanters(options)
+	options = options or Config.pl
+	for key, default in pairs(DefaultConfig.pl) do
+		if type(default) == "boolean" and type(options[key]) ~= "boolean" then
+			options[key] = default
+		elseif type(default) == "table" and type(options[key]) ~= "table" then
+			options[key] = {}
+		end
+	end
+	options.harvestat = Utils.number(options.harvestat, 100, 1, 100)
+	options.timetoharvest = Utils.number(options.timetoharvest, 2, 1, 6)
+	if not table.find(Actions.PlanterChoices.preset, options.preset) then
+		options.preset = "Custom"
+	end
+	for nectar in pairs(Actions.NectarFields) do
+		options[nectar .. "p"] = Utils.number(options[nectar .. "p"], DefaultConfig.pl[nectar .. "p"], 1, 5)
+		options[nectar .. "min"] = Utils.number(options[nectar .. "min"], 16, 1, 24)
+	end
+	for name, selected in pairs(options.allowed) do
+		if selected ~= true then
+			options.allowed[name] = nil
+		end
+	end
+	for name, excluded in pairs(options.fieldsoff) do
+		if excluded ~= true then
+			options.fieldsoff[name] = nil
+		end
+	end
+end
+
+function Actions.planterReady()
+	local options = Config.pl
+	if next(options.allowed) == nil then
+		return false, "Pick at least one planter"
+	end
+	local selected = false
+	for nectar in pairs(Actions.NectarFields) do
+		selected = selected or options[nectar] == true
+	end
+	if not selected then
+		return false, "Pick at least one nectar"
+	end
+	if not options.harvestpct and not options.harvesttime then
+		return false, "Pick a harvest rule"
+	end
+	return true
+end
+
+function Actions.planterTypes()
+	if not Runtime.planterTypes then
+		local ok, types = pcall(function()
+			return require(Services.ReplicatedStorage.PlanterTypes).GetTypes()
+		end)
+		Runtime.planterTypes = ok and type(types) == "table" and types or {}
+	end
+	return Runtime.planterTypes
+end
+
+function Actions.eggTypes()
+	if not Runtime.eggTypes then
+		local ok, types = pcall(function()
+			return require(Services.ReplicatedStorage.EggTypes).GetTypes()
+		end)
+		Runtime.eggTypes = ok and type(types) == "table" and types or {}
+	end
+	return Runtime.eggTypes
+end
+
+function Actions.localPlanterModule()
+	if not Runtime.localPlantersMod then
+		local ok, mod = pcall(function()
+			return require(Services.ReplicatedStorage.LocalPlanters)
+		end)
+		Runtime.localPlantersMod = ok and type(mod) == "table" and mod or nil
+	end
+	return Runtime.localPlantersMod
+end
+
+function Actions.planterName(planter)
+	local info = Actions.planterTypes()[planter.Type]
+	return info and info.DisplayName
+		or (planter.Type == "Plenty" and "The Planter Of Plenty" or tostring(planter.Type) .. " Planter")
+end
+
+function Actions.planterSmoking(planter)
+	if planter.Puffshroom == true then
+		return true
+	end
+	local emitter = planter.BulbPart and planter.BulbPart:FindFirstChild("PuffshroomSpores")
 	return emitter ~= nil and emitter:IsA("ParticleEmitter") and emitter.Enabled
 end
 
-local function plNectarHours()
+function Actions.nectarHours()
 	local result = {}
 	local gui = LocalPlayer:FindFirstChild("PlayerGui")
 	local screen = gui and gui:FindFirstChild("ScreenGui")
@@ -2197,7 +2789,7 @@ local function plNectarHours()
 		if object.Name == "BG" then
 			local icon, bar = object:FindFirstChild("Icon"), object:FindFirstChild("Bar")
 			if icon and icon:IsA("ImageLabel") and bar and bar:IsA("GuiObject") then
-				local nectar = NectarIcons[icon.Image:match("%d+") or ""]
+				local nectar = Actions.NectarIcons[icon.Image:match("%d+") or ""]
 				if nectar then
 					result[nectar] = math.clamp(bar.Size.Y.Scale * 24, 0, 24)
 				end
@@ -2207,230 +2799,431 @@ local function plNectarHours()
 	return result
 end
 
-local PlanterHours = {
-	["Paper"] = 1,
-	["Plastic"] = 2,
-	["Candy"] = 4,
-	["Red Clay"] = 6,
-	["Blue Clay"] = 6,
-	["Tacky"] = 8,
-	["Pesticide"] = 10,
-	["Heat-Treated"] = 12,
-	["Hydroponic"] = 12,
-	["Petal"] = 14,
-	["Planter Of Plenty"] = 16,
-	["Plenty"] = 16,
-}
-
-local function getLocalPlanters()
-	if not Runtime.localPlantersMod then
-		local ok, mod = pcall(function()
-			return require(Services.ReplicatedStorage.LocalPlanters)
-		end)
-		Runtime.localPlantersMod = ok and mod or nil
+function Actions.ownedPlanters()
+	local module = Actions.localPlanterModule()
+	local getter = module and module.CheckForNearbyHarvestablePlanters
+	if not getter then
+		return {}, false
 	end
-	local mod = Runtime.localPlantersMod
-	if not mod or type(mod.LoadPlanter) ~= "function" then
-		return {}
-	end
-	local ok, list = pcall(function()
-		if type(mod.GetPlanters) == "function" then
-			return mod.GetPlanters()
-		end
-		return mod.Planters or {}
-	end)
-	local owned = {}
-	if ok and type(list) == "table" then
-		for _, pl in pairs(list) do
-			if type(pl) == "table" and pl.Owner == LocalPlayer and pl.Active ~= false and pl.Pos then
-				table.insert(owned, pl)
+	local ok, planters = pcall(function()
+		if debug.getupvalues then
+			for _, value in pairs(debug.getupvalues(getter)) do
+				if type(value) == "table" then
+					return value
+				end
 			end
+		elseif debug.getupvalue then
+			local value, second = debug.getupvalue(getter, 1)
+			return type(value) == "table" and value or second
 		end
+		return nil
+	end)
+	if not ok or type(planters) ~= "table" then
+		return {}, false
 	end
-	return owned
-end
-
-
-local function plOwned()
-	local ok, list = pcall(getLocalPlanters)
 	local owned = {}
-	if not ok or type(list) ~= "table" then return owned end
-	for _, p in pairs(list) do
-		if type(p) == "table" and p.IsMine and p.Active ~= false and p.ActorID and typeof(p.Pos) == "Vector3" then
-			table.insert(owned, p)
+	for _, planter in pairs(planters) do
+		if
+			type(planter) == "table"
+			and planter.IsMine
+			and planter.Active ~= false
+			and planter.ActorID
+			and typeof(planter.Pos) == "Vector3"
+		then
+			table.insert(owned, planter)
 		end
 	end
-	return owned
+	return owned, true
 end
 
-local function plFieldAt(pos)
-	local zones = workspace:FindFirstChild("FlowerZones")
-	for _, part in ipairs(zones and zones:GetChildren() or {}) do
-		if part:IsA("BasePart") and Game.inField(pos, part) then
-			return part
+function Actions.planterInventory()
+	local ok, eggs = pcall(function()
+		return require(Services.ReplicatedStorage.ClientStatCache):Update("Eggs")
+	end)
+	if not ok or type(eggs) ~= "table" then
+		return nil
+	end
+	local result = {}
+	for eggKey, eggType in pairs(Actions.eggTypes()) do
+		if
+			type(eggType) == "table"
+			and type(eggType.DisplayName) == "string"
+			and eggType.DisplayName:find("Planter", 1, true)
+			and (tonumber(eggs[eggKey]) or 0) > 0
+		then
+			result[eggType.DisplayName] = { key = eggKey, count = eggs[eggKey] }
 		end
 	end
-	return nil
+	return result
 end
 
-local function plFieldPressure(name)
-	local record = Stats.planterFields and Stats.planterFields[name]
-	if type(record) ~= "table" then return 0 end
-	return math.max(0, planterNumber(record.pressure, 0, 0) - math.max(0, os.time() - planterNumber(record.at, os.time(), 0)))
-end
-
-local function plPlanterHours(name)
-	local short = name:gsub(" Planter$", "")
-	return PlanterHours[name] or PlanterHours[short] or 2
-end
-
-local function plHarvestReady(growth, name, smoking, opts)
-	if (name == "Ticket Planter" or name == "Sticker Planter" or name == "Festive Planter") and growth < 1 then
+function Actions.finishPlanterLoot(gen)
+	local pending = Actions.PendingPlanterLoot
+	if not pending then
+		return true
+	end
+	if not Mover.isValid(gen) then
 		return false
 	end
-	local hours = plPlanterHours(name)
-	local ready = growth >= 1
-		or (opts.harvestpct == true and growth * 100 >= opts.harvestat)
-		or (opts.harvesttime == true and growth * hours >= opts.timetoharvest)
-	return ready and not (opts.ignoresmoking == true and smoking)
+	Stats.currentTask = "Planters"
+	Actions.lootPlanterDrops(pending.origin, pending.range, gen)
+	Stats.plantersHarvested = Stats.plantersHarvested + 1
+	Actions.PendingPlanterLoot = nil
+	Logger.task("[Planters] Harvested " .. pending.name)
+	return true
 end
 
-local function plGoToField(field, gen, interrupt)
-	return Mover.moveTo(field.Position + Vector3.new(0, 3, 0), gen, false, interrupt)
+function Actions.planterDefinition(name)
+	for _, definition in pairs(Actions.planterTypes()) do
+		if definition.DisplayName == name then
+			return definition
+		end
+	end
+	return {}
 end
 
-local function plHarvest(owned, gen, interrupt)
-	for _, planter in ipairs(owned) do
-		if not Runtime.alive or gen ~= Runtime.generation then return false end
-		if interrupt and interrupt() then return true end
-		local name = plName(planter)
-		local growth = planterNumber(planter.GrowthPercent, 0, 0, 1)
-		if (growth >= 1 or Config.autoPlant) and plHarvestReady(growth, name, plSmoking(planter), Config.pl) then
-			local field = plFieldAt(planter.Pos)
-			if not field then
-				plProblem("Waiting for the field of a ready planter")
-				return true
-			end
-			if growth >= 1 or not Config.pl.fieldsoff[field.Name] then
-				if not plGoToField(field, gen, interrupt) then
-					plProblem("Could not reach a ready planter")
-					return true
-				end
-				local before = Stats.planters or 0
-				for _ = 1, 2 do
-					if planter.Active == false or not planter.PotModel or not planter.PotModel.Parent then break end
-					Game.fireRemote("PlanterModelCollect", planter.ActorID)
-					local deadline = os.clock() + 2.5
-					repeat task.wait(0.2) until not Runtime.alive or gen ~= Runtime.generation
-						or planter.Active == false or not planter.PotModel or not planter.PotModel.Parent
-						or os.clock() > deadline
-				end
-				if planter.Active == false or not planter.PotModel or not planter.PotModel.Parent then
-					Stats.planters = before + 1
-					Actions.lootPlanterDrops(planter.Pos + Vector3.new(0, 3, 0), math.max(field.Size.X, field.Size.Z), gen)
-					planterBackoffClear("planters")
-				else
-					plProblem("Planter harvest was not confirmed")
-					return true
-				end
-			end
-		end
-	end
-	return nil
+function Actions.planterFieldPressure(name)
+	local record = Stats.planterFields and Stats.planterFields[name]
+	return type(record) == "table"
+			and math.max(
+				0,
+				(tonumber(record.pressure) or 0) - math.max(0, os.time() - (tonumber(record.at) or os.time()))
+			)
+		or 0
 end
 
-local function plPlant(gen, interrupt)
-	local owned = plOwned()
-	if #owned >= 3 then return end
-	local occupiedFields, occupiedTypes = {}, {}
-	for _, planter in ipairs(owned) do
-		local field = plFieldAt(planter.Pos)
-		if field then occupiedFields[field.Name] = true end
-		occupiedTypes[plName(planter)] = true
+function Actions.observePlanterField(planter, field, harvested)
+	if not field then
+		return
 	end
-	local hours = plNectarHours()
-	local order = {}
-	for nectar in pairs(NectarFields) do
-		if Config.pl[nectar] == true then
-			table.insert(order, { name = nectar, hours = hours[nectar] or 0, priority = planterNumber(Config.pl[nectar .. "p"], 1, 1, 5) })
+	Stats.planterFields = Stats.planterFields or {}
+	local pressure = Actions.planterFieldPressure(field.Name)
+	local measured = Utils.number(planter.FieldDeg, nil, 0, 1)
+	if measured then
+		pressure = measured * 48 * 3600
+	end
+	if harvested then
+		local definition = Actions.planterDefinition(Actions.planterName(planter))
+		pressure += 3600 + (tonumber(definition.MaxGrowth) or (Actions.PlanterHours[Actions.planterName(planter)] or 2) * 3600) * Utils.number(
+			planter.GrowthPercent,
+			0,
+			0,
+			1
+		)
+	end
+	Stats.planterFields[field.Name] = { at = os.time(), pressure = math.min(48 * 3600, pressure) }
+end
+
+function Actions.planterFieldScore(name, field, nectar)
+	local definition = Actions.planterDefinition(name)
+	local multipliers = definition.GrowthMultipliers or {}
+	local growth = (multipliers.Zones or {})[field.Name] or 1
+	local colors, total = 0, 0
+	for _, color in ipairs({ "Red", "Blue", "White" }) do
+		local value = field:FindFirstChild(color)
+		local amount = value and tonumber(value.Value) or 0
+		colors += amount * ((multipliers.Colors or {})[color] or 1)
+		total += amount
+	end
+	if total > 0 then
+		growth *= colors / total
+	end
+	local kind = nectar:sub(1, 1):upper() .. nectar:sub(2)
+	local bonus = (definition.NectarMultipliers or {})[kind] or 1
+	local duration = tonumber(definition.MaxGrowth) or (Actions.PlanterHours[name] or 2) * 3600
+	return bonus * growth * duration / (duration + Actions.planterFieldPressure(field.Name))
+end
+
+function Actions.backoffLeft(key)
+	local all = Stats.backoff
+	local entry = type(all) == "table" and all[key]
+	return type(entry) == "table" and math.max(0, Utils.number(entry.at, 0, 0) - os.time()) or 0
+end
+
+function Actions.backoffFail(key)
+	local now = os.time()
+	local all = type(Stats.backoff) == "table" and Stats.backoff or {}
+	for name, entry in pairs(all) do
+		if type(entry) ~= "table" or now - Utils.number(entry.at, 0, 0) > Actions.PLANTER_BACKOFF_FORGET then
+			all[name] = nil
 		end
 	end
-	table.sort(order, function(a, b)
-		local la = a.hours < planterNumber(Config.pl[a.name .. "min"], 16, 1, 24)
-		local lb = b.hours < planterNumber(Config.pl[b.name .. "min"], 16, 1, 24)
-		if la ~= lb then return la end
-		if la and a.priority ~= b.priority then return a.priority < b.priority end
-		if a.hours ~= b.hours then return a.hours < b.hours end
-		return a.priority < b.priority
-	end)
-	local choices = {}
-	for name, allowed in pairs(Config.pl.allowed) do
-		if allowed == true and not occupiedTypes[name] then table.insert(choices, name) end
-	end
-	table.sort(choices)
-	for _, nectar in ipairs(order) do
-		if #owned >= 3 or not Runtime.alive or gen ~= Runtime.generation then break end
-		local selected = choices[1]
-		if not selected then break end
-		local zones = workspace:FindFirstChild("FlowerZones")
-		local candidates = {}
-		for _, fieldName in ipairs(NectarFields[nectar.name]) do
-			local field = zones and zones:FindFirstChild(fieldName)
-			if field and not occupiedFields[fieldName] and not Config.pl.fieldsoff[fieldName] then
-				table.insert(candidates, { field = field, score = -plFieldPressure(fieldName) })
-			end
-		end
-		table.sort(candidates, function(a, b)
-			return a.score > b.score or (a.score == b.score and a.field.Name < b.field.Name)
-		end)
-		local candidate = candidates[1]
-		if not candidate then break end
-		if interrupt and interrupt() then return end
-		if plGoToField(candidate.field, gen, interrupt) then
-			Logger.info("[Planters] Planting " .. selected .. " at " .. candidate.field.Name)
-			Game.fireRemote("PlayerActivesCommand", { Name = selected })
-			task.wait(1)
-			local updated = plOwned()
-			if #updated > #owned then
-				owned = updated
-				occupiedFields[candidate.field.Name] = true
-				occupiedTypes[selected] = true
-				planterBackoffClear("planters")
-				saveConfig()
-			else
-				plProblem("Planter placement was not confirmed")
-				return
-			end
-		else
-			plProblem("Could not reach a planter field")
-			return
-		end
+	local fails = Utils.number(type(all[key]) == "table" and all[key].n, 0, 0) + 1
+	local delay = Actions.PLANTER_BACKOFF_STEPS[math.min(fails, #Actions.PLANTER_BACKOFF_STEPS)]
+	all[key] = { n = fails, at = now + delay }
+	Stats.backoff = all
+	return fails, delay
+end
+
+function Actions.backoffClear(key)
+	if type(Stats.backoff) == "table" then
+		Stats.backoff[key] = nil
 	end
 end
 
-plProblem = function(reason)
+function Actions.planterProblem(reason)
 	if Actions.planterWarning ~= reason then
 		Actions.planterWarning = reason
 		Logger.warn("[Planters] " .. reason)
 	end
-	planterBackoffFail("planters")
+	Actions.backoffFail("planters")
+end
+
+function Actions.planterField(position, nearest)
+	local zones = workspace:FindFirstChild("FlowerZones")
+	local best, distance = nil, math.huge
+	if not zones or not position then
+		return nil
+	end
+	for _, zone in ipairs(zones:GetChildren()) do
+		if zone:IsA("BasePart") then
+			local localPosition = zone.CFrame:PointToObjectSpace(position)
+			local inside = math.abs(localPosition.X) <= zone.Size.X / 2 + 3
+				and math.abs(localPosition.Z) <= zone.Size.Z / 2 + 3
+			local flatDistance = Vector3.new(localPosition.X, 0, localPosition.Z).Magnitude
+			if (inside or nearest) and flatDistance < distance then
+				best, distance = zone, flatDistance
+			end
+		end
+	end
+	return best
+end
+
+function Actions.fieldAllowed(field, excludedFields)
+	return field ~= nil and not (excludedFields and excludedFields[field.Name])
+end
+
+function Actions.goToField(field, gen, interrupt)
+	return Mover.moveTo(field.Position + Vector3.new(0, 3, 0), gen, false, interrupt)
+end
+
+function Actions.harvestReady(growth, name, smoking, options, baseHours)
+	if (name == "Ticket Planter" or name == "Sticker Planter" or name == "Festive Planter") and growth < 1 then
+		return false
+	end
+	local ready = growth >= 1
+		or (options.harvestpct == true and growth * 100 >= options.harvestat)
+		or (options.harvesttime == true and baseHours ~= nil and growth * baseHours >= options.timetoharvest)
+	return ready and not (options.ignoresmoking == true and smoking)
+end
+
+function Actions.nectarBefore(left, right, options)
+	local leftLow = left.hours < options[left.name .. "min"]
+	local rightLow = right.hours < options[right.name .. "min"]
+	if leftLow ~= rightLow then
+		return leftLow
+	end
+	if leftLow and left.priority ~= right.priority then
+		return left.priority < right.priority
+	end
+	if left.hours ~= right.hours then
+		return left.hours < right.hours
+	end
+	if left.priority ~= right.priority then
+		return left.priority < right.priority
+	end
+	return left.name < right.name
+end
+
+function Actions.harvestPlanters(owned, generation, interrupt)
+	local function yield()
+		return interrupt ~= nil and interrupt()
+	end
+	for _, planter in ipairs(owned) do
+		if not Mover.isValid(generation) then
+			return false
+		end
+		if yield() then
+			return true
+		end
+		Actions.observePlanterField(planter, Actions.planterField(planter.Pos, true))
+		local growth = Utils.number(planter.GrowthPercent, 0, 0, 1)
+		local name = Actions.planterName(planter)
+		if
+			(growth >= 1 or Config.planters)
+			and Actions.harvestReady(growth, name, Actions.planterSmoking(planter), Config.pl, Actions.PlanterHours[name])
+		then
+			local field = Actions.planterField(planter.Pos, true)
+			if not field then
+				Actions.planterProblem("Waiting for the field of a ready planter")
+				Actions.planterNextCheck = os.clock() + 5
+				return Mover.isValid(generation)
+			end
+			if growth >= 1 or Actions.fieldAllowed(field, Config.pl.fieldsoff) then
+				if
+					not Actions.goToField(field, generation, interrupt)
+					or not Mover.moveTo(planter.Pos + Vector3.new(0, 3, 0), generation, false, interrupt)
+				then
+					if yield() then
+						return Mover.isValid(generation)
+					end
+					Actions.planterProblem("Could not reach a ready planter")
+					return Mover.isValid(generation)
+				end
+				Stats.currentTask = "Planters"
+				for _ = 1, 2 do
+					if planter.Active == false or not planter.PotModel or not planter.PotModel.Parent then
+						break
+					end
+					Game.fireRemote("PlanterModelCollect", planter.ActorID)
+					local deadline = os.clock() + 2.5
+					repeat
+						task.wait(0.2)
+					until not Mover.isValid(generation)
+						or planter.Active == false
+						or not planter.PotModel
+						or not planter.PotModel.Parent
+						or os.clock() > deadline
+				end
+				if planter.Active == false or not planter.PotModel or not planter.PotModel.Parent then
+					Actions.observePlanterField(planter, field, true)
+					Actions.PendingPlanterLoot = {
+						name = name,
+						field = field,
+						origin = planter.Pos + Vector3.new(0, 3, 0),
+						range = math.sqrt(field.Size.X * field.Size.X + field.Size.Z * field.Size.Z),
+					}
+					if not Actions.finishPlanterLoot(generation) then
+						return false
+					end
+				else
+					Actions.planterProblem("Planter harvest was not confirmed")
+					return Mover.isValid(generation)
+				end
+			end
+		end
+	end
+	return nil
+end
+
+function Actions.plantPlanters(generation, interrupt)
+	local function yield()
+		return interrupt ~= nil and interrupt()
+	end
+	local ready, reason = Actions.planterReady()
+	if not ready then
+		Actions.planterProblem(reason)
+		return Mover.isValid(generation)
+	end
+	local owned = Actions.ownedPlanters()
+	if #owned >= 3 or not Mover.isValid(generation) then
+		return Mover.isValid(generation)
+	end
+	local occupiedFields, occupiedTypes = {}, {}
+	for _, planter in ipairs(owned) do
+		local field = Actions.planterField(planter.Pos, true)
+		if field then
+			occupiedFields[field.Name] = true
+		end
+		occupiedTypes[Actions.planterName(planter)] = true
+	end
+	local hours, priorities = Actions.nectarHours(), {}
+	for nectar in pairs(Actions.NectarFields) do
+		if Config.pl[nectar] == true then
+			table.insert(priorities, {
+				name = nectar,
+				hours = hours[nectar] or 0,
+				priority = Utils.number(Config.pl[nectar .. "p"], 1, 1, 5),
+			})
+		end
+	end
+	table.sort(priorities, function(left, right)
+		return Actions.nectarBefore(left, right, Config.pl)
+	end)
+	local inventory = Actions.planterInventory()
+	if not inventory then
+		inventory = {}
+		for name in pairs(Config.pl.allowed) do
+			inventory[name] = true
+		end
+	end
+	for _, nectar in ipairs(priorities) do
+		if #owned >= 3 or not Mover.isValid(generation) then
+			break
+		end
+		local selected, rank = nil, -1
+		for name in pairs(inventory) do
+			local allowed = Config.pl.allowed[name] == true
+			if allowed and not occupiedTypes[name] and (Actions.PlanterRank[name] or 0) > rank then
+				selected, rank = name, Actions.PlanterRank[name] or 0
+			end
+		end
+		if selected then
+			local candidates = {}
+			local zones = workspace:FindFirstChild("FlowerZones")
+			for _, fieldName in ipairs(Actions.NectarFields[nectar.name]) do
+				local field = zones and zones:FindFirstChild(fieldName)
+				if not occupiedFields[fieldName] and Actions.fieldAllowed(field, Config.pl.fieldsoff) then
+					candidates[#candidates + 1] =
+						{ field = field, score = Actions.planterFieldScore(selected, field, nectar.name) }
+				end
+			end
+			table.sort(candidates, function(a, b)
+				return a.score > b.score or (a.score == b.score and a.field.Name < b.field.Name)
+			end)
+			for _, candidate in ipairs(candidates) do
+				local field, fieldName = candidate.field, candidate.field.Name
+				do
+					if yield() then
+						return Mover.isValid(generation)
+					end
+					if Actions.goToField(field, generation, interrupt) then
+						Stats.currentTask = "Planters"
+						Logger.info("[Planters] Planting " .. selected .. " at " .. fieldName)
+						Game.fireRemote("PlayerActivesCommand", { Name = selected })
+						task.wait(1)
+						local updated = Actions.ownedPlanters()
+						if #updated > #owned then
+							owned = updated
+							occupiedFields[fieldName], occupiedTypes[selected] = true, true
+						else
+							Actions.planterProblem("Planter placement was not confirmed")
+							return Mover.isValid(generation)
+						end
+					elseif yield() then
+						return Mover.isValid(generation)
+					else
+						Actions.planterProblem("Could not reach a planter field")
+						return Mover.isValid(generation)
+					end
+					break
+				end
+			end
+		end
+	end
+	Actions.planterWarning = nil
+	Actions.backoffClear("planters")
+	return Mover.isValid(generation)
 end
 
 function Actions.planterManage(gen, interrupt)
-	if planterBackoffLeft("planters") > 0 then return end
-	if os.clock() < (Actions.planterNextCheck or 0) then return end
-	Actions.planterNextCheck = os.clock() + 30
-	Config.pl = plNormalize(Config.pl)
-	local owned = plOwned()
-	local result = plHarvest(owned, gen, interrupt)
-	if result ~= nil then return result end
-	if not Config.autoPlant then return end
-	local ready, reason = plReady(Config.pl)
-	if not ready then
-		plProblem(reason)
-		return
+	if type(Config.pl) ~= "table" then
+		Config.pl = Utils.copy(DefaultConfig.pl)
 	end
-	plPlant(gen, interrupt)
+	Actions.normalizePlanters(Config.pl)
+	if not Actions.finishPlanterLoot(gen) then
+		return false
+	end
+	if os.clock() < (Actions.planterNextCheck or 0) or Actions.backoffLeft("planters") > 0 then
+		return Mover.isValid(gen)
+	end
+	Actions.planterNextCheck = os.clock() + 30
+	local owned, supported = Actions.ownedPlanters()
+	if not supported then
+		if Config.planters then
+			Actions.planterProblem("Planters need an executor with upvalue inspection; skipping planters")
+		end
+		Actions.planterNextCheck = os.clock() + 300
+		return Mover.isValid(gen)
+	end
+	local result = Actions.harvestPlanters(owned, gen, interrupt)
+	if result ~= nil then
+		return result
+	end
+	if not Config.planters then
+		return Mover.isValid(gen)
+	end
+	return Actions.plantPlanters(gen, interrupt)
 end
 
 
@@ -2438,11 +3231,14 @@ local Tasks = {}
 
 Tasks["Convert Pollen at Hive"] = {
 	ready = function()
-		if not Config.autoConvert then
-			return false
+		if Config.autoConvert and Game.bagRatio() >= 0.95 then
+			return true
 		end
-		local ratio = Game.bagRatio()
-		return ratio >= 0.95
+		local shouldBal = Actions.shouldConvertHiveBalloon()
+		if shouldBal then
+			return true
+		end
+		return false
 	end,
 	run = function(gen)
 		local pos = Game.hivePosition()
@@ -2455,14 +3251,31 @@ Tasks["Convert Pollen at Hive"] = {
 		if not pos then
 			return false
 		end
-		Stats.currentTask = "Converting"
-		Logger.task("[Scheduler] Started ConvertPollen")
+		local balDue, balReason = Actions.shouldConvertHiveBalloon()
+		Stats.currentTask = balDue and "Converting Balloon" or "Converting"
+		Logger.task(balDue and ("[Scheduler] Started Balloon Convert (" .. tostring(balReason) .. ")") or "[Scheduler] Started ConvertPollen")
 		if Mover.moveTo(pos + Vector3.new(0, 4, 0), gen, true) then
-			Game.fireRemote("PlayerHiveCommand", "ToggleHoneyMaking")
+			local ownHive = Game.ownHive()
+			local plat = ownHive and (ownHive:FindFirstChild("Platform") or ownHive) or nil
+			local triggered = false
+			if plat then
+				local okBtn, btn = pcall(function()
+					return require(ReplicatedStorage.Activatables.Hives).ButtonEffect
+				end)
+				if okBtn and type(btn) == "function" then
+					triggered = pcall(btn, LocalPlayer, plat)
+				end
+			end
+			if not triggered then
+				Game.fireRemote("PlayerHiveCommand", "ToggleHoneyMaking")
+			end
+			local maxWait = balDue and 90 or 40
 			local t0 = os.clock()
-			while Mover.isValid(gen) and os.clock() - t0 < 40 do
+			while Mover.isValid(gen) and os.clock() - t0 < maxWait do
 				local ratio = Game.bagRatio()
-				if ratio <= 0.02 then
+				local balObj = Actions.findOwnHiveBalloon()
+				local balPol = balObj and Actions.readBalloonPollen(balObj) or 0
+				if ratio <= 0.02 and (not balDue or balPol <= 0) then
 					Logger.info("[Hive] Conversion complete")
 					break
 				end
@@ -2550,7 +3363,7 @@ Tasks["Stick Bug Challenge"] = {
 
 Tasks["Toys"] = {
 	ready = function()
-		if not Config.autoBlender and not Config.autoBeequipShop then
+		if not Config.autoBlender then
 			return false
 		end
 		return os.clock() - Runtime.lastToyCheck >= 90
@@ -2558,17 +3371,14 @@ Tasks["Toys"] = {
 	run = function(gen)
 		Runtime.lastToyCheck = os.clock()
 		Stats.currentTask = "Toys"
-		if Config.autoBlender then
-			local recipe = Config.blenderRecipe or "Glue"
-			local count = math.max(1, math.floor(tonumber(Config.blenderCount) or 1))
-			Game.fireRemote("BlenderCommand", "CollectOrder")
+		local recipe = Config.blenderRecipe or "Glue"
+		local count = math.max(1, math.floor(tonumber(Config.blenderCount) or 1))
+		Game.fireRemote("BlenderCommand", "CollectOrder")
+		if Config.blenderSpend then
 			Game.fireRemote("BlenderCommand", "PlaceOrder", { Recipe = recipe, Count = count })
-			Game.fireRemote("ToyEvent", "Blender")
-			Logger.task("[Blender] Collected & ordered " .. recipe .. " x" .. tostring(count))
 		end
-		if Config.autoBeequipShop then
-			Logger.info("[Toys] Checked Dapper Bear Shop (slot 1-" .. tostring(Config.lastShopSlot) .. ")")
-		end
+		Game.fireRemote("ToyEvent", "Blender")
+		Logger.task("[Blender] Collected" .. (Config.blenderSpend and (" & ordered " .. recipe .. " x" .. tostring(count)) or ""))
 		return true
 	end,
 }
@@ -2605,10 +3415,10 @@ end
 
 Tasks["Planters"] = {
 	ready = function()
-		if not Config.autoPlant then
+		if not Config.planters then
 			return false
 		end
-		return planterBackoffLeft("planters") == 0 and os.clock() >= (Actions.planterNextCheck or 0)
+		return Actions.backoffLeft("planters") == 0 and os.clock() >= (Actions.planterNextCheck or 0)
 	end,
 	run = function(gen)
 		Stats.currentTask = "Planters"
@@ -3081,12 +3891,22 @@ function Coordinator.step(gen)
 				Mover.moveTo(fp.Position + Vector3.new(0, 3, 0), gen, true)
 			else
 				Actions.placeSprinkler(fp, gen)
-				local collected = Actions.collectFieldToken(fp, gen)
-				if collected then Stats.tokensCollected = Stats.tokensCollected + 1 end
-				if not collected then
-					local rx = (math.random() - 0.5) * math.max(8, fp.Size.X * 0.55)
-					local rz = (math.random() - 0.5) * math.max(8, fp.Size.Z * 0.55)
-					Mover.moveTo(fp.Position + Vector3.new(rx, 3, rz), gen, false)
+				local actedParticle = Actions.farmParticleTarget(fp, gen)
+				local collected = false
+				if not actedParticle then
+					collected = Actions.collectFieldToken(fp, gen)
+					if collected then Stats.tokensCollected = Stats.tokensCollected + 1 end
+				end
+				if not actedParticle and not collected then
+					for _ = 1, 3 do
+						if not Mover.isValid(gen) then
+							break
+						end
+						local lx = (math.random() - 0.5) * math.max(8, fp.Size.X * 0.8)
+						local lz = (math.random() - 0.5) * math.max(8, fp.Size.Z * 0.8)
+						Mover.moveTo(fp.CFrame:PointToWorldSpace(Vector3.new(lx, 3, lz)), gen, false)
+						Actions.dig()
+					end
 				end
 				Actions.dig()
 			end
@@ -4053,7 +4873,7 @@ BrandLabel = Utils.new("TextLabel", {
 	TextSize = 16,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	RichText = true,
-	Text = "CRY<font color='" .. UI.theme.am .. "'>VEX</font>",
+	Text = "VY<font color='" .. UI.theme.am .. "'>TRIX</font>",
 	ZIndex = 12,
 }, TopBar)
 bindTheme(BrandLabel, "TextColor3", "tx")
@@ -4424,7 +5244,7 @@ Utils.corner(StopAllBtn, 8)
 local function mkWidget(defaultPos, height)
 	local w = Utils.new("Frame", {
 		Position = defaultPos,
-		Size = UDim2.fromOffset(96, height),
+		Size = UDim2.fromOffset(84, height),
 		BackgroundTransparency = 0.04,
 		Active = true,
 		ZIndex = 5,
@@ -4461,7 +5281,7 @@ local function mkWidget(defaultPos, height)
 	return w
 end
 
-FPSWidget = mkWidget(UDim2.new(1, -208, 0, 80), 320)
+FPSWidget = mkWidget(UDim2.new(1, -208, 0, 80), 264)
 local fwGrad = Utils.new("UIGradient", { Rotation = 35, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)), ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.c3)), ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)) }) }, FPSWidget)
 UI.fwAnimGrad = fwGrad
 pcall(function() Services.TweenService:Create(fwGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0.4) }):Play() end)
@@ -4484,14 +5304,14 @@ local function fwMetric(y, label)
 	bindTheme(v, "TextColor3", "tx")
 	return v
 end
-FWFps = fwMetric(109, "FPS")
-FWAvg = fwMetric(147, "AVG")
-FWMin = fwMetric(185, "Min")
-FWMax = fwMetric(223, "Max")
+FWFps = fwMetric(107, "FPS")
+FWAvg = fwMetric(139, "AVG")
+FWMin = fwMetric(171, "Min")
+FWMax = fwMetric(203, "Max")
 local FWReset = Utils.new("TextButton", {
 	AnchorPoint = Vector2.new(0.5, 1),
 	Position = UDim2.new(0.5, 0, 1, 0),
-	Size = UDim2.new(1, 0, 0, 34),
+	Size = UDim2.new(1, 0, 0, 28),
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
 	Text = "Reset",
@@ -4502,7 +5322,7 @@ bindTheme(FWReset, "BackgroundColor3", "c4")
 bindTheme(FWReset, "TextColor3", "tx")
 Utils.corner(FWReset, 17)
 
-StatusWidget = mkWidget(UDim2.new(1, -104, 0, 80), 274)
+StatusWidget = mkWidget(UDim2.new(1, -104, 0, 80), 262)
 local swGrad = Utils.new("UIGradient", { Rotation = 35, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)), ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.c3)), ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)) }) }, StatusWidget)
 UI.swAnimGrad = swGrad
 pcall(function() Services.TweenService:Create(swGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0.4) }):Play() end)
@@ -4526,8 +5346,8 @@ local function swMetric(y, label)
 	return v
 end
 SWHoneyH = swMetric(109, "Honey/h")
-SWSessH = swMetric(147, "Total honey")
-SWUptime = swMetric(185, "Uptime")
+SWSessH = swMetric(143, "Total honey")
+SWUptime = swMetric(177, "Uptime")
 local SWBtn = Utils.new("TextButton", {
 	AnchorPoint = Vector2.new(0.5, 1),
 	Position = UDim2.new(0.5, 0, 1, 0),
@@ -5248,29 +6068,30 @@ function addSlider(cb, label, minV, maxV, getFn, setFn, suffix, opts)
 	styleSliderTrack(trk, fill, Config.sliderStyleIndex)
 	table.insert(UI.sliderTrackers, { trk = trk, fill = fill })
 
-	local thumb = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 0),
-		Size = UDim2.fromOffset(14, 14),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BorderSizePixel = 0,
-		ZIndex = trk.ZIndex + 3,
-	}, trkWrap)
-	Utils.corner(thumb, 999)
-	local thSt = Utils.stroke(thumb, accentColor(), 1.6, 0)
-	bindTheme(thSt, "Color", "am")
+	local step = opts.step
+	local function snapVal(raw)
+		if step and step > 0 and step < 1 then
+			local s = math.floor(raw / step + 0.5) * step
+			return math.clamp(math.floor(s * 100 + 0.5) / 100, minV, maxV)
+		end
+		return math.clamp(math.floor(raw + 0.5), minV, maxV)
+	end
+	local function fmtVal(val)
+		if step and step > 0 and step < 1 then
+			return string.format("%.1f", val) .. (suffix or "")
+		end
+		return tostring(val) .. (suffix or "")
+	end
 	local function paint(v, instant)
-		v = math.clamp(math.floor(v + 0.5), minV, maxV)
+		v = snapVal(v)
 		local p = math.clamp((maxV > minV) and ((v - minV) / (maxV - minV)) or 0, 0, 1)
 		if instant then
 			fill.Size = UDim2.fromScale(p, 1)
-			thumb.Position = UDim2.new(p, 0, 0.5, 0)
 		else
 			local ti = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 			Services.TweenService:Create(fill, ti, { Size = UDim2.fromScale(p, 1) }):Play()
-			Services.TweenService:Create(thumb, ti, { Position = UDim2.new(p, 0, 0.5, 0) }):Play()
 		end
-		valLbl.Text = tostring(v) .. (suffix or "")
+		valLbl.Text = fmtVal(v)
 	end
 	paint(getFn(), true)
 
@@ -5278,7 +6099,7 @@ function addSlider(cb, label, minV, maxV, getFn, setFn, suffix, opts)
 	local function updateFromX(x)
 		local w = math.max(1, trk.AbsoluteSize.X)
 		local rel = math.clamp((x - trk.AbsolutePosition.X) / w, 0, 1)
-		local v = math.floor(minV + rel * (maxV - minV) + 0.5)
+		local v = snapVal(minV + rel * (maxV - minV))
 		setFn(v)
 		paint(v, true)
 	end
@@ -5566,215 +6387,6 @@ end)
 
 end)
 
-runTab("farm", function()
-local farmPage = makePage("farm", "Farming")
-local farmL, farmR = makeTwoCols(farmPage, 1)
-local fMain = select(2, makeCard(farmL, "Farming", true, 1))
-addDropdown(fMain, "Select Field", FieldsList, function() return Config.selectedField end, function(v) Config.selectedField = v; Stats.currentField = v end, { pageId = "farm", cardTitle = "Farming" })
-addToggle(fMain, "Auto Farm", function() return Config.autoFarm end, function(v) Config.autoFarm = v end, { pageId = "farm", cardTitle = "Farming" })
-addDropdown(fMain, "Sprinkler Position", { "Center", "Edge", "Corner" }, function() return Config.sprinklerPosition end, function(v) Config.sprinklerPosition = v end, { sub = true, pageId = "farm", cardTitle = "Farming" })
-local rotateOpts = { "Disabled" }
-for _, fn in ipairs(FieldsList) do table.insert(rotateOpts, fn) end
-addSlider(fMain, "Field Interval (minutes)", 1, 30, function() return Config.fieldInterval end, function(v) Config.fieldInterval = v end, " min", { sub = true, pageId = "farm", cardTitle = "Farming" })
-
-local fConv = select(2, makeCard(farmL, "Convert Settings", true, 2))
-addToggle(fConv, "Auto Convert", function() return Config.autoConvert end, function(v) Config.autoConvert = v end, { pageId = "farm", cardTitle = "Convert Settings" })
-addToggle(fConv, "Stand In Precise Crosshair", function() return Config.standCrosshair end, function(v) Config.standCrosshair = v end, { pageId = "farm", cardTitle = "Convert Settings" })
-addSlider(fConv, "Stand In Crosshair At", 50, 100, function() return Config.standCrosshairAt end, function(v) Config.standCrosshairAt = v end, "%", { sub = true, pageId = "farm", cardTitle = "Convert Settings" })
-addToggle(fConv, "Farm Precise Crosshairs", function() return Config.farmPreciseCrosshairs end, function(v) Config.farmPreciseCrosshairs = v end, { pageId = "farm", cardTitle = "Convert Settings" })
-
-local fPuff = select(2, makeCard(farmL, "Puffshrooms", true, 3))
-addToggle(fPuff, "Farm Puffshrooms", function() return Config.farmPuffshrooms end, function(v) Config.farmPuffshrooms = v end, { pageId = "farm", cardTitle = "Puffshrooms" })
-addToggle(fPuff, "High Level Priority", function() return Config.puffHighPriority end, function(v) Config.puffHighPriority = v end, { sub = true, pageId = "farm", cardTitle = "Puffshrooms" })
-addToggle(fPuff, "Maintain 100x Blessing", function() return Config.maintain100xBlessing end, function(v) Config.maintain100xBlessing = v end, { sub = true, pageId = "farm", cardTitle = "Puffshrooms" })
-addSlider(fPuff, "Min Level", 1, 15, function() return Config.puffMinLevel end, function(v) Config.puffMinLevel = v end, "", { sub = true, pageId = "farm", cardTitle = "Puffshrooms" })
-addSlider(fPuff, "Max Level", 1, 15, function() return Config.puffMaxLevel end, function(v) Config.puffMaxLevel = v end, "", { sub = true, pageId = "farm", cardTitle = "Puffshrooms" })
-
-local fTok = select(2, makeCard(farmR, "Tokens", true, 1))
-addToggle(fTok, "Farm Digital Smiley", function() return Config.farmDigitalSmiley end, function(v) Config.farmDigitalSmiley = v end, { gear = openDigitalSmileyDrawer, pageId = "farm", cardTitle = "Tokens" })
-addToggle(fTok, "Farm Digital Duped Tokens", function() return Config.farmDigitalDuped end, function(v) Config.farmDigitalDuped = v end, { gear = openDigitalSmileyDrawer, pageId = "farm", cardTitle = "Tokens" })
-addToggle(fTok, "Fast tween to rares", function() return Config.fastTweenRares end, function(v) Config.fastTweenRares = v end, { pageId = "farm", cardTitle = "Tokens" })
-addDropdown(fTok, "Rares List", { "None", "6 / 28", "All 28" }, function() return Config.raresList end, function(v) Config.raresList = v end, { sub = true, pageId = "farm", cardTitle = "Tokens" })
-addButton(fTok, "Token priority order", "Edit", openTokenPrioritiesDrawer, false)
-
-local fSpr = select(2, makeCard(farmR, "Sprout Settings", true, 2))
-addToggle(fSpr, "Farm Sprouts", function() return Config.farmSprouts end, function(v) Config.farmSprouts = v end, { pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Farm Basic Sprouts", function() return Config.farmbasic end, function(v) Config.farmbasic = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Farm Rare Sprouts", function() return Config.farmrare end, function(v) Config.farmrare = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Farm Moon Sprouts", function() return Config.farmmoon end, function(v) Config.farmmoon = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Farm Epic Sprouts", function() return Config.farmepic end, function(v) Config.farmepic = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Farm Legendary Sprouts", function() return Config.farmlegendary end, function(v) Config.farmlegendary = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Farm Supreme Sprouts", function() return Config.farmsupreme end, function(v) Config.farmsupreme = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Farm Gummy Sprouts", function() return Config.farmgummy end, function(v) Config.farmgummy = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Farm Festive Sprouts", function() return Config.farmfestive end, function(v) Config.farmfestive = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Auto Plant Sprouts", function() return Config.autoPlantSprouts end, function(v) Config.autoPlantSprouts = v end, { pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Spends Magic Beans", function() return Config.spendMagicBeans end, function(v) Config.spendMagicBeans = v end, { warn = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Plant During Day Only", function() return Config.plantDayOnly end, function(v) Config.plantDayOnly = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-addToggle(fSpr, "Plant During Night Only", function() return Config.plantNightOnly end, function(v) Config.plantNightOnly = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
-
-local fCoco = select(2, makeCard(farmR, "Coconuts & Showers", true, 3))
-addToggle(fCoco, "Collect Coconuts", function() return Config.collectCoconuts end, function(v) Config.collectCoconuts = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
-addToggle(fCoco, "Farm Combo Coconuts", function() return Config.farmComboCoconuts end, function(v) Config.farmComboCoconuts = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
-addToggle(fCoco, "Run Without Autofarm", function() return Config.cocoWithoutAutofarm end, function(v) Config.cocoWithoutAutofarm = v end, { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
-addSlider(fCoco, "Max combo", 1, 30, function() return Config.maxCombo end, function(v) Config.maxCombo = v end, "", { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
-addToggle(fCoco, "Only Extend Coconut Buff", function() return Config.onlyExtendCocoBuff end, function(v) Config.onlyExtendCocoBuff = v end, { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
-addSlider(fCoco, "Extend Below", 1, 30, function() return Config.extendBelow end, function(v) Config.extendBelow = v end, " s", { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
-addToggle(fCoco, "Own Combo Only", function() return Config.ownComboOnly end, function(v) Config.ownComboOnly = v end, { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
-addToggle(fCoco, "Collect Showers", function() return Config.collectShowers end, function(v) Config.collectShowers = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
-addToggle(fCoco, "Tween To Shower", function() return Config.tweenToShower end, function(v) Config.tweenToShower = v end, { sub = true, warn = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
-addToggle(fCoco, "Farm Meteor Showers", function() return Config.farmMeteorShowers end, function(v) Config.farmMeteorShowers = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
-
-end)
-
-runTab("combat", function()
-local combatPage = makePage("combat", "Combat")
-local combL, combR = makeTwoCols(combatPage, 1)
-local cSB = select(2, makeCard(combL, "Stick Bug Challenge", true, 1))
-addToggle(cSB, "Auto Stick Bug", function() return Config.autoStickBug end, function(v) Config.autoStickBug = v end, { pageId = "combat", cardTitle = "Stick Bug Challenge" })
-addSlider(cSB, "Max Level", 1, 20, function() return Config.stickBugMaxLevel end, function(v) Config.stickBugMaxLevel = v end, "", { sub = true, pageId = "combat", cardTitle = "Stick Bug Challenge" })
-addToggle(cSB, "Use Gumdrops", function() return Config.stickBugGumdrops end, function(v) Config.stickBugGumdrops = v end, { sub = true, pageId = "combat", cardTitle = "Stick Bug Challenge" })
-
-local cMob = select(2, makeCard(combL, "Mobs", true, 2))
-addToggle(cMob, "Farm Ladybugs", function() return Config.farmLadybugs end, function(v) Config.farmLadybugs = v end, { pageId = "combat", cardTitle = "Mobs" })
-addToggle(cMob, "Farm Rhino Beetles", function() return Config.farmRhinoBeetles end, function(v) Config.farmRhinoBeetles = v end, { pageId = "combat", cardTitle = "Mobs" })
-addToggle(cMob, "Farm Spiders", function() return Config.farmSpiders end, function(v) Config.farmSpiders = v end, { pageId = "combat", cardTitle = "Mobs" })
-addToggle(cMob, "Farm Werewolf", function() return Config.farmWerewolf end, function(v) Config.farmWerewolf = v end, { pageId = "combat", cardTitle = "Mobs" })
-addToggle(cMob, "Auto Dodge Mobs", function() return Config.autoDodgeMobs end, function(v) Config.autoDodgeMobs = v end, { pageId = "combat", cardTitle = "Mobs" })
-addSlider(cMob, "Dodge Radius", 10, 40, function() return Config.dodgeMobRadius end, function(v) Config.dodgeMobRadius = v end, " st", { sub = true, pageId = "combat", cardTitle = "Mobs" })
-
-local cAnt = select(2, makeCard(combR, "Ant Challenge", true, 1))
-addToggle(cAnt, "Auto Ant Challenge", function() return Config.autoAntChallenge end, function(v) Config.autoAntChallenge = v end, { pageId = "combat", cardTitle = "Ant Challenge" })
-addDropdown(cAnt, "Ant Pass Priority", { "Always", "Never", "Only if ready" }, function() return Config.antPassPriority end, function(v) Config.antPassPriority = v end, { sub = true, pageId = "combat", cardTitle = "Ant Challenge" })
-
-local cBoss = select(2, makeCard(combR, "Bosses", true, 2))
-addToggle(cBoss, "Tunnel Bear", function() return Config.bossTunnelBear end, function(v) Config.bossTunnelBear = v end, { pageId = "combat", cardTitle = "Bosses" })
-addToggle(cBoss, "King Beetle", function() return Config.bossKingBeetle end, function(v) Config.bossKingBeetle = v end, { pageId = "combat", cardTitle = "Bosses" })
-addToggle(cBoss, "Commando Chick", function() return Config.bossCommandoChick end, function(v) Config.bossCommandoChick = v end, { pageId = "combat", cardTitle = "Bosses" })
-addSlider(cBoss, "Min Honey Stock", 0, 100, function() return Config.bossMinHoneyStock end, function(v) Config.bossMinHoneyStock = v end, "T", { sub = true, pageId = "combat", cardTitle = "Bosses" })
-
-end)
-
-runTab("quest", function()
-local questPage = makePage("quest", "Quests")
-local qL, qR = makeTwoCols(questPage, 1)
-local qSet = select(2, makeCard(qL, "Quest Settings", true, 1))
-addToggle(qSet, "Use Gumdrops for goo quests", function() return Config.questUseGumdrops ~= false end, function(v) Config.questUseGumdrops = v end, { pageId = "quest", cardTitle = "Quest Settings" })
-addToggle(qSet, "Craft required quest items", function() return Config.craftQuestItems end, function(v) Config.craftQuestItems = v end, { pageId = "quest", cardTitle = "Quest Settings" })
-addToggle(qSet, "Auto Complete / Accept Quests", function() return Config.autoAcceptQuests end, function(v) Config.autoAcceptQuests = v end, { pageId = "quest", cardTitle = "Quest Settings" })
-addDropdown(qSet, "Quest Priority", { "Fastest first", "Oldest first", "Giver order" }, function() return Config.questPriority end, function(v) Config.questPriority = v end, { pageId = "quest", cardTitle = "Quest Settings" })
-addButton(qSet, "Sync all quest givers now", "Sync", function()
-	Runtime.lastQuestCheck = 0
-	showToast("Quest sync queued")
-end, true)
-
-local qAct = select(2, makeCard(qL, "Active Objective", true, 2))
-local qLiveLbl = Utils.new("TextLabel", {
-	Size = UDim2.new(1, 0, 0, 38),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.Gotham,
-	TextSize = 11,
-	TextWrapped = true,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextYAlignment = Enum.TextYAlignment.Top,
-	Text = tostring(Runtime.activeQuestText or "Waiting for quest scan..."),
-}, qAct)
-bindTheme(qLiveLbl, "TextColor3", "mu")
-UI.ActiveQuestLabel = qLiveLbl
-
-local qGiv = select(2, makeCard(qR, "Quest Givers", true, 1))
-addToggle(qGiv, "Polar Bear", function() return Config.questPolarBear end, function(v) Config.questPolarBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Black Bear", function() return Config.questBlackBear end, function(v) Config.questBlackBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Brown Bear", function() return Config.questBrownBear end, function(v) Config.questBrownBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Science Bear", function() return Config.questScienceBear end, function(v) Config.questScienceBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Panda Bear", function() return Config.questPandaBear end, function(v) Config.questPandaBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Spirit Bear", function() return Config.questSpiritBear end, function(v) Config.questSpiritBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Dapper Bear", function() return Config.questDapperBear end, function(v) Config.questDapperBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Bucko Bee", function() return Config.questBuckoBee end, function(v) Config.questBuckoBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Riley Bee", function() return Config.questRileyBee end, function(v) Config.questRileyBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-addToggle(qGiv, "Honey Bee", function() return Config.questHoneyBee end, function(v) Config.questHoneyBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
-
-end)
-
-runTab("plant", function()
-if type(Config.pl) ~= "table" then
-	Config.pl = {
-		preset = "Custom",
-		allowed = {},
-		fieldsoff = {},
-		ignoresmoking = false,
-		harvestpct = false,
-		harvestat = 100,
-		harvesttime = true,
-		timetoharvest = 2,
-		comforting = true,
-		motivating = true,
-		satisfying = true,
-		refreshing = false,
-		invigorating = false,
-		comfortingp = 1,
-		motivatingp = 2,
-		satisfyingp = 3,
-		refreshingp = 4,
-		invigoratingp = 5,
-		comfortingmin = 16,
-		motivatingmin = 16,
-		satisfyingmin = 16,
-		refreshingmin = 16,
-		invigoratingmin = 16,
-	}
-end
-if type(Config.pl.allowed) ~= "table" then Config.pl.allowed = {} end
-if type(Config.pl.fieldsoff) ~= "table" then Config.pl.fieldsoff = {} end
-
-local bhPlanters = {
-	"Paper Planter", "Plastic Planter", "Candy Planter", "Red Clay Planter",
-	"Blue Clay Planter", "Tacky Planter", "Pesticide Planter", "Hydroponic Planter",
-	"Heat-Treated Planter", "Petal Planter", "The Planter Of Plenty",
-}
-local bhFields = {
-	"Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field",
-	"Clover Field", "Strawberry Field", "Spider Field", "Bamboo Field",
-	"Pineapple Patch", "Stump Field", "Cactus Field", "Pumpkin Patch",
-	"Pine Tree Forest", "Rose Field", "Mountain Top Field", "Pepper Patch", "Coconut Field",
-}
-local bhPresets = {
-	Blue = { "comforting", "motivating", "satisfying", "refreshing", "invigorating" },
-	Red = { "invigorating", "refreshing", "motivating", "satisfying", "comforting" },
-	White = { "satisfying", "motivating", "refreshing", "comforting", "invigorating" },
-}
-
-local plantPage = makePage("plant", "Planters")
-local pL, pR = makeTwoCols(plantPage, 1)
-local pSet = select(2, makeCard(pL, "Planters", true, 1))
-addToggle(pSet, "Auto planters", function() return Config.autoPlant end, function(v) Config.autoPlant = v end, { pageId = "plant", cardTitle = "Planters" })
-
-local pctSliderWrap
-local nectarRefreshers = {}
-local function applyBhPreset(preset)
-	Config.pl.preset = preset
-	if preset ~= "Custom" and bhPresets[preset] then
-		local anyOn = false
-		for _, k in ipairs(bhPresets.Red) do
-			anyOn = anyOn or (Config.pl[k] == true)
-		end
-		for prio, k in ipairs(bhPresets[preset]) do
-			if not anyOn then
-				Config.pl[k] = true
-				Config["nectar" .. k:sub(1, 1):upper() .. k:sub(2)] = true
-			end
-			Config.pl[k .. "p"] = prio
-			Config.pl[k .. "min"] = prio <= 3 and 18 or (prio == 4 and 15 or 10)
-		end
-		for _, fn in ipairs(nectarRefreshers) do pcall(fn) end
-		showToast("Applied " .. preset .. " nectar preset")
-	end
-	saveConfig()
-end
-
-addDropdown(pSet, "Preset", { "Blue", "Red", "White", "Custom" }, function()
-	return Config.pl.preset or "Custom"
-end, applyBhPreset, { pageId = "plant", cardTitle = "Planters" })
-
 local function addMultiChipSection(parent, title, items, isSelectedFn, setSelectedFn)
 	local hdr = Utils.new("TextButton", {
 		Size = UDim2.new(1, 0, 0, 28),
@@ -5847,13 +6459,173 @@ local function addMultiChipSection(parent, title, items, isSelectedFn, setSelect
 	end)
 end
 
-addMultiChipSection(pSet, "Allowed planters", bhPlanters, function(v)
+runTab("farm", function()
+local farmPage = makePage("farm", "Farming")
+local farmL, farmR = makeTwoCols(farmPage, 1)
+local fMain = select(2, makeCard(farmL, "Farming", true, 1))
+addDropdown(fMain, "Select Field", FieldsList, function() return Config.selectedField end, function(v) Config.selectedField = v; Stats.currentField = v end, { pageId = "farm", cardTitle = "Farming" })
+addToggle(fMain, "Auto Farm", function() return Config.autoFarm end, function(v) Config.autoFarm = v end, { pageId = "farm", cardTitle = "Farming" })
+addDropdown(fMain, "Sprinkler Position", { "Center", "Edge", "Corner" }, function() return Config.sprinklerPosition end, function(v) Config.sprinklerPosition = v end, { sub = true, pageId = "farm", cardTitle = "Farming" })
+local rotateOpts = { "Disabled" }
+for _, fn in ipairs(FieldsList) do table.insert(rotateOpts, fn) end
+addSlider(fMain, "Field Interval (minutes)", 1, 30, function() return Config.fieldInterval end, function(v) Config.fieldInterval = v end, " min", { sub = true, pageId = "farm", cardTitle = "Farming" })
+
+local fConv = select(2, makeCard(farmL, "Convert Settings", true, 2))
+addToggle(fConv, "Auto Convert", function() return Config.autoConvert end, function(v) Config.autoConvert = v end, { pageId = "farm", cardTitle = "Convert Settings" })
+addToggle(fConv, "Stand In Precise Crosshair", function() return Config.standCrosshair end, function(v) Config.standCrosshair = v end, { pageId = "farm", cardTitle = "Convert Settings" })
+addSlider(fConv, "Stand In Crosshair At", 50, 100, function() return Config.standCrosshairAt end, function(v) Config.standCrosshairAt = v end, "%", { sub = true, pageId = "farm", cardTitle = "Convert Settings" })
+addToggle(fConv, "Farm Precise Crosshairs", function() return Config.farmPreciseCrosshairs end, function(v) Config.farmPreciseCrosshairs = v end, { pageId = "farm", cardTitle = "Convert Settings" })
+addToggle(fConv, "Convert Hive Balloon", function() return Config.convertHiveBalloon end, function(v) Config.convertHiveBalloon = v end, { pageId = "farm", cardTitle = "Convert Settings" })
+addSlider(fConv, "Max Balloon Pollen", 1, 1000, function() return Config.balloonMaxPollenB end, function(v) Config.balloonMaxPollenB = v end, " B", { sub = true, pageId = "farm", cardTitle = "Convert Settings" })
+addSlider(fConv, "Convert At Blessing Left", 5, 55, function() return Config.balloonConvertMins end, function(v) Config.balloonConvertMins = v end, " min", { sub = true, pageId = "farm", cardTitle = "Convert Settings" })
+
+local fPuff = select(2, makeCard(farmL, "Puffshrooms", true, 3))
+addToggle(fPuff, "Farm Puffshrooms", function() return Config.farmPuffshrooms end, function(v) Config.farmPuffshrooms = v end, { pageId = "farm", cardTitle = "Puffshrooms" })
+addToggle(fPuff, "High Level Priority", function() return Config.puffHighPriority end, function(v) Config.puffHighPriority = v end, { sub = true, pageId = "farm", cardTitle = "Puffshrooms" })
+addSlider(fPuff, "Min Level", 1, 15, function() return Config.puffMinLevel end, function(v) Config.puffMinLevel = v end, "", { sub = true, pageId = "farm", cardTitle = "Puffshrooms" })
+addSlider(fPuff, "Max Level", 1, 15, function() return Config.puffMaxLevel end, function(v) Config.puffMaxLevel = v end, "", { sub = true, pageId = "farm", cardTitle = "Puffshrooms" })
+
+local fBub = select(2, makeCard(farmL, "Bubbles & Fuzz Bombs", true, 4))
+addToggle(fBub, "Farm Bubbles", function() return Config.farmBubbles end, function(v) Config.farmBubbles = v end, { pageId = "farm", cardTitle = "Bubbles & Fuzz Bombs" })
+addToggle(fBub, "Farm Fuzz Bombs", function() return Config.farmFuzzBombs end, function(v) Config.farmFuzzBombs = v end, { pageId = "farm", cardTitle = "Bubbles & Fuzz Bombs" })
+addToggle(fBub, "Face Bubbles", function() return Config.faceBubbles end, function(v) Config.faceBubbles = v end, { sub = true, pageId = "farm", cardTitle = "Bubbles & Fuzz Bombs" })
+
+local fTok = select(2, makeCard(farmR, "Tokens", true, 1))
+addToggle(fTok, "Farm Digital Smiley", function() return Config.farmDigitalSmiley end, function(v) Config.farmDigitalSmiley = v end, { gear = openDigitalSmileyDrawer, pageId = "farm", cardTitle = "Tokens" })
+addToggle(fTok, "Farm Digital Duped Tokens", function() return Config.farmDigitalDuped end, function(v) Config.farmDigitalDuped = v end, { gear = openDigitalSmileyDrawer, pageId = "farm", cardTitle = "Tokens" })
+addToggle(fTok, "Fast tween to rare items", function() return Config.fastrare end, function(v) Config.fastrare = v end, { pageId = "farm", cardTitle = "Tokens" })
+addMultiChipSection(fTok, "Rare items to tween to", Actions.LootItems(), function(item) return Config.raretween[item] == true end, function(item, on) Config.raretween[item] = on and true or nil end)
+addButton(fTok, "Token priority order", "Edit", openTokenPrioritiesDrawer, false)
+
+local fSpr = select(2, makeCard(farmR, "Sprout Settings", true, 2))
+addToggle(fSpr, "Farm Sprouts", function() return Config.farmSprouts end, function(v) Config.farmSprouts = v end, { pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Farm Basic Sprouts", function() return Config.farmbasic end, function(v) Config.farmbasic = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Farm Rare Sprouts", function() return Config.farmrare end, function(v) Config.farmrare = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Farm Moon Sprouts", function() return Config.farmmoon end, function(v) Config.farmmoon = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Farm Epic Sprouts", function() return Config.farmepic end, function(v) Config.farmepic = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Farm Legendary Sprouts", function() return Config.farmlegendary end, function(v) Config.farmlegendary = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Farm Supreme Sprouts", function() return Config.farmsupreme end, function(v) Config.farmsupreme = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Farm Gummy Sprouts", function() return Config.farmgummy end, function(v) Config.farmgummy = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Farm Festive Sprouts", function() return Config.farmfestive end, function(v) Config.farmfestive = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Auto Plant Sprouts", function() return Config.autoPlantSprouts end, function(v) Config.autoPlantSprouts = v end, { pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Spends Magic Beans", function() return Config.spendMagicBeans end, function(v) Config.spendMagicBeans = v end, { warn = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Plant During Day Only", function() return Config.plantDayOnly end, function(v) Config.plantDayOnly = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+addToggle(fSpr, "Plant During Night Only", function() return Config.plantNightOnly end, function(v) Config.plantNightOnly = v end, { sub = true, pageId = "farm", cardTitle = "Sprout Settings" })
+
+local fCoco = select(2, makeCard(farmR, "Coconuts & Showers", true, 3))
+addToggle(fCoco, "Collect Coconuts", function() return Config.collectCoconuts end, function(v) Config.collectCoconuts = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
+addToggle(fCoco, "Farm Combo Coconuts", function() return Config.farmComboCoconuts end, function(v) Config.farmComboCoconuts = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
+addToggle(fCoco, "Run Without Autofarm", function() return Config.cocoWithoutAutofarm end, function(v) Config.cocoWithoutAutofarm = v end, { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
+addSlider(fCoco, "Max combo", 1, 30, function() return Config.maxCombo end, function(v) Config.maxCombo = v end, "", { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
+addToggle(fCoco, "Only Extend Coconut Buff", function() return Config.onlyExtendCocoBuff end, function(v) Config.onlyExtendCocoBuff = v end, { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
+addSlider(fCoco, "Extend Below", 1, 30, function() return Config.extendBelow end, function(v) Config.extendBelow = v end, " s", { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
+addToggle(fCoco, "Own Combo Only", function() return Config.ownComboOnly end, function(v) Config.ownComboOnly = v end, { sub = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
+addToggle(fCoco, "Collect Showers", function() return Config.collectShowers end, function(v) Config.collectShowers = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
+addToggle(fCoco, "Tween To Shower", function() return Config.tweenToShower end, function(v) Config.tweenToShower = v end, { sub = true, warn = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
+addToggle(fCoco, "Farm Meteor Showers", function() return Config.farmMeteorShowers end, function(v) Config.farmMeteorShowers = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
+
+end)
+
+runTab("combat", function()
+local combatPage = makePage("combat", "Combat")
+local combL, combR = makeTwoCols(combatPage, 1)
+local cSB = select(2, makeCard(combL, "Stick Bug Challenge", true, 1))
+addToggle(cSB, "Auto Stick Bug", function() return Config.autoStickBug end, function(v) Config.autoStickBug = v end, { pageId = "combat", cardTitle = "Stick Bug Challenge" })
+addSlider(cSB, "Max Level", 1, 20, function() return Config.stickBugMaxLevel end, function(v) Config.stickBugMaxLevel = v end, "", { sub = true, pageId = "combat", cardTitle = "Stick Bug Challenge" })
+addToggle(cSB, "Use Gumdrops", function() return Config.stickBugGumdrops end, function(v) Config.stickBugGumdrops = v end, { sub = true, pageId = "combat", cardTitle = "Stick Bug Challenge" })
+
+local cMob = select(2, makeCard(combL, "Mobs", true, 2))
+addToggle(cMob, "Farm Ladybugs", function() return Config.farmLadybugs end, function(v) Config.farmLadybugs = v end, { pageId = "combat", cardTitle = "Mobs" })
+addToggle(cMob, "Farm Rhino Beetles", function() return Config.farmRhinoBeetles end, function(v) Config.farmRhinoBeetles = v end, { pageId = "combat", cardTitle = "Mobs" })
+addToggle(cMob, "Farm Spiders", function() return Config.farmSpiders end, function(v) Config.farmSpiders = v end, { pageId = "combat", cardTitle = "Mobs" })
+addToggle(cMob, "Farm Werewolf", function() return Config.farmWerewolf end, function(v) Config.farmWerewolf = v end, { pageId = "combat", cardTitle = "Mobs" })
+addToggle(cMob, "Auto Dodge Mobs", function() return Config.autoDodgeMobs end, function(v) Config.autoDodgeMobs = v end, { pageId = "combat", cardTitle = "Mobs" })
+addSlider(cMob, "Dodge Radius", 10, 40, function() return Config.dodgeMobRadius end, function(v) Config.dodgeMobRadius = v end, " st", { sub = true, pageId = "combat", cardTitle = "Mobs" })
+
+local cAnt = select(2, makeCard(combR, "Ant Challenge", true, 1))
+addToggle(cAnt, "Auto Ant Challenge", function() return Config.autoAntChallenge end, function(v) Config.autoAntChallenge = v end, { pageId = "combat", cardTitle = "Ant Challenge" })
+addDropdown(cAnt, "Ant Pass Priority", { "Always", "Never", "Only if ready" }, function() return Config.antPassPriority end, function(v) Config.antPassPriority = v end, { sub = true, pageId = "combat", cardTitle = "Ant Challenge" })
+
+local cBoss = select(2, makeCard(combR, "Bosses", true, 2))
+addToggle(cBoss, "Tunnel Bear", function() return Config.bossTunnelBear end, function(v) Config.bossTunnelBear = v end, { pageId = "combat", cardTitle = "Bosses" })
+addToggle(cBoss, "King Beetle", function() return Config.bossKingBeetle end, function(v) Config.bossKingBeetle = v end, { pageId = "combat", cardTitle = "Bosses" })
+addToggle(cBoss, "Commando Chick", function() return Config.bossCommandoChick end, function(v) Config.bossCommandoChick = v end, { pageId = "combat", cardTitle = "Bosses" })
+addSlider(cBoss, "Min Honey Stock", 0, 100, function() return Config.bossMinHoneyStock end, function(v) Config.bossMinHoneyStock = v end, "T", { sub = true, pageId = "combat", cardTitle = "Bosses" })
+
+end)
+
+runTab("quest", function()
+local questPage = makePage("quest", "Quests")
+local qL, qR = makeTwoCols(questPage, 1)
+local qSet = select(2, makeCard(qL, "Quest Settings", true, 1))
+addToggle(qSet, "Use Gumdrops for goo quests", function() return Config.questUseGumdrops ~= false end, function(v) Config.questUseGumdrops = v end, { pageId = "quest", cardTitle = "Quest Settings" })
+addToggle(qSet, "Auto Complete / Accept Quests", function() return Config.autoAcceptQuests end, function(v) Config.autoAcceptQuests = v end, { pageId = "quest", cardTitle = "Quest Settings" })
+addDropdown(qSet, "Quest Priority", { "Fastest first", "Oldest first", "Giver order" }, function() return Config.questPriority end, function(v) Config.questPriority = v end, { pageId = "quest", cardTitle = "Quest Settings" })
+addButton(qSet, "Sync all quest givers now", "Sync", function()
+	Runtime.lastQuestCheck = 0
+	showToast("Quest sync queued")
+end, true)
+
+local qAct = select(2, makeCard(qL, "Active Objective", true, 2))
+local qLiveLbl = Utils.new("TextLabel", {
+	Size = UDim2.new(1, 0, 0, 38),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.Gotham,
+	TextSize = 11,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	Text = tostring(Runtime.activeQuestText or "Waiting for quest scan..."),
+}, qAct)
+bindTheme(qLiveLbl, "TextColor3", "mu")
+UI.ActiveQuestLabel = qLiveLbl
+
+local qGiv = select(2, makeCard(qR, "Quest Givers", true, 1))
+addToggle(qGiv, "Polar Bear", function() return Config.questPolarBear end, function(v) Config.questPolarBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Black Bear", function() return Config.questBlackBear end, function(v) Config.questBlackBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Brown Bear", function() return Config.questBrownBear end, function(v) Config.questBrownBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Science Bear", function() return Config.questScienceBear end, function(v) Config.questScienceBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Panda Bear", function() return Config.questPandaBear end, function(v) Config.questPandaBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Spirit Bear", function() return Config.questSpiritBear end, function(v) Config.questSpiritBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Dapper Bear", function() return Config.questDapperBear end, function(v) Config.questDapperBear = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Bucko Bee", function() return Config.questBuckoBee end, function(v) Config.questBuckoBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Riley Bee", function() return Config.questRileyBee end, function(v) Config.questRileyBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+addToggle(qGiv, "Honey Bee", function() return Config.questHoneyBee end, function(v) Config.questHoneyBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
+
+end)
+
+runTab("plant", function()
+if type(Config.pl) ~= "table" then
+	Config.pl = Utils.copy(DefaultConfig.pl)
+end
+Actions.normalizePlanters(Config.pl)
+local plantPage = makePage("plant", "Planters")
+local pL, pR = makeTwoCols(plantPage, 1)
+local pSet = select(2, makeCard(pL, "Planters", true, 1))
+addToggle(pSet, "Auto planters", function() return Config.planters end, function(v) Config.planters = v end, { pageId = "plant", cardTitle = "Planters" })
+
+local pctSliderWrap
+local nectarRefreshers = {}
+local function applyBhPreset(preset)
+	if Actions.planterPreset(Config.pl, preset) then
+		for _, fn in ipairs(nectarRefreshers) do pcall(fn) end
+		showToast("Applied " .. preset .. " nectar preset")
+	end
+	saveConfig()
+end
+
+addDropdown(pSet, "Preset", Actions.PlanterChoices.preset, function()
+	return Config.pl.preset or "Custom"
+end, applyBhPreset, { pageId = "plant", cardTitle = "Planters" })
+
+
+addMultiChipSection(pSet, "Allowed planters", Actions.PLANTERS, function(v)
 	return Config.pl.allowed[v] == true
 end, function(v, on)
 	Config.pl.allowed[v] = on and true or nil
 end)
 
-addMultiChipSection(pSet, "Allowed fields", bhFields, function(v)
+addMultiChipSection(pSet, "Allowed fields", Actions.FIELDS, function(v)
 	return not Config.pl.fieldsoff[v]
 end, function(v, on)
 	Config.pl.fieldsoff[v] = (not on) and true or nil
@@ -5874,7 +6646,6 @@ pctSliderWrap = Utils.new("Frame", {
 Utils.new("UIListLayout", { Padding = UDim.new(0, 4) }, pctSliderWrap)
 addSlider(pctSliderWrap, "Harvest at", 1, 100, function() return tonumber(Config.pl.harvestat) or 100 end, function(v)
 	Config.pl.harvestat = v
-	Config.planterHarvestAt = v
 end, "%", { sub = true, pageId = "plant", cardTitle = "Planters" })
 
 addToggle(pSet, "Harvest after time", function() return Config.pl.harvesttime ~= false end, function(v)
@@ -5903,19 +6674,17 @@ for _, kind in ipairs({ "comforting", "motivating", "satisfying", "refreshing", 
 	addToggle(grp, "Farm " .. cap .. " nectar", function()
 		return Config.pl[kind] == true
 	end, function(v)
-		Config.pl[kind] = v
-		Config["nectar" .. cap] = v
+		Actions.setPlanterOption(kind, v)
 	end, { pageId = "plant", cardTitle = "Nectar" })
 	addSlider(grp, "Priority", 1, 5, function()
 		return tonumber(Config.pl[kind .. "p"]) or 3
 	end, function(v)
-		Config.pl[kind .. "p"] = v
-		Config.pl.preset = "Custom"
+		Actions.setPlanterOption(kind .. "p", v)
 	end, "", { sub = true, pageId = "plant", cardTitle = "Nectar" })
 	addSlider(grp, "Minimum", 1, 24, function()
 		return tonumber(Config.pl[kind .. "min"]) or 16
 	end, function(v)
-		Config.pl[kind .. "min"] = v
+		Actions.setPlanterOption(kind .. "min", v)
 	end, "h", { sub = true, pageId = "plant", cardTitle = "Nectar" })
 	table.insert(nectarRefreshers, function()
 		refreshSliderStyles()
@@ -5931,22 +6700,8 @@ local tBl = select(2, makeCard(tL, "Blender Crafting", true, 1))
 addNote(tBl, "Requires Farming > Auto Farm")
 addToggle(tBl, "Auto Blender Craft / Claim", function() return Config.autoBlender end, function(v) Config.autoBlender = v end, { pageId = "toys", cardTitle = "Blender Crafting" })
 addToggle(tBl, "Spends Ingredients & Tickets", function() return Config.blenderSpend end, function(v) Config.blenderSpend = v end, { warn = true, pageId = "toys", cardTitle = "Blender Crafting" })
-addToggle(tBl, "Craft missing ingredients", function() return Config.blenderCraftMissing end, function(v) Config.blenderCraftMissing = v end, { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
-addToggle(tBl, "Use tickets to speed up", function() return Config.blenderSpeedTickets end, function(v) Config.blenderSpeedTickets = v end, { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
 addDropdown(tBl, "Recipe", BlenderRecipes, function() return Config.blenderRecipe end, function(v) Config.blenderRecipe = v end, { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
 addSlider(tBl, "Count", 1, 20, function() return Config.blenderCount end, function(v) Config.blenderCount = v end, "", { sub = true, pageId = "toys", cardTitle = "Blender Crafting" })
-
-local tDb = select(2, makeCard(tR, "Dapper Bear Shop", true, 1))
-addNote(tDb, "Requires Farming > Auto Farm")
-addToggle(tDb, "Auto Beequip Shop", function() return Config.autoBeequipShop end, function(v) Config.autoBeequipShop = v end, { pageId = "toys", cardTitle = "Dapper Bear Shop" })
-addDropdown(tDb, "Allowed Beequips", { "3 / 22", "None", "All 22" }, function() return Config.allowedBeequips end, function(v) Config.allowedBeequips = v end, { sub = true, pageId = "toys", cardTitle = "Dapper Bear Shop" })
-addSlider(tDb, "Last shop slot", 1, 5, function() return Config.lastShopSlot end, function(v) Config.lastShopSlot = v end, "", { sub = true, pageId = "toys", cardTitle = "Dapper Bear Shop" })
-addToggle(tDb, "Show Real Pot Beequip", function() return Config.showRealPotBeequip end, function(v) Config.showRealPotBeequip = v end, { pageId = "toys", cardTitle = "Dapper Bear Shop" })
-addButton(tDb, "Reset Shop Session", "Reset", function() Runtime.beequipResets = Runtime.beequipResets + 1; showToast("Shop session reset") end, false)
-
-local tAm = select(2, makeCard(tR, "Amulets", true, 2))
-addToggle(tAm, "Auto Moon Amulet", function() return Config.autoMoonAmulet end, function(v) Config.autoMoonAmulet = v end, { warn = true, pageId = "toys", cardTitle = "Amulets" })
-addToggle(tAm, "Auto Star Amulet", function() return Config.autoStarAmulet end, function(v) Config.autoStarAmulet = v end, { warn = true, pageId = "toys", cardTitle = "Amulets" })
 
 end)
 
@@ -6036,7 +6791,7 @@ for i, th in ipairs(Themes) do
 		applyThemeAll()
 		refreshAllLogos()
 		refreshSliderStyles()
-		BrandLabel.Text = "CRY<font color='" .. UI.theme.am .. "'>VEX</font>"
+		BrandLabel.Text = "VY<font color='" .. UI.theme.am .. "'>TRIX</font>"
 		thNameLbl.Text = th.name .. " theme"
 		for j, st in ipairs(swButtons) do
 			st.Transparency = (j == i) and 0 or 1
@@ -6221,11 +6976,38 @@ aiBox.FocusLost:Connect(function()
 		applyThemeAll()
 		refreshAllLogos()
 		refreshSliderStyles()
-		BrandLabel.Text = "CRY<font color='" .. Config.customAccent .. "'>VEX</font>"
+		BrandLabel.Text = "VY<font color='" .. Config.customAccent .. "'>TRIX</font>"
 		saveConfig()
 		showToast("Custom accent applied")
 	end
 end)
+
+local cfgMove = select(2, makeCard(cfgL, "Movement", false, 2))
+addToggle(cfgMove, "Fixed walk speed", function() return Config.walkspeedon end, function(v)
+	Config.walkspeedon = v
+	if v then Config.walkdynamic = false end
+	local _, hum = Game.character()
+	pcall(Actions.applyWalkSpeed, hum)
+end, { pageId = "config", cardTitle = "Movement" })
+addSlider(cfgMove, "Walk speed", 25, 90, function() return Config.walkspeed end, function(v)
+	Config.walkspeed = v
+	local _, hum = Game.character()
+	pcall(Actions.applyWalkSpeed, hum)
+end, "", { sub = true, pageId = "config", cardTitle = "Movement" })
+addToggle(cfgMove, "Dynamic walk speed", function() return Config.walkdynamic end, function(v)
+	Config.walkdynamic = v
+	if v then Config.walkspeedon = false end
+	local _, hum = Game.character()
+	pcall(Actions.applyWalkSpeed, hum)
+end, { pageId = "config", cardTitle = "Movement" })
+addSlider(cfgMove, "Walk speed multiplier", 1, 3, function() return Config.walkmult end, function(v)
+	Config.walkmult = v
+	local _, hum = Game.character()
+	pcall(Actions.applyWalkSpeed, hum)
+end, "x", { sub = true, step = 0.1, pageId = "config", cardTitle = "Movement" })
+addSlider(cfgMove, "Tween speed", 1, 12, function() return Config.tweenSpeed end, function(v)
+	Config.tweenSpeed = v
+end, "", { pageId = "config", cardTitle = "Movement" })
 
 local cfgProf = select(2, makeCard(cfgR, "Profiles", false, 1))
 local profList = Utils.new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, cfgProf)
@@ -6790,6 +7572,10 @@ local function shutdown()
 	Runtime.generation = Runtime.generation + 1
 	Config.running = false
 	Mover.cancel()
+	if Runtime.walkConn then pcall(function() Runtime.walkConn:Disconnect() end) Runtime.walkConn = nil end
+	local _, shHum = Game.character()
+	if shHum then pcall(Actions.applyWalkSpeed, shHum) end
+	Actions.restoreWalkMass()
 	if Runtime.pathPart then
 		pcall(function() Runtime.pathPart:Destroy() end)
 		Runtime.pathPart = nil
@@ -6824,6 +7610,19 @@ task.delay(5.2, function()
 	AppShell.Visible = true
 	BgLayer.Visible = true
 	if UI.BootOverlay and UI.BootOverlay.Parent then UI.BootOverlay.Visible = false end
+end)
+Runtime.walkConn = Services.RunService.Heartbeat:Connect(function()
+	if not Runtime.alive then
+		if Runtime.walkConn then
+			Runtime.walkConn:Disconnect()
+			Runtime.walkConn = nil
+		end
+		return
+	end
+	local _, hum = Game.character()
+	if hum then
+		pcall(Actions.applyWalkSpeed, hum)
+	end
 end)
 Logger.info("[VYTRIX] Hub initialized for " .. LocalPlayer.Name)
 print("[VYTRIX] Loaded UI successfully into " .. tostring(ScreenGui.Parent))
