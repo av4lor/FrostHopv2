@@ -912,6 +912,12 @@ local Mover = {}
 
 function Mover.cancel()
 	Runtime.moveSerial = (Runtime.moveSerial or 0) + 1
+	if Runtime.noclipConn then
+		pcall(function()
+			Runtime.noclipConn:Disconnect()
+		end)
+		Runtime.noclipConn = nil
+	end
 	if Runtime.activeTween then
 		pcall(function()
 			Runtime.activeTween:Cancel()
@@ -1001,6 +1007,20 @@ function Mover.tweenTo(targetPos, gen, speed, interruptFn)
 	end
 	Runtime.moveCollision = colMap
 	Runtime.flightHumanoid = hum
+	Runtime.noclipConn = Services.RunService.Stepped:Connect(function()
+		if not Mover.isValid(gen) or Runtime.moveSerial ~= serial or not char.Parent then
+			if Runtime.noclipConn then
+				pcall(function() Runtime.noclipConn:Disconnect() end)
+				Runtime.noclipConn = nil
+			end
+			return
+		end
+		for part in pairs(colMap) do
+			if part and part.Parent then
+				part.CanCollide = false
+			end
+		end
+	end)
 	pcall(function()
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
@@ -1713,6 +1733,52 @@ function Actions.facePosition(pos)
 	end
 end
 
+function Actions.collectNearbyLoot(center, radius, gen, maxSec)
+	local cols = workspace:FindFirstChild("Collectibles")
+	if not cols or not center then
+		return 0
+	end
+	local rad = radius or 34
+	local deadline = os.clock() + (maxSec or 4)
+	local count = 0
+	while Mover.isValid(gen) and os.clock() < deadline do
+		local _, hum, root = Game.character()
+		if not hum or not root then
+			break
+		end
+		local bestTok, bestD = nil, math.huge
+		for _, tok in ipairs(cols:GetChildren()) do
+			if tok:IsA("BasePart") and tok.Transparency < 0.85 then
+				local dc = Vector3.new(tok.Position.X - center.X, 0, tok.Position.Z - center.Z).Magnitude
+				if dc <= rad then
+					local dm = Vector3.new(tok.Position.X - root.Position.X, 0, tok.Position.Z - root.Position.Z).Magnitude
+					if dm < bestD then
+						bestTok = tok
+						bestD = dm
+					end
+				end
+			end
+		end
+		if not bestTok then
+			break
+		end
+		Actions.dig()
+		local target = bestTok.Position + Vector3.new(0, 1.5, 0)
+		hum:MoveTo(target)
+		local dl = os.clock() + math.clamp(bestD / 32, 0.12, 0.6)
+		while Mover.isValid(gen) and bestTok.Parent and bestTok.Transparency < 0.85 and os.clock() < dl do
+			local _, _, r = Game.character()
+			if not r or Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z).Magnitude <= 3.5 then
+				break
+			end
+			Services.RunService.Heartbeat:Wait()
+		end
+		count = count + 1
+		Stats.tokensCollected = Stats.tokensCollected + 1
+	end
+	return count
+end
+
 function Actions.farmParticleTarget(fieldPart, gen)
 	local obj, part, kind = Actions.findParticleTarget(fieldPart)
 	local _, hum, root = Game.character()
@@ -1727,9 +1793,9 @@ function Actions.farmParticleTarget(fieldPart, gen)
 	local walkPos = Vector3.new(targetPos.X, root.Position.Y, targetPos.Z)
 	local dist = (walkPos - root.Position).Magnitude
 	Actions.dig()
-	if dist <= 22 then
+	if dist <= 24 then
 		hum:MoveTo(walkPos)
-		local dl = os.clock() + math.clamp(dist / 24, 0.2, 1.0)
+		local dl = os.clock() + math.clamp(dist / 30, 0.08, 0.65)
 		while Mover.isValid(gen) and obj.Parent and part.Parent and part.Transparency < 0.95 and os.clock() < dl do
 			local _, _, r = Game.character()
 			if not r then
@@ -1743,7 +1809,7 @@ function Actions.farmParticleTarget(fieldPart, gen)
 				break
 			end
 			hum:MoveTo(Vector3.new(part.Position.X, r.Position.Y, part.Position.Z))
-			task.wait(0.05)
+			Services.RunService.Heartbeat:Wait()
 		end
 	else
 		Mover.moveTo(Vector3.new(targetPos.X, targetPos.Y + 1.5, targetPos.Z), gen, false)
@@ -1751,6 +1817,41 @@ function Actions.farmParticleTarget(fieldPart, gen)
 			Actions.facePosition(part.Position)
 		end
 	end
+	return true
+end
+
+function Actions.farmFieldStep(fp, gen)
+	if not fp or not Mover.isValid(gen) then
+		return false
+	end
+	Actions.placeSprinkler(fp, gen)
+	local obj, part, kind = Actions.findParticleTarget(fp)
+	local acted = false
+	if kind == "gold_bubble" or kind == "fuzz_bomb" then
+		acted = Actions.farmParticleTarget(fp, gen)
+	end
+	if not acted then
+		local tokCollected = Actions.collectFieldToken(fp, gen)
+		if tokCollected then
+			Stats.tokensCollected = Stats.tokensCollected + 1
+			acted = true
+		end
+	end
+	if not acted and obj and part then
+		acted = Actions.farmParticleTarget(fp, gen)
+	end
+	if not acted then
+		for _ = 1, 3 do
+			if not Mover.isValid(gen) then
+				break
+			end
+			local lx = (math.random() - 0.5) * math.max(8, fp.Size.X * 0.8)
+			local lz = (math.random() - 0.5) * math.max(8, fp.Size.Z * 0.8)
+			Mover.moveTo(fp.CFrame:PointToWorldSpace(Vector3.new(lx, 3, lz)), gen, false)
+			Actions.dig()
+		end
+	end
+	Actions.dig()
 	return true
 end
 
@@ -3276,7 +3377,11 @@ Tasks["Convert Pollen at Hive"] = {
 				local balObj = Actions.findOwnHiveBalloon()
 				local balPol = balObj and Actions.readBalloonPollen(balObj) or 0
 				if ratio <= 0.02 and (not balDue or balPol <= 0) then
-					Logger.info("[Hive] Conversion complete")
+					Logger.info("[Hive] Bag empty, waiting 3s")
+					local w0 = os.clock()
+					while Mover.isValid(gen) and os.clock() - w0 < 3 do
+						task.wait(0.1)
+					end
 					break
 				end
 				task.wait(0.4)
@@ -3743,6 +3848,15 @@ Tasks["Puffshrooms"] = {
 		if not Mover.moveTo(origin, gen, true) then
 			return false
 		end
+		pcall(function()
+			local _, humP, rootP = Game.character()
+			if humP and rootP then
+				rootP.CFrame = CFrame.new(part.Position + Vector3.new(0, 2.5, 0))
+				task.wait(0.1)
+				Game.fireRemote("PlayerActivesCommand", { Name = "Sprinkler Builder" })
+				Logger.info("[Puffshroom] Placed sprinkler on puffshroom")
+			end
+		end)
 		local deadline = os.clock() + 25
 		while Mover.isValid(gen) and p.Parent and part.Parent and os.clock() < deadline do
 			if Config.autoConvert and Game.bagRatio() >= 0.95 then
@@ -3754,20 +3868,26 @@ Tasks["Puffshrooms"] = {
 			local _, hum, root = Game.character()
 			local picked = false
 			if cols and hum and root then
-				local bestTok, bestD = nil, 28
+				local bestTok, bestD = nil, 30
+				local linkTok, linkD = nil, 30
 				for _, tok in ipairs(cols:GetChildren()) do
 					if tok:IsA("BasePart") and tok.Transparency < 0.85 then
 						local dPuff = Vector3.new(tok.Position.X - part.Position.X, 0, tok.Position.Z - part.Position.Z).Magnitude
-						if dPuff <= 24 then
+						if dPuff <= 26 then
 							local dMe = Vector3.new(tok.Position.X - root.Position.X, 0, tok.Position.Z - root.Position.Z).Magnitude
-							if dMe < bestD then
+							if isTokenLink(tok) then
+								if dMe < linkD then
+									linkTok, linkD = tok, dMe
+								end
+							elseif dMe < bestD then
 								bestTok, bestD = tok, dMe
 							end
 						end
 					end
 				end
-				if bestTok then
-					hum:MoveTo(bestTok.Position + Vector3.new(0, 1.5, 0))
+				local chosen = linkTok or bestTok
+				if chosen then
+					hum:MoveTo(chosen.Position + Vector3.new(0, 1.5, 0))
 					Stats.tokensCollected = Stats.tokensCollected + 1
 					picked = true
 				end
@@ -3776,10 +3896,11 @@ Tasks["Puffshrooms"] = {
 				local ang = (os.clock() * 2.4) % (math.pi * 2)
 				hum:MoveTo(part.Position + Vector3.new(math.cos(ang) * 7, 2, math.sin(ang) * 7))
 			end
-			task.wait(0.18)
+			task.wait(0.08)
 		end
-		if not p.Parent then
+		if not p.Parent or not part.Parent then
 			Logger.info("[Puffshroom] Popped! Looting drops")
+			Actions.collectNearbyLoot(origin, 36, gen, 5)
 			Actions.lootPlanterDrops(origin, 32, gen)
 		end
 		return true
@@ -3807,7 +3928,14 @@ Tasks["Sprouts"] = {
 		end
 		local sp, kind = Actions.currentSprout()
 		if sp then
-			return Actions.farmSprout(sp, kind, gen)
+			local spPart = sp:IsA("BasePart") and sp or sp:FindFirstChildWhichIsA("BasePart", true)
+			local spPos = spPart and spPart.Position or nil
+			local okSp = Actions.farmSprout(sp, kind, gen)
+			if spPos and (not sp.Parent) then
+				Logger.info("[Sprout] Completed, looting drops")
+				Actions.collectNearbyLoot(spPos, 38, gen, 5)
+			end
+			return okSp
 		elseif Config.autoPlantSprouts and Config.spendMagicBeans then
 			Runtime.lastConvertCheck = os.clock()
 			Game.fireRemote("PlayerActivesCommand", { Name = "Magic Bean" })
@@ -3832,10 +3960,15 @@ Tasks["Combat"] = {
 			return false
 		end
 		Stats.currentTask = "Combat"
+		local lastPos = mr.Position
 		local angle = (os.clock() * 2.2) % (math.pi * 2)
-		local orbitPos = mr.Position + Vector3.new(math.cos(angle) * 14, 7, math.sin(angle) * 14)
+		local orbitPos = lastPos + Vector3.new(math.cos(angle) * 14, 7, math.sin(angle) * 14)
 		Mover.moveTo(orbitPos, gen, false)
 		Actions.dig()
+		if not m.Parent or not mr.Parent then
+			Logger.info("[Combat] Defeated " .. m.Name .. ", looting drops")
+			Actions.collectNearbyLoot(lastPos, 38, gen, 5)
+		end
 		return true
 	end,
 }
@@ -3890,25 +4023,7 @@ function Coordinator.step(gen)
 				Logger.info("[Move] Heading to " .. fieldName)
 				Mover.moveTo(fp.Position + Vector3.new(0, 3, 0), gen, true)
 			else
-				Actions.placeSprinkler(fp, gen)
-				local actedParticle = Actions.farmParticleTarget(fp, gen)
-				local collected = false
-				if not actedParticle then
-					collected = Actions.collectFieldToken(fp, gen)
-					if collected then Stats.tokensCollected = Stats.tokensCollected + 1 end
-				end
-				if not actedParticle and not collected then
-					for _ = 1, 3 do
-						if not Mover.isValid(gen) then
-							break
-						end
-						local lx = (math.random() - 0.5) * math.max(8, fp.Size.X * 0.8)
-						local lz = (math.random() - 0.5) * math.max(8, fp.Size.Z * 0.8)
-						Mover.moveTo(fp.CFrame:PointToWorldSpace(Vector3.new(lx, 3, lz)), gen, false)
-						Actions.dig()
-					end
-				end
-				Actions.dig()
+				Actions.farmFieldStep(fp, gen)
 			end
 		else
 			if Runtime.lastLoggedState ~= "nofield:" .. fieldName then
@@ -4264,28 +4379,41 @@ local function renderLogo(holder, size, logoIdx, animated)
 	local s = size / 64
 	local zi = holder.ZIndex
 
-	local outerRing = Utils.new("Frame", {
+	local aura = Utils.new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size + 8, size + 8),
-		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(size + 10, size + 10),
+		BackgroundColor3 = am,
+		BackgroundTransparency = 0.86,
+		BorderSizePixel = 0,
 		ZIndex = zi,
 	}, holder)
-	Utils.corner(outerRing, math.floor((size + 8) * 0.36))
-	local oStroke = Utils.stroke(outerRing, am, math.max(1.2, 1.6 * s), 0.25)
-	local oGrad = Utils.new("UIGradient", {
-		Rotation = 35,
+	Utils.corner(aura, 999)
+
+	local spinRing = Utils.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(size * 0.96, size * 0.96),
+		Rotation = 45,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = zi,
+	}, holder)
+	Utils.corner(spinRing, math.max(3, math.floor(size * 0.2)))
+	local rStroke = Utils.stroke(spinRing, am, math.max(1.2, 1.8 * s), 0.12)
+	local rGrad = Utils.new("UIGradient", {
+		Rotation = 25,
 		Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, am),
-			ColorSequenceKeypoint.new(0.32, vi),
-			ColorSequenceKeypoint.new(0.65, am2),
-			ColorSequenceKeypoint.new(0.84, Color3.new(1, 1, 1)),
-			ColorSequenceKeypoint.new(1, am),
+			ColorSequenceKeypoint.new(0.35, vi),
+			ColorSequenceKeypoint.new(0.68, Color3.new(1, 1, 1)),
+			ColorSequenceKeypoint.new(1, am2),
 		}),
-	}, oStroke)
+	}, rStroke)
 	if animated then
+		table.insert(UI.logoAnimSpin, spinRing)
 		pcall(function()
-			Services.TweenService:Create(oGrad, TweenInfo.new(5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false), { Rotation = 395 }):Play()
+			Services.TweenService:Create(rGrad, TweenInfo.new(6, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false), { Rotation = 385 }):Play()
 		end)
 	end
 
@@ -4294,16 +4422,15 @@ local function renderLogo(holder, size, logoIdx, animated)
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(size, size),
 		BackgroundTransparency = 1,
-		ZIndex = zi,
+		ZIndex = zi + 1,
 	}, holder)
-	local rayDefs = {
-		{ 0, 1.02, 0.14, 0.42 },
-		{ 90, 1.02, 0.14, 0.42 },
-		{ 45, 0.78, 0.11, 0.55 },
-		{ 135, 0.78, 0.11, 0.55 },
-	}
-	for _, rd in ipairs(rayDefs) do
-		local ray = Utils.new("Frame", {
+	for _, rd in ipairs({
+		{ 0, 0.98, 0.14, 0.08 },
+		{ 90, 0.98, 0.14, 0.08 },
+		{ 45, 0.72, 0.1, 0.28 },
+		{ 135, 0.72, 0.1, 0.28 },
+	}) do
+		local shard = Utils.new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromOffset(math.max(4, size * rd[2]), math.max(2, size * rd[3])),
@@ -4311,209 +4438,70 @@ local function renderLogo(holder, size, logoIdx, animated)
 			BackgroundColor3 = Color3.new(1, 1, 1),
 			BackgroundTransparency = rd[4],
 			BorderSizePixel = 0,
-			ZIndex = zi,
+			ZIndex = zi + 1,
 		}, rayGrp)
-		Utils.corner(ray, math.max(1, math.floor(size * 0.08)))
+		Utils.corner(shard, 999)
 		Utils.new("UIGradient", {
 			Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, am),
+				ColorSequenceKeypoint.new(0, am2),
 				ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
-				ColorSequenceKeypoint.new(1, am2),
+				ColorSequenceKeypoint.new(1, am),
 			}),
 			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.9),
-				NumberSequenceKeypoint.new(0.5, 0.18),
-				NumberSequenceKeypoint.new(1, 0.9),
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.45, 0.05),
+				NumberSequenceKeypoint.new(0.55, 0.05),
+				NumberSequenceKeypoint.new(1, 1),
 			}),
-		}, ray)
+		}, shard)
 	end
 
-	local facet = Utils.new("Frame", {
+	local shield = Utils.new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size * 0.72, size * 0.72),
+		Size = UDim2.fromOffset(size * 0.56, size * 0.56),
 		Rotation = 45,
-		BackgroundColor3 = am,
-		BackgroundTransparency = 0.88,
+		BackgroundColor3 = dark,
+		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
-		ZIndex = zi,
+		ZIndex = zi + 2,
 	}, holder)
-	Utils.corner(facet, math.max(2, math.floor(size * 0.14)))
-	Utils.stroke(facet, am2, math.max(1, 1.1 * s), 0.45)
+	Utils.corner(shield, math.max(2, math.floor(size * 0.12)))
+	Utils.stroke(shield, am2, math.max(1, 1.4 * s), 0.1)
 
-	local glow = Utils.new("Frame", {
+	local core = Utils.new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size * 0.64, size * 0.64),
-		BackgroundColor3 = am,
-		BackgroundTransparency = 0.8,
-		BorderSizePixel = 0,
-		ZIndex = zi,
-	}, holder)
-	Utils.corner(glow, size)
-
-	local spark = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(math.max(3, size * 0.14), math.max(3, size * 0.14)),
+		Size = UDim2.fromOffset(size * 0.34, size * 0.34),
 		Rotation = 45,
 		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0.25,
 		BorderSizePixel = 0,
-		ZIndex = zi,
+		ZIndex = zi + 3,
 	}, holder)
-	Utils.corner(spark, 2)
+	Utils.corner(core, math.max(2, math.floor(size * 0.08)))
+	Utils.new("UIGradient", {
+		Rotation = 45,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+			ColorSequenceKeypoint.new(0.5, am),
+			ColorSequenceKeypoint.new(1, vi),
+		}),
+	}, core)
 
-	local spinGrp = Utils.new("Frame", {
+	local pip = Utils.new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size, size),
-		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(math.max(3, size * 0.12), math.max(3, size * 0.12)),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = zi + 4,
 	}, holder)
-	local stabGrp = Utils.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size, size),
-		BackgroundTransparency = 1,
-	}, holder)
-
-	local function box(par, x, y, w, h, rot, col, transp, rad)
-		local f = Utils.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(x * s, y * s),
-			Size = UDim2.fromOffset(math.max(1, w * s), math.max(1, h * s)),
-			Rotation = rot or 0,
-			BackgroundColor3 = col or am,
-			BackgroundTransparency = transp or 0,
-			BorderSizePixel = 0,
-		}, par)
-		if rad and rad > 0 then
-			Utils.corner(f, math.max(1, rad * s))
-		end
-		return f
-	end
-
-	local function ring(par, x, y, d, thick, col)
-		local f = Utils.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(x * s, y * s),
-			Size = UDim2.fromOffset(d * s, d * s),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-		}, par)
-		Utils.corner(f, d * s)
-		Utils.stroke(f, col or am, math.max(1, thick * s), 0)
-		return f
-	end
-
-	local useSpin, useStab = false, false
-	if logoIdx == 1 then
-		useStab = true
-		box(stabGrp, 32, 32, 22, 42, 0, am, 0, 11)
-		box(stabGrp, 32, 22, 20, 4, 0, dark, 0, 2)
-		box(stabGrp, 32, 31, 18, 4, 0, dark, 0, 2)
-		box(stabGrp, 32, 40, 12, 4, 0, dark, 0, 2)
-	elseif logoIdx == 2 then
-		useStab = true
-		box(stabGrp, 20, 32, 16, 42, -14, am, 0, 6)
-		box(stabGrp, 44, 32, 16, 42, 14, am2, 0.2, 6)
-	elseif logoIdx == 3 then
-		useSpin = true
-		ring(spinGrp, 32, 32, 52, 2.2, am)
-		box(spinGrp, 32, 6, 4, 6, 0, dark, 0, 1)
-		box(spinGrp, 32, 58, 4, 6, 0, dark, 0, 1)
-		box(holder, 30, 32, 32, 32, 0, am, 0, 16)
-		box(holder, 38, 28, 28, 32, 0, dark, 0, 14)
-	elseif logoIdx == 4 then
-		useStab = true
-		box(stabGrp, 32, 32, 34, 34, 45, am, 0.08, 4)
-		box(stabGrp, 32, 32, 20, 20, 45, dark, 0.55, 2)
-	elseif logoIdx == 5 then
-		useStab = true
-		box(stabGrp, 32, 36, 30, 34, 0, am2, 0, 15)
-		box(stabGrp, 32, 22, 18, 24, 45, am, 0, 6)
-		box(stabGrp, 32, 40, 14, 18, 0, dark, 0.45, 7)
-	elseif logoIdx == 6 then
-		useSpin = true
-		useStab = true
-		ring(spinGrp, 32, 32, 54, 1.8, am)
-		box(spinGrp, 6, 32, 6, 4, 0, dark, 0, 1)
-		box(stabGrp, 30, 24, 12, 26, 22, am, 0, 2)
-		box(stabGrp, 34, 40, 12, 26, 22, am2, 0, 2)
-	elseif logoIdx == 7 then
-		useSpin = true
-		for _, rot in ipairs({ 0, 60, 120 }) do
-			local r = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(32 * s, 32 * s), Size = UDim2.fromOffset(52 * s, 20 * s), BackgroundTransparency = 1, Rotation = rot }, spinGrp)
-			Utils.corner(r, 20 * s)
-			Utils.stroke(r, am, math.max(1, 2 * s), 0)
-		end
-		box(holder, 32, 32, 12, 12, 0, am, 0, 6)
-	elseif logoIdx == 8 then
-		useSpin = true
-		ring(spinGrp, 32, 32, 50, 2, am)
-		box(spinGrp, 32, 7, 5, 5, 0, dark, 0, 1)
-		box(holder, 22, 24, 5, 22, -32, am, 0, 2)
-		box(holder, 22, 40, 5, 22, 32, am, 0, 2)
-		box(holder, 42, 24, 5, 22, 32, am, 0, 2)
-		box(holder, 42, 40, 5, 22, -32, am, 0, 2)
-	elseif logoIdx == 9 then
-		useStab = true
-		box(stabGrp, 19, 28, 26, 14, -28, am, 0, 7)
-		box(stabGrp, 45, 28, 26, 14, 28, am, 0, 7)
-		box(stabGrp, 32, 42, 14, 14, 0, am2, 0, 7)
-	elseif logoIdx == 10 then
-		useSpin = true
-		ring(holder, 32, 32, 52, 2.2, am)
-		box(spinGrp, 32, 32, 10, 44, 0, am, 0, 5)
-		box(holder, 32, 32, 8, 8, 0, dark, 0, 4)
-	elseif logoIdx == 11 then
-		useSpin = true
-		ring(spinGrp, 32, 32, 38, 7, am)
-		for a = 0, 315, 45 do
-			local rad = math.rad(a)
-			box(spinGrp, 32 + math.cos(rad) * 23, 32 + math.sin(rad) * 23, 7, 7, a, am, 0, 2)
-		end
-		ring(holder, 32, 32, 22, 3, am2)
-		box(holder, 32, 32, 10, 10, 0, am, 0, 5)
-	elseif logoIdx == 12 then
-		useSpin = true
-		ring(spinGrp, 32, 32, 36, 2.2, am)
-		box(spinGrp, 32, 14, 5, 5, 0, dark, 0, 1)
-		box(holder, 32, 12, 4, 14, 0, am, 0, 1)
-		box(holder, 32, 52, 4, 14, 0, am, 0, 1)
-		box(holder, 12, 32, 14, 4, 0, am, 0, 1)
-		box(holder, 52, 32, 14, 4, 0, am, 0, 1)
-		box(holder, 32, 32, 8, 8, 0, am2, 0, 4)
-	elseif logoIdx == 13 then
-		useStab = true
-		box(stabGrp, 32, 39, 34, 34, 0, am, 0, 17)
-		box(stabGrp, 32, 23, 20, 20, 45, am, 0, 4)
-		box(stabGrp, 25, 38, 7, 13, 20, Color3.new(1, 1, 1), 0.6, 4)
-	elseif logoIdx == 14 then
-		useStab = true
-		box(stabGrp, 32, 48, 44, 10, 0, am2, 0, 3)
-		box(stabGrp, 16, 33, 10, 24, -12, am, 0, 2)
-		box(stabGrp, 32, 28, 12, 32, 0, am, 0, 2)
-		box(stabGrp, 48, 33, 10, 24, 12, am, 0, 2)
-	else
-		useSpin = true
-		useStab = true
-		ring(stabGrp, 32, 32, 44, 2.4, am)
-		ring(spinGrp, 32, 32, 22, 2, am2)
-		box(spinGrp, 32, 21, 5, 5, 0, dark, 0, 1)
-		box(holder, 32, 32, 10, 10, 0, am, 0, 5)
-	end
+	Utils.corner(pip, 999)
 
 	if animated then
-		if useSpin then
-			table.insert(UI.logoAnimSpin, spinGrp)
-		end
-		if useStab then
-			table.insert(UI.logoAnimStab, { frame = stabGrp, amp = math.max(1.5, 3 * s) })
-		end
+		table.insert(UI.logoAnimStab, { frame = rayGrp, amp = math.max(1, 1.8 * s) })
 	end
 end
-
 local function registerLogo(holder, size)
 	table.insert(UI.logoFrames, { holder = holder, size = size })
 	renderLogo(holder, size, Config.logoIndex, true)
@@ -5112,9 +5100,10 @@ Utils.new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder
 
 local NavFrame = Utils.new("ScrollingFrame", {
 	Position = UDim2.fromOffset(0, 46),
-	Size = UDim2.new(0, 140, 1, -100),
+	Size = UDim2.new(0, 140, 1, -104),
 	BackgroundTransparency = 0.3,
 	BorderSizePixel = 0,
+	ClipsDescendants = true,
 	ScrollBarThickness = 2,
 	CanvasSize = UDim2.fromOffset(0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -5126,7 +5115,7 @@ Utils.new("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder
 
 local NavLine = Utils.new("Frame", {
 	Position = UDim2.fromOffset(140, 46),
-	Size = UDim2.new(0, 1, 1, -100),
+	Size = UDim2.new(0, 1, 1, -104),
 	BorderSizePixel = 0,
 	ZIndex = 7,
 }, AppShell)
@@ -5135,9 +5124,10 @@ bindTheme(NavLine, "BackgroundTransparency", "lna")
 
 local PagesFrame = Utils.new("ScrollingFrame", {
 	Position = UDim2.fromOffset(141, 46),
-	Size = UDim2.new(1, -141, 1, -100),
+	Size = UDim2.new(1, -141, 1, -104),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
+	ClipsDescendants = true,
 	ScrollBarThickness = 4,
 	CanvasSize = UDim2.fromOffset(0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -5148,18 +5138,19 @@ Utils.pad(PagesFrame, 12, 12, 12, 14)
 local BottomBar = Utils.new("Frame", {
 	Position = UDim2.new(0, 0, 1, -54),
 	Size = UDim2.new(1, 0, 0, 54),
-	BackgroundTransparency = 0.15,
+	BackgroundTransparency = 0.08,
 	BorderSizePixel = 0,
-	ZIndex = 10,
+	ClipsDescendants = true,
+	ZIndex = 12,
 }, AppShell)
 bindTheme(BottomBar, "BackgroundColor3", "bg0")
 Utils.corner(BottomBar, 20)
 local BotSkirt = Utils.new("Frame", {
 	Position = UDim2.new(0, 0, 1, -54),
 	Size = UDim2.new(1, 0, 0, 20),
-	BackgroundTransparency = 0.15,
+	BackgroundTransparency = 0.08,
 	BorderSizePixel = 0,
-	ZIndex = 10,
+	ZIndex = 11,
 }, AppShell)
 bindTheme(BotSkirt, "BackgroundColor3", "bg0")
 local BotLine = Utils.new("Frame", {
@@ -5449,8 +5440,12 @@ function styleSliderTrack(trk, fill, idx)
 			ch:Destroy()
 		end
 	end
-	trk.Size = UDim2.new(1, 0, 0, (idx == 7) and 4 or ((idx == 8) and 18 or 12))
-	trk.BackgroundTransparency = (idx == 5) and 0.65 or 0
+	Utils.corner(trk, 999)
+	Utils.corner(fill, 999)
+	trk.ClipsDescendants = true
+	fill.ClipsDescendants = true
+	trk.Size = UDim2.new(trk.Size.X.Scale, trk.Size.X.Offset, 0, (idx == 7) and 5 or ((idx == 8) and 10 or 7))
+	trk.BackgroundTransparency = (idx == 5) and 0.55 or 0
 	fill.Position = UDim2.fromScale(0, 0)
 	fill.BackgroundTransparency = 0
 	local am = accentColor()
@@ -6068,6 +6063,29 @@ function addSlider(cb, label, minV, maxV, getFn, setFn, suffix, opts)
 	styleSliderTrack(trk, fill, Config.sliderStyleIndex)
 	table.insert(UI.sliderTrackers, { trk = trk, fill = fill })
 
+	local thumbHalo = Utils.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(20, 20),
+		BackgroundTransparency = 0.85,
+		BorderSizePixel = 0,
+		ZIndex = trk.ZIndex + 2,
+	}, trkWrap)
+	Utils.corner(thumbHalo, 999)
+	bindTheme(thumbHalo, "BackgroundColor3", "am")
+
+	local thumb = Utils.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(13, 13),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = trk.ZIndex + 3,
+	}, trkWrap)
+	Utils.corner(thumb, 999)
+	local thumbStroke = Utils.stroke(thumb, accentColor(), 2, 0.05)
+	bindTheme(thumbStroke, "Color", "am")
+
 	local step = opts.step
 	local function snapVal(raw)
 		if step and step > 0 and step < 1 then
@@ -6087,11 +6105,18 @@ function addSlider(cb, label, minV, maxV, getFn, setFn, suffix, opts)
 		local p = math.clamp((maxV > minV) and ((v - minV) / (maxV - minV)) or 0, 0, 1)
 		if instant then
 			fill.Size = UDim2.fromScale(p, 1)
+			thumb.Position = UDim2.new(p, 0, 0.5, 0)
+			thumbHalo.Position = UDim2.new(p, 0, 0.5, 0)
 		else
 			local ti = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 			Services.TweenService:Create(fill, ti, { Size = UDim2.fromScale(p, 1) }):Play()
+			Services.TweenService:Create(thumb, ti, { Position = UDim2.new(p, 0, 0.5, 0) }):Play()
+			Services.TweenService:Create(thumbHalo, ti, { Position = UDim2.new(p, 0, 0.5, 0) }):Play()
 		end
 		valLbl.Text = fmtVal(v)
+	end
+	if type(opts.refreshers) == "table" then
+		table.insert(opts.refreshers, function() paint(getFn(), false) end)
 	end
 	paint(getFn(), true)
 
@@ -6280,12 +6305,12 @@ Utils.new("UIGradient", { Color = ColorSequence.new(accentColor(), Utils.hex(UI.
 local hL1 = Utils.new("TextLabel", { Position = UDim2.fromOffset(16, 16), Size = UDim2.fromOffset(140, 14), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, Text = "SESSION HONEY" }, hero)
 bindTheme(hL1, "TextColor3", "mu")
 UI.HomeSessHoney = Utils.new("TextLabel", { Position = UDim2.fromOffset(16, 32), Size = UDim2.fromOffset(180, 34), BackgroundTransparency = 1, Font = Enum.Font.GothamSemibold, TextSize = 26, TextXAlignment = Enum.TextXAlignment.Left, Text = "0" }, hero)
-UI.HomeSessHoney.TextColor3 = Color3.fromRGB(255, 226, 140)
+bindTheme(UI.HomeSessHoney, "TextColor3", "am")
 
 local hL2 = Utils.new("TextLabel", { Position = UDim2.fromOffset(210, 16), Size = UDim2.fromOffset(140, 14), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, Text = "HONEY PER HOUR" }, hero)
 bindTheme(hL2, "TextColor3", "mu")
 UI.HomeHoneyH = Utils.new("TextLabel", { Position = UDim2.fromOffset(210, 32), Size = UDim2.fromOffset(180, 34), BackgroundTransparency = 1, Font = Enum.Font.GothamSemibold, TextSize = 26, TextXAlignment = Enum.TextXAlignment.Left, Text = "0" }, hero)
-UI.HomeHoneyH.TextColor3 = Color3.fromRGB(255, 226, 140)
+bindTheme(UI.HomeHoneyH, "TextColor3", "am")
 
 local HomeLogo = Utils.new("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, 0), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1 }, hero)
 registerLogo(HomeLogo, 64)
@@ -6387,7 +6412,7 @@ end)
 
 end)
 
-local function addMultiChipSection(parent, title, items, isSelectedFn, setSelectedFn)
+local function addMultiChipSection(parent, title, items, isSelectedFn, setSelectedFn, defaultOpen)
 	local hdr = Utils.new("TextButton", {
 		Size = UDim2.new(1, 0, 0, 28),
 		BackgroundTransparency = 0.45,
@@ -6427,7 +6452,7 @@ local function addMultiChipSection(parent, title, items, isSelectedFn, setSelect
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		Visible = false,
+		Visible = defaultOpen == true,
 	}, parent)
 	Utils.new("UIGridLayout", { CellSize = UDim2.new(0.5, -3, 0, 24), CellPadding = UDim.fromOffset(6, 4), SortOrder = Enum.SortOrder.LayoutOrder }, box)
 	for idx, item in ipairs(items) do
@@ -6623,13 +6648,13 @@ addMultiChipSection(pSet, "Allowed planters", Actions.PLANTERS, function(v)
 	return Config.pl.allowed[v] == true
 end, function(v, on)
 	Config.pl.allowed[v] = on and true or nil
-end)
+end, true)
 
 addMultiChipSection(pSet, "Allowed fields", Actions.FIELDS, function(v)
 	return not Config.pl.fieldsoff[v]
 end, function(v, on)
 	Config.pl.fieldsoff[v] = (not on) and true or nil
-end)
+end, true)
 
 addToggle(pSet, "Harvest at percentage", function() return Config.pl.harvestpct == true end, function(v)
 	Config.pl.harvestpct = v
@@ -6680,12 +6705,12 @@ for _, kind in ipairs({ "comforting", "motivating", "satisfying", "refreshing", 
 		return tonumber(Config.pl[kind .. "p"]) or 3
 	end, function(v)
 		Actions.setPlanterOption(kind .. "p", v)
-	end, "", { sub = true, pageId = "plant", cardTitle = "Nectar" })
+	end, "", { sub = true, pageId = "plant", cardTitle = "Nectar", refreshers = nectarRefreshers })
 	addSlider(grp, "Minimum", 1, 24, function()
 		return tonumber(Config.pl[kind .. "min"]) or 16
 	end, function(v)
 		Actions.setPlanterOption(kind .. "min", v)
-	end, "h", { sub = true, pageId = "plant", cardTitle = "Nectar" })
+	end, "h", { sub = true, pageId = "plant", cardTitle = "Nectar", refreshers = nectarRefreshers })
 	table.insert(nectarRefreshers, function()
 		refreshSliderStyles()
 	end)
@@ -7118,21 +7143,23 @@ addButton(cfgBak, "Import config (paste from clipboard)", "Paste", function()
 end, true)
 
 local cfgLg = select(2, makeCard(cfgPage, "Logo (15 animated)", false, 2))
-local lgGrid = Utils.new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, cfgLg)
-Utils.new("UIGridLayout", { CellSize = UDim2.fromOffset(78, 62), CellPadding = UDim2.fromOffset(6, 6) }, lgGrid)
+local lgGrid = Utils.new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ClipsDescendants = true }, cfgLg)
+Utils.new("UIGridLayout", { CellSize = UDim2.new(0.2, -5, 0, 62), CellPadding = UDim2.fromOffset(6, 6) }, lgGrid)
 local lgBtns = {}
 for i, name in ipairs(LogoNames) do
 	local b = Utils.new("TextButton", {
 		Text = "",
 		AutoButtonColor = false,
+		ClipsDescendants = true,
 	}, lgGrid)
 	bindTheme(b, "BackgroundColor3", "c1")
 	Utils.corner(b, 9)
 	local bs = Utils.stroke(b, accentColor(), 1, i == Config.logoIndex and 0.1 or 0.8)
+	bindTheme(bs, "Color", "am")
 	lgBtns[i] = bs
-	local iconH = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(32, 32), BackgroundTransparency = 1 }, b)
+	local iconH = Utils.new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(32, 32), BackgroundTransparency = 1, ClipsDescendants = false }, b)
 	renderLogo(iconH, 32, i, false)
-	local nm = Utils.new("TextLabel", { Position = UDim2.fromOffset(2, 42), Size = UDim2.new(1, -4, 0, 14), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, Text = name }, b)
+	local nm = Utils.new("TextLabel", { Position = UDim2.fromOffset(4, 42), Size = UDim2.new(1, -8, 0, 14), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, Text = name, TextTruncate = Enum.TextTruncate.AtEnd }, b)
 	bindTheme(nm, "TextColor3", "mu")
 	b.MouseButton1Click:Connect(function()
 		Config.logoIndex = i
@@ -7145,22 +7172,23 @@ for i, name in ipairs(LogoNames) do
 end
 
 local cfgSl = select(2, makeCard(cfgPage, "Slider style (15 animated)", false, 3))
-local slGrid = Utils.new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, cfgSl)
-Utils.new("UIGridLayout", { CellSize = UDim2.fromOffset(108, 44), CellPadding = UDim2.fromOffset(6, 6) }, slGrid)
+local slGrid = Utils.new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ClipsDescendants = true }, cfgSl)
+Utils.new("UIGridLayout", { CellSize = UDim2.new(0.333, -4, 0, 48), CellPadding = UDim2.fromOffset(6, 6) }, slGrid)
 local slBtns = {}
 for i, name in ipairs(SliderStyleNames) do
-	local b = Utils.new("TextButton", { Text = "", AutoButtonColor = false }, slGrid)
+	local b = Utils.new("TextButton", { Text = "", AutoButtonColor = false, ClipsDescendants = true }, slGrid)
 	bindTheme(b, "BackgroundColor3", "c1")
 	Utils.corner(b, 8)
 	local bs = Utils.stroke(b, accentColor(), 1, i == Config.sliderStyleIndex and 0.1 or 0.8)
+	bindTheme(bs, "Color", "am")
 	slBtns[i] = bs
-	local trk = Utils.new("Frame", { Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 10), ClipsDescendants = true }, b)
+	local trk = Utils.new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0, 15), Size = UDim2.new(1, -20, 0, 7), ClipsDescendants = true }, b)
 	bindTheme(trk, "BackgroundColor3", "c3")
-	Utils.corner(trk, 5)
+	Utils.corner(trk, 999)
 	local fill = Utils.new("Frame", { Size = UDim2.fromScale(0.65, 1), BorderSizePixel = 0, ClipsDescendants = true }, trk)
-	Utils.corner(fill, 5)
+	Utils.corner(fill, 999)
 	styleSliderTrack(trk, fill, i)
-	local nm = Utils.new("TextLabel", { Position = UDim2.fromOffset(4, 24), Size = UDim2.new(1, -8, 0, 16), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, Text = tostring(i) .. ". " .. name }, b)
+	local nm = Utils.new("TextLabel", { Position = UDim2.fromOffset(6, 26), Size = UDim2.new(1, -12, 0, 16), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, Text = tostring(i) .. ". " .. name, TextTruncate = Enum.TextTruncate.AtEnd }, b)
 	bindTheme(nm, "TextColor3", "mu")
 	b.MouseButton1Click:Connect(function()
 		Config.sliderStyleIndex = i
