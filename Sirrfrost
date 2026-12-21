@@ -1590,8 +1590,19 @@ local function bindTheme(inst, prop, token)
 	end
 end
 
+local function refreshBgAnim()
+	if mwAnimGrad and mwAnimGrad.Parent then
+		local bg0 = Utils.hex(UI.theme.bg0)
+		mwAnimGrad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, bg0),
+			ColorSequenceKeypoint.new(0.5, bg0:Lerp(accentColor(), 0.14)),
+			ColorSequenceKeypoint.new(1, bg0),
+		})
+	end
+end
 local function applyThemeAll()
 	UI.theme = Themes[Config.themeIndex] or Themes[1]
+	pcall(refreshBgAnim)
 	for i = #UI.themeBindings, 1, -1 do
 		local b = UI.themeBindings[i]
 		if not b.inst or not b.inst.Parent then
@@ -1860,7 +1871,18 @@ local MainWindow = Utils.new("Frame", {
 	Position = UDim2.fromOffset(0, 0),
 	ClipsDescendants = true,
 }, RootFrame)
-bindTheme(MainWindow, "BackgroundColor3", "bg0")
+MainWindow.BackgroundColor3 = Color3.new(1, 1, 1)
+local mwAnimGrad = Utils.new("UIGradient", {
+	Name = "CRYVEX_BgAnim",
+	Rotation = 35,
+	Offset = Vector2.new(-0.6, 0),
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Utils.hex(UI.theme.bg0)),
+		ColorSequenceKeypoint.new(0.5, Utils.hex(UI.theme.bg0):Lerp(accentColor(), 0.14)),
+		ColorSequenceKeypoint.new(1, Utils.hex(UI.theme.bg0)),
+	}),
+}, MainWindow)
+Services.TweenService:Create(mwAnimGrad, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.6, 0) }):Play()
 Utils.corner(MainWindow, 14)
 local MainStroke = Utils.stroke(MainWindow, accentColor(), 1, 0)
 bindTheme(MainStroke, "Color", "bd")
@@ -1873,6 +1895,7 @@ local BgLayer = Utils.new("Frame", {
 	ClipsDescendants = true,
 }, MainWindow)
 
+local scanTween = nil
 local ScanLine = Utils.new("Frame", {
 	Name = "ScanLine",
 	Size = UDim2.new(1, 0, 0, 2),
@@ -2171,30 +2194,46 @@ bindTheme(SearchBadge, "TextColor3", "mu")
 Utils.corner(SearchBadge, 10)
 
 local RestorePill = Utils.new("TextButton", {
-	Name = "RestorePill",
+	Name = "RestoreSquircle",
 	Position = UDim2.fromOffset(18, 18),
-	Size = UDim2.fromOffset(118, 34),
-	Font = Enum.Font.GothamBold,
-	TextSize = 12,
-	Text = "   CRYVEX",
+	Size = UDim2.fromOffset(52, 52),
+	Text = "",
 	Visible = false,
 	AutoButtonColor = false,
+	ClipsDescendants = true,
 	ZIndex = 100,
 }, ScreenGui)
 bindTheme(RestorePill, "BackgroundColor3", "pn")
-bindTheme(RestorePill, "TextColor3", "tx")
-Utils.corner(RestorePill, 17)
-local rpSt = Utils.stroke(RestorePill, accentColor(), 1.2, 0.25)
+Utils.corner(RestorePill, 16)
+local rpSt = Utils.stroke(RestorePill, accentColor(), 1.4, 0.3)
 bindTheme(rpSt, "Color", "am")
-local rpDot = Utils.new("Frame", {
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 12, 0.5, 0),
-	Size = UDim2.fromOffset(8, 8),
+local rpSheen = Utils.new("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.new(1, 1, 1),
 	BorderSizePixel = 0,
 	ZIndex = 101,
 }, RestorePill)
-Utils.corner(rpDot, 8)
-bindTheme(rpDot, "BackgroundColor3", "gn")
+Utils.corner(rpSheen, 16)
+local rpSheenGrad = Utils.new("UIGradient", {
+	Rotation = 20,
+	Offset = Vector2.new(-1, 0),
+	Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.4, 1),
+		NumberSequenceKeypoint.new(0.5, 0.72),
+		NumberSequenceKeypoint.new(0.6, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	}),
+}, rpSheen)
+Services.TweenService:Create(rpSheenGrad, TweenInfo.new(1.8, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, -1, false), { Offset = Vector2.new(1, 0) }):Play()
+local rpLogo = Utils.new("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(36, 36),
+	BackgroundTransparency = 1,
+	ZIndex = 102,
+}, RestorePill)
+registerLogo(rpLogo, 36)
 makeDraggable(RestorePill, RestorePill)
 RestorePill.MouseButton1Click:Connect(function()
 	RootFrame.Visible = true
@@ -3242,7 +3281,13 @@ local function openTokenPrioritiesDrawer()
 end
 
 local playBootIntro
-do
+local function runTab(name, fn)
+	local okT, errT = pcall(fn)
+	if not okT then
+		warn("[CRYVEX Tab " .. name .. "] " .. tostring(errT))
+	end
+end
+runTab("home", function()
 local homePage = makePage("home", "Home")
 local hero = Utils.new("Frame", { Size = UDim2.new(1, 0, 0, 90), LayoutOrder = 1 }, homePage)
 bindTheme(hero, "BackgroundColor3", "c2")
@@ -3285,9 +3330,9 @@ addToggle(homeCtrlBody, "Relaunch", function() return Config.relaunch end, funct
 addSlider(homeCtrlBody, "Relaunch delay", 1, 15, function() return Config.relaunchDelay end, function(v) Config.relaunchDelay = v end, " s", { sub = true, pageId = "home", cardTitle = "Session Controls" })
 addSlider(homeCtrlBody, "Menu scale", 75, 130, function() return Config.menuScale end, function(v) Config.menuScale = v; RootScale.Scale = calcFitScale() end, "%", { sub = true, pageId = "home", cardTitle = "Session Controls" })
 
-end
+end)
 
-do
+runTab("prio", function()
 local prioPage = makePage("prio", "Priorities")
 local prioL, prioR = makeTwoCols(prioPage, 1)
 local _, tPrioBody = makeCard(prioL, "Task priorities", false, 1)
@@ -3318,9 +3363,9 @@ fFilter:GetPropertyChangedSignal("Text"):Connect(function()
 	buildPriorityList(fList, Config.fieldPriorities, fFilter.Text)
 end)
 
-end
+end)
 
-do
+runTab("farm", function()
 local farmPage = makePage("farm", "Farming")
 local farmL, farmR = makeTwoCols(farmPage, 1)
 local _, fMain = makeCard(farmL, "Farming", true, 1)
@@ -3376,9 +3421,9 @@ addToggle(fCoco, "Collect Showers", function() return Config.collectShowers end,
 addToggle(fCoco, "Tween To Shower", function() return Config.tweenToShower end, function(v) Config.tweenToShower = v end, { sub = true, warn = true, pageId = "farm", cardTitle = "Coconuts & Showers" })
 addToggle(fCoco, "Farm Meteor Showers", function() return Config.farmMeteorShowers end, function(v) Config.farmMeteorShowers = v end, { pageId = "farm", cardTitle = "Coconuts & Showers" })
 
-end
+end)
 
-do
+runTab("combat", function()
 local combatPage = makePage("combat", "Combat")
 local combL, combR = makeTwoCols(combatPage, 1)
 local _, cSB = makeCard(combL, "Stick Bug Challenge", true, 1)
@@ -3402,9 +3447,9 @@ addToggle(cBoss, "King Beetle", function() return Config.bossKingBeetle end, fun
 addToggle(cBoss, "Commando Chick", function() return Config.bossCommandoChick end, function(v) Config.bossCommandoChick = v end, { pageId = "combat", cardTitle = "Bosses" })
 addSlider(cBoss, "Min Honey Stock", 0, 100, function() return Config.bossMinHoneyStock end, function(v) Config.bossMinHoneyStock = v end, "T", { sub = true, pageId = "combat", cardTitle = "Bosses" })
 
-end
+end)
 
-do
+runTab("quest", function()
 local questPage = makePage("quest", "Quests")
 local qL, qR = makeTwoCols(questPage, 1)
 local _, qSet = makeCard(qL, "Quest Settings", true, 1)
@@ -3420,9 +3465,9 @@ addToggle(qGiv, "Bucko Bee", function() return Config.questBuckoBee end, functio
 addToggle(qGiv, "Riley Bee", function() return Config.questRileyBee end, function(v) Config.questRileyBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
 addToggle(qGiv, "Honey Bee", function() return Config.questHoneyBee end, function(v) Config.questHoneyBee = v end, { pageId = "quest", cardTitle = "Quest Givers" })
 
-end
+end)
 
-do
+runTab("plant", function()
 local plantPage = makePage("plant", "Planters")
 local pL, pR = makeTwoCols(plantPage, 1)
 local _, pSet = makeCard(pL, "Planters", true, 1)
@@ -3438,9 +3483,9 @@ addToggle(pNec, "Invigorating", function() return Config.nectarInvigorating end,
 addToggle(pNec, "Refreshing", function() return Config.nectarRefreshing end, function(v) Config.nectarRefreshing = v end, { pageId = "plant", cardTitle = "Nectar Targets" })
 addToggle(pNec, "Comforting", function() return Config.nectarComforting end, function(v) Config.nectarComforting = v end, { pageId = "plant", cardTitle = "Nectar Targets" })
 
-end
+end)
 
-do
+runTab("toys", function()
 local toysPage = makePage("toys", "Toys")
 local tL, tR = makeTwoCols(toysPage, 1)
 local _, tBl = makeCard(tL, "Blender Crafting", true, 1)
@@ -3464,9 +3509,9 @@ local _, tAm = makeCard(tR, "Amulets", true, 2)
 addToggle(tAm, "Auto Moon Amulet", function() return Config.autoMoonAmulet end, function(v) Config.autoMoonAmulet = v end, { warn = true, pageId = "toys", cardTitle = "Amulets" })
 addToggle(tAm, "Auto Star Amulet", function() return Config.autoStarAmulet end, function(v) Config.autoStarAmulet = v end, { warn = true, pageId = "toys", cardTitle = "Amulets" })
 
-end
+end)
 
-do
+runTab("hive", function()
 local hivePage = makePage("hive", "Hive")
 local _, hCard = makeCard(hivePage, "Hive", true, 1)
 addToggle(hCard, "Auto Claim Hive", function() return Config.autoClaimHive end, function(v) Config.autoClaimHive = v end, { pageId = "hive", cardTitle = "Hive" })
@@ -3475,18 +3520,18 @@ addToggle(hCard, "Auto Hatch Eggs", function() return Config.autoHatchEggs end, 
 addDropdown(hCard, "Egg Type", { "Basic", "Silver", "Gold", "Diamond" }, function() return Config.eggType end, function(v) Config.eggType = v end, { sub = true, pageId = "hive", cardTitle = "Hive" })
 addSlider(hCard, "Eggs Per Run", 1, 50, function() return Config.eggsPerRun end, function(v) Config.eggsPerRun = v end, "", { sub = true, pageId = "hive", cardTitle = "Hive" })
 
-end
+end)
 
-do
+runTab("rbc", function()
 local rbcPage = makePage("rbc", "RBC")
 local _, rCard = makeCard(rbcPage, "Robo Bear Challenge", true, 1)
 addToggle(rCard, "Auto RBC", function() return Config.autoRBC end, function(v) Config.autoRBC = v end, { pageId = "rbc", cardTitle = "Robo Bear Challenge" })
 addDropdown(rCard, "Mode", { "Safe", "Fast", "Greedy" }, function() return Config.rbcMode end, function(v) Config.rbcMode = v end, { sub = true, pageId = "rbc", cardTitle = "Robo Bear Challenge" })
 addSlider(rCard, "Max Runtime", 1, 60, function() return Config.rbcMaxRuntime end, function(v) Config.rbcMaxRuntime = v end, " min", { sub = true, pageId = "rbc", cardTitle = "Robo Bear Challenge" })
 
-end
+end)
 
-do
+runTab("config", function()
 local cfgPage = makePage("config", "Config")
 local cfgL, cfgR = makeTwoCols(cfgPage, 1)
 local _, cfgTh = makeCard(cfgL, "Theme", false, 1)
@@ -3765,9 +3810,9 @@ for i, name in ipairs(SliderStyleNames) do
 	end)
 end
 
-end
+end)
 
-do
+runTab("debug", function()
 local debugPage = makePage("debug", "Debug")
 local dbgL, dbgR = makeTwoCols(debugPage, 1)
 local _, dGraphCard = makeCard(dbgL, "Frame rate (live)", false, 1)
@@ -3801,9 +3846,9 @@ addButton(dTools, "Reload automation loop", "Reload", function()
 	showToast("Modules reloaded")
 end, false)
 
-end
+end)
 
-do
+runTab("console", function()
 local conPage = makePage("console", "Console")
 local conFilter = "All"
 local conBar = Utils.new("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, LayoutOrder = 1 }, conPage)
@@ -3881,7 +3926,7 @@ clearBtn.MouseButton1Click:Connect(function()
 	redrawConsole()
 end)
 
-end
+end)
 
 local function runSearch()
 	for _, ch in ipairs(SearchResults:GetChildren()) do
@@ -3939,7 +3984,12 @@ local kbConn = Services.UserInputService.InputBegan:Connect(function(inp, gp)
 end)
 table.insert(Runtime.connections, kbConn)
 
-local rsConn = Services.RunService.RenderStepped:Connect(function(dt)
+pcall(function()
+	Services.TweenService:Create(ScanLine, TweenInfo.new(4.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.fromScale(0, 1) }):Play()
+	Services.TweenService:Create(StatusDotHalo, TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 0.88 }):Play()
+	Services.TweenService:Create(SWDotHalo, TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 0.88 }):Play()
+end)
+local rsConn = Services.RunService.Heartbeat:Connect(function(dt)
 	if not Runtime.alive then return end
 	local t = os.clock()
 	Stats.frameCount = Stats.frameCount + 1
